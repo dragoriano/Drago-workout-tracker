@@ -11,7 +11,7 @@ export const TabsList = React.forwardRef<
   <RadixTabs.List
     ref={ref}
     className={cn(
-      'liquid-glass inline-flex items-center rounded-2xl p-1',
+      'liquid-glass inline-flex items-center rounded-full p-1',
       className,
     )}
     {...props}
@@ -26,7 +26,7 @@ export const TabsTrigger = React.forwardRef<
   <RadixTabs.Trigger
     ref={ref}
     className={cn(
-      'liquid-tab-trigger inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-all cursor-pointer select-none',
+      'liquid-tab-trigger inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold transition-all cursor-pointer select-none',
       'text-muted hover:text-content',
       className,
     )}

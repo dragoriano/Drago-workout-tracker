@@ -3,6 +3,7 @@ import { Toaster } from 'sonner';
 import { AppRouter } from './app/router';
 import { applyThemeColor, applyThemeMode } from './utils/theme';
 import { useAppStore } from './store/useAppStore';
+import { LiquidGlassLensFilter } from './components/ui/LiquidGlassLensFilter';
 
 const ThreeSplashScreen = lazy(() =>
   import('./components/ui/ThreeSplashScreen').then((m) => ({ default: m.ThreeSplashScreen })),
@@ -185,6 +186,7 @@ export default function App() {
 
   return (
     <div className="fixed inset-0 overflow-hidden bg-page">
+      <LiquidGlassLensFilter />
       {/* Blurred Atmospheric Liquid Mesh Backdrop */}
       <div
         aria-hidden="true"

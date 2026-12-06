@@ -62,7 +62,7 @@ export function RestTimerOverlay({
           exit={{ y: 80, opacity: 0 }}
           transition={{ type: 'spring', damping: 24, stiffness: 300 }}
           className={cn(
-            'liquid-glass-strong fixed bottom-[122px] left-1/2 z-50 w-[calc(100%-2rem)] max-w-[428px] -translate-x-1/2 overflow-hidden rounded-3xl p-3.5 transition-colors',
+            'liquid-glass-dock fixed bottom-[122px] left-1/2 z-50 w-[calc(100%-2rem)] max-w-[428px] -translate-x-1/2 overflow-hidden rounded-[30px] p-3.5 transition-colors',
             isFinalTen && 'border-amber-500/45',
             isCritical && 'ring-2 ring-amber-400/55',
           )}
