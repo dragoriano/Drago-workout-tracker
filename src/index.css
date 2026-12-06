@@ -497,6 +497,11 @@ body {
   stroke-width: 1.5;
 }
 
+:focus-visible {
+  outline: 2px solid var(--theme-400);
+  outline-offset: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .liquid-blob-1,
   .liquid-blob-2,
@@ -506,5 +511,11 @@ body {
   .animate-icon-glow,
   .animate-icon-float {
     animation: none;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
   }
 }

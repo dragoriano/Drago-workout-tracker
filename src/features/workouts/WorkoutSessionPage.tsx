@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { Calculator, ChevronLeft, RotateCcw, Dumbbell, CheckCircle2, Trophy, X, Edit2, Plus, Zap, Sparkles, Timer, Flame } from 'lucide-react';
-import type { Exercise, ExerciseTrackingMode, FormReview, Set, WorkoutSession } from '../../types';
+import type { Exercise, ExerciseTrackingMode, FormReview, GymEquipmentProfile, Set, WorkoutSession } from '../../types';
 import { motion, AnimatePresence, Reorder } from 'framer-motion';
 import confetti from 'canvas-confetti';
 import { toast } from 'sonner';
@@ -35,8 +35,11 @@ import {
   buildProgramFromFreestyle,
   CatalogExerciseItem,
   FREESTYLE_PROGRAM_ID,
+  mergeExerciseCatalog,
 } from '../../utils/customExercises';
 import { buildRepeatedSessionExercises } from '../../utils/repeatSession';
+import { findEquipmentMismatches } from '../../utils/equipmentAdapter';
+import { EQUIPMENT_PROFILE_META } from '../../utils/programBlueprints';
 import {
   computeMuscleRecovery,
   isTrackedMuscleGroup,
@@ -103,6 +106,7 @@ import { RestTimerOverlay } from './components/RestTimerOverlay';
 import { QuickAddExerciseModal } from './components/QuickAddExerciseModal';
 import { VoiceLogButton } from './components/VoiceLogButton';
 import { WarmupMobilityModal } from './components/WarmupMobilityModal';
+import { SessionHeaderClock } from './components/SessionHeaderClock';
 
 export { computeSmartSets };
 
@@ -142,6 +146,7 @@ export function WorkoutSessionPage() {
   const readinessCheckins = useAppStore(s => s.readinessCheckins);
   const formReviews = useAppStore(s => s.formReviews);
   const settings = useAppStore(s => s.settings);
+  const updateSettings = useAppStore(s => s.updateSettings);
   const ui = getUiVisibility(settings);
   const isHydrated = useAppStore(s => s.isHydrated);
 
@@ -154,7 +159,6 @@ export function WorkoutSessionPage() {
   const [isAddExerciseOpen, setIsAddExerciseOpen] = useState(false);
   const [saveAsProgram, setSaveAsProgram] = useState(false);
   const [startTime, setStartTime] = useState(Date.now());
-  const [elapsedTime, setElapsedTime] = useState(0);
   const [restTimer, setRestTimer] = useState<number | null>(null);
   const [initialRestTimer, setInitialRestTimer] = useState<number | null>(null);
   const [restSubtitle, setRestSubtitle] = useState<string>('Recovery');
@@ -415,13 +419,6 @@ export function WorkoutSessionPage() {
     }
   }, [exercises, startTime, freestyleName, isFreestyle, programId, dayId]);
 
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setElapsedTime(Math.floor((Date.now() - startTime) / 1000));
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [startTime]);
-
   const toggleExercise = (id: string) => {
     setExpandedExercises(prev => ({
       ...prev,
@@ -477,16 +474,47 @@ export function WorkoutSessionPage() {
     );
   };
 
+  const handleUpdateTempo = (exerciseId: string, tempo: string | undefined) => {
+    setExercises((prev) =>
+      prev.map((ex) => (ex.id === exerciseId ? { ...ex, tempo } : ex)),
+    );
+  };
+
   const handleDeleteSet = (exerciseId: string, setId: string) => {
-    setExercises(prev => prev.map(ex => {
-      if (ex.id === exerciseId) {
+    let deletedEntry: { set: Set; idx: number } | null = null;
+    setExercises((prev) =>
+      prev.map((ex) => {
+        if (ex.id !== exerciseId) return ex;
+        const idx = ex.sets.findIndex((s) => s.id === setId);
+        if (idx !== -1) {
+          deletedEntry = { set: ex.sets[idx], idx };
+        }
         return {
           ...ex,
-          sets: ex.sets.filter(s => s.id !== setId)
+          sets: ex.sets.filter((s) => s.id !== setId),
         };
-      }
-      return ex;
-    }));
+      }),
+    );
+    if (deletedEntry) {
+      const captured = deletedEntry as { set: Set; idx: number };
+      toast('Set removed', {
+        duration: 5000,
+        action: {
+          label: 'Undo',
+          onClick: () => {
+            setExercises((prev) =>
+              prev.map((ex) => {
+                if (ex.id !== exerciseId) return ex;
+                if (ex.sets.some((s) => s.id === captured.set.id)) return ex;
+                const copy = [...ex.sets];
+                copy.splice(Math.min(captured.idx, copy.length), 0, captured.set);
+                return { ...ex, sets: copy };
+              }),
+            );
+          },
+        },
+      });
+    }
   };
 
   const handleUpdateSet = (
@@ -1007,13 +1035,61 @@ export function WorkoutSessionPage() {
     }, 2000);
   };
 
-  const formatTime = (seconds: number) => {
-    const m = Math.floor(seconds / 60);
-    const s = seconds % 60;
-    return `${m}:${s.toString().padStart(2, '0')}`;
+  // ── Reordering & Equipment Adapt Logic ──────────────────────────
+  const activeProfile: GymEquipmentProfile = settings?.gymEquipmentProfile || 'full_gym';
+  const activeProfileMeta =
+    EQUIPMENT_PROFILE_META.find((p) => p.id === activeProfile) ?? EQUIPMENT_PROFILE_META[0];
+  const fullCatalog = React.useMemo(
+    () => mergeExerciseCatalog(EXERCISE_DATABASE, customExercises),
+    [customExercises],
+  );
+  const equipmentMismatches = React.useMemo(
+    () => findEquipmentMismatches(exercises, activeProfile, fullCatalog, settings?.flaggedJoints),
+    [exercises, activeProfile, fullCatalog, settings?.flaggedJoints],
+  );
+
+  const cycleGymEquipmentProfile = () => {
+    const idx = EQUIPMENT_PROFILE_META.findIndex((p) => p.id === activeProfile);
+    const next = EQUIPMENT_PROFILE_META[(idx + 1) % EQUIPMENT_PROFILE_META.length];
+    updateSettings({ gymEquipmentProfile: next.id });
+    toast.success(`Gym profile: ${next.shortLabel}`);
   };
 
-  // ── Reordering Logic ─────────────────────────────────────────────
+  const handleAdaptAllToProfile = () => {
+    if (equipmentMismatches.length === 0) return;
+    const previousExercises = exercises;
+    let adaptedCount = 0;
+
+    setExercises((prev) =>
+      prev.map((ex) => {
+        const hit = equipmentMismatches.find((m) => m.exercise.id === ex.id);
+        if (!hit?.replacement) return ex;
+        adaptedCount++;
+        const rep = hit.replacement;
+        return {
+          ...ex,
+          name: rep.name,
+          primaryMuscle: rep.primaryMuscle,
+          secondaryMuscles: rep.secondaryMuscles,
+          muscleGroup: rep.muscleGroups,
+          ...(rep.trackingMode ? { trackingMode: rep.trackingMode } : {}),
+        };
+      }),
+    );
+
+    if (adaptedCount > 0) {
+      toast(`Adapted ${adaptedCount} ${adaptedCount === 1 ? 'exercise' : 'exercises'} to ${activeProfileMeta.shortLabel}`, {
+        duration: 5000,
+        action: {
+          label: 'Undo',
+          onClick: () => setExercises(previousExercises),
+        },
+      });
+    } else {
+      toast.info('Use manual Swap for remaining gear-specific lifts');
+    }
+  };
+
   const supersetMap = React.useMemo(() => computeSupersetMap(exercises), [exercises]);
 
   const blocks = React.useMemo(() => {
@@ -1205,9 +1281,7 @@ export function WorkoutSessionPage() {
                   <h1 className="truncate text-base font-extrabold tracking-tight">{day!.name}</h1>
                 )}
               </div>
-              <div className="liquid-glass shrink-0 rounded-xl px-2.5 py-1.5 font-mono text-xs font-bold text-primary-400 tabular-nums">
-                {formatTime(elapsedTime)}
-              </div>
+              <SessionHeaderClock startTime={startTime} />
             </div>
 
             {/* Row 2: Exercise/set telemetry + compact action buttons */}
@@ -1310,15 +1384,43 @@ export function WorkoutSessionPage() {
 
         <main className="w-full flex-1 overflow-y-auto overscroll-y-contain overflow-x-hidden p-4 pb-44">
         {exercises.length > 0 && (
-          <div className="mb-3 flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => setIsWarmupModalOpen(true)}
-              className="liquid-glass liquid-glass-interactive inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold text-amber-700 dark:text-amber-300 cursor-pointer"
-            >
-              <Flame size={13} className="text-amber-500" />
-              <span>5-Min Mobility Warm-Up</span>
-            </button>
+          <div className="mb-3 space-y-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setIsWarmupModalOpen(true)}
+                className="liquid-glass liquid-glass-interactive inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold text-amber-700 dark:text-amber-300 cursor-pointer"
+              >
+                <Flame size={13} className="text-amber-500" />
+                <span>5-Min Mobility Warm-Up</span>
+              </button>
+              <button
+                type="button"
+                onClick={cycleGymEquipmentProfile}
+                title="Switch active gym equipment profile"
+                className="liquid-btn-glass inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-bold text-sky-700 dark:text-sky-300 cursor-pointer"
+              >
+                <Dumbbell size={12} />
+                <span>Gear: {activeProfileMeta.shortLabel}</span>
+              </button>
+            </div>
+
+            {equipmentMismatches.length > 0 && (
+              <div className="flex items-center justify-between gap-2 rounded-2xl border border-sky-500/35 bg-sky-500/12 px-3 py-2 text-xs">
+                <p className="min-w-0 font-semibold text-sky-800 dark:text-sky-300 truncate">
+                  {equipmentMismatches.length}{' '}
+                  {equipmentMismatches.length === 1 ? 'lift exceeds' : 'lifts exceed'}{' '}
+                  {activeProfileMeta.shortLabel}
+                </p>
+                <button
+                  type="button"
+                  onClick={handleAdaptAllToProfile}
+                  className="shrink-0 rounded-lg border border-sky-500/40 bg-sky-500/20 px-2.5 py-1 text-[10px] font-black uppercase text-sky-800 dark:text-sky-200 hover:bg-sky-500/30 transition-colors cursor-pointer"
+                >
+                  Adapt All
+                </button>
+              </div>
+            )}
           </div>
         )}
         {isFreestyle && exercises.length === 0 ? (
@@ -1441,6 +1543,7 @@ export function WorkoutSessionPage() {
                   handleUpdateRestTimer={handleUpdateRestTimer}
                   handleUpdateGroupRestTimer={handleUpdateGroupRestTimer}
                   handleUpdateTrackingMode={handleUpdateTrackingMode}
+                  handleUpdateTempo={handleUpdateTempo}
                   handleGenerateWarmup={handleGenerateWarmup}
                   handleOpenNotes={handleOpenNotes}
                   handleOpenTechnique={handleOpenTechnique}

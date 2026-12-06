@@ -203,3 +203,51 @@ export function getPlateVisualSpec(
   if (weight >= 5) return { heightClass: 'h-14', colorClass: 'bg-zinc-200', textClass: 'text-zinc-950' };
   return { heightClass: 'h-11', colorClass: 'bg-zinc-600', textClass: 'text-white' };
 }
+
+/**
+ * Computes Brzycki 1RM estimate (capped safely below 37 reps).
+ */
+export function calculateBrzycki1RM(weight: number, reps: number): number {
+  if (!Number.isFinite(weight) || !Number.isFinite(reps) || weight <= 0 || reps <= 0) {
+    return 0;
+  }
+  if (reps === 1) return Math.round(weight * 10) / 10;
+  const clampedReps = Math.min(36, reps);
+  return Math.round((weight * (36 / (37 - clampedReps))) * 10) / 10;
+}
+
+export interface TrainingPercentageRow {
+  percent: number;
+  weight: number;
+  repRange: string;
+}
+
+const PERCENTAGE_PRESETS: ReadonlyArray<{ percent: number; repRange: string }> = [
+  { percent: 95, repRange: '2 reps' },
+  { percent: 90, repRange: '3–4 reps' },
+  { percent: 85, repRange: '5–6 reps' },
+  { percent: 80, repRange: '7–8 reps' },
+  { percent: 75, repRange: '9–10 reps' },
+  { percent: 70, repRange: '11–12 reps' },
+  { percent: 65, repRange: '13–15 reps' },
+] as const;
+
+/**
+ * Builds practical gym-rounded working loads from 95% down to 65% of an estimated 1RM.
+ */
+export function buildTrainingPercentageTable(
+  oneRepMax: number,
+  unit: WeightUnit = 'kg',
+): TrainingPercentageRow[] {
+  if (!Number.isFinite(oneRepMax) || oneRepMax <= 0) return [];
+  const step = unit === 'lbs' ? 5 : 2.5;
+  return PERCENTAGE_PRESETS.map(({ percent, repRange }) => {
+    const raw = (oneRepMax * percent) / 100;
+    const rounded = Math.max(step, Math.round(raw / step) * step);
+    return {
+      percent,
+      weight: Math.round(rounded * 10) / 10,
+      repRange,
+    };
+  });
+}

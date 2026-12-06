@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Check, Disc, Minus, Plus, RotateCcw } from 'lucide-react';
+import { AlertTriangle, Calculator, Check, Disc, Minus, Plus, RotateCcw } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { cn } from '../../utils/cn';
 import {
   BARBELL_PRESETS,
+  buildTrainingPercentageTable,
   calculateBarbellPlates,
+  calculateBrzycki1RM,
+  calculateEstimated1RM,
   DEFAULT_BARBELL_WEIGHT,
   DEFAULT_PLATES,
   getPlateVisualSpec,
@@ -44,7 +47,10 @@ export function PlateCalculatorModal({
   const step = unit === 'kg' ? 2.5 : 5;
   const quickTargets = unit === 'kg' ? [40, 60, 80, 100, 120, 140] : [95, 135, 185, 225, 275, 315];
 
+  const [tab, setTab] = useState<'plates' | '1rm'>('plates');
   const [targetInput, setTargetInput] = useState('');
+  const [rmWeightInput, setRmWeightInput] = useState('80');
+  const [rmRepsInput, setRmRepsInput] = useState('5');
   const wasOpenRef = useRef(false);
 
   // Initialize target weight when the modal opens without clobbering user input if barbell preset changes.
@@ -55,13 +61,22 @@ export function PlateCalculatorModal({
     }
     if (!wasOpenRef.current) {
       wasOpenRef.current = true;
+      setTab('plates');
       const defaultTarget =
         initialWeight && initialWeight > 0
           ? initialWeight
           : barbellWeight + (unit === 'kg' ? 40 : 90);
       setTargetInput(String(defaultTarget));
+      setRmWeightInput(String(defaultTarget));
     }
   }, [isOpen, initialWeight, barbellWeight, unit]);
+
+  const parsedRmWeight = Math.max(0, Number(rmWeightInput) || 0);
+  const parsedRmReps = Math.max(1, Math.min(30, Math.round(Number(rmRepsInput) || 1)));
+  const epley1rm = calculateEstimated1RM(parsedRmWeight, parsedRmReps);
+  const brzycki1rm = calculateBrzycki1RM(parsedRmWeight, parsedRmReps);
+  const avg1rm = epley1rm > 0 ? Math.round(((epley1rm + brzycki1rm) / 2) * 10) / 10 : 0;
+  const pctRows = buildTrainingPercentageTable(avg1rm, unit);
 
   const parsedTarget = Number(targetInput);
   const safeTarget = Number.isFinite(parsedTarget) && parsedTarget >= 0 ? parsedTarget : 0;
@@ -99,16 +114,122 @@ export function PlateCalculatorModal({
       title={
         <span className="flex items-center gap-2">
           <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-primary-500/15 text-primary-400">
-            <Disc size={18} />
+            {tab === 'plates' ? <Disc size={18} /> : <Calculator size={18} />}
           </span>
-          Plate Calculator
+          {tab === 'plates' ? 'Plate Calculator' : '1RM & Training %'}
         </span>
       }
-      description={exerciseName || `Standard Olympic bar (${standardBarWeight} ${unit}) & plates per side`}
+      description={
+        tab === 'plates'
+          ? exerciseName || `Standard Olympic bar (${standardBarWeight} ${unit}) & plates per side`
+          : 'Estimate Epley/Brzycki 1RM & tap any % row to load the barbell'
+      }
       layout="sheet"
       size="md"
     >
       <div className="space-y-4">
+        {/* Plates | 1RM & % Switcher */}
+        <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-content/10 bg-page/40 p-1">
+          <button
+            type="button"
+            onClick={() => setTab('plates')}
+            aria-pressed={tab === 'plates'}
+            className={cn(
+              'flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-extrabold transition-colors cursor-pointer',
+              tab === 'plates' ? 'liquid-btn-primary text-white' : 'text-muted hover:text-content',
+            )}
+          >
+            <Disc size={14} />
+            <span>Plates</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('1rm')}
+            aria-pressed={tab === '1rm'}
+            className={cn(
+              'flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-extrabold transition-colors cursor-pointer',
+              tab === '1rm' ? 'liquid-btn-primary text-white' : 'text-muted hover:text-content',
+            )}
+          >
+            <Calculator size={14} />
+            <span>1RM &amp; %</span>
+          </button>
+        </div>
+
+        {tab === '1rm' ? (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-muted">
+                  Weight ({unit})
+                </label>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min={0}
+                  value={rmWeightInput}
+                  onChange={(e) => setRmWeightInput(e.target.value)}
+                  className="liquid-input w-full rounded-xl px-3 py-2 text-center font-mono text-lg font-black text-content outline-none tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-muted">
+                  Reps Completed
+                </label>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={30}
+                  value={rmRepsInput}
+                  onChange={(e) => setRmRepsInput(e.target.value)}
+                  className="liquid-input w-full rounded-xl px-3 py-2 text-center font-mono text-lg font-black text-content outline-none tabular-nums"
+                />
+              </div>
+            </div>
+
+            <div className="liquid-glass grid grid-cols-3 gap-2 rounded-2xl p-3 text-center">
+              <div>
+                <span className="block text-[9px] font-bold uppercase tracking-wider text-muted">Epley</span>
+                <p className="font-mono text-base font-black text-content tabular-nums">{epley1rm} {unit}</p>
+              </div>
+              <div className="border-x border-content/10">
+                <span className="block text-[9px] font-bold uppercase tracking-wider text-muted">Average</span>
+                <p className="font-mono text-base font-black text-emerald-700 dark:text-emerald-400 tabular-nums">{avg1rm} {unit}</p>
+              </div>
+              <div>
+                <span className="block text-[9px] font-bold uppercase tracking-wider text-muted">Brzycki</span>
+                <p className="font-mono text-base font-black text-content tabular-nums">{brzycki1rm} {unit}</p>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <p className="text-[10px] font-bold uppercase tracking-widest text-muted">
+                Training Percentages (Tap row to load barbell)
+              </p>
+              {pctRows.map((row) => (
+                <button
+                  key={row.percent}
+                  type="button"
+                  onClick={() => {
+                    setTargetInput(String(row.weight));
+                    setTab('plates');
+                  }}
+                  className="flex w-full items-center justify-between rounded-xl border border-content/10 bg-page/25 px-3 py-2 text-xs hover:border-primary-500/40 transition-colors cursor-pointer"
+                >
+                  <span className="font-mono font-black text-primary-600 dark:text-primary-400 tabular-nums">
+                    {row.percent}%
+                  </span>
+                  <span className="text-muted">{row.repRange}</span>
+                  <span className="font-mono font-extrabold text-content tabular-nums">
+                    {row.weight} {unit}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <>
         {/* Non-standard bar notice */}
         {barbellWeight !== standardBarWeight && (
           <div className="flex items-center justify-between gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs">
@@ -390,6 +511,8 @@ export function PlateCalculatorModal({
           >
             Use {breakdown.achievableWeight} {unit}
           </Button>
+        )}
+          </>
         )}
       </div>
     </AppDialog>

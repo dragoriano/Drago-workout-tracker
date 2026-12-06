@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Activity, Dumbbell, Flame, Trophy, ArrowRight, Clock, BarChart3, Ruler, Zap, Target, Share2 } from 'lucide-react';
+import { Activity, Dumbbell, Flame, Trophy, ArrowRight, Clock, BarChart3, Ruler, Zap, Target, Share2, Play, X } from 'lucide-react';
+import { toast } from 'sonner';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
@@ -38,6 +39,11 @@ import { useAppStore } from '../../store/useAppStore';
 import { PremiumIcon } from '../../components/ui/PremiumIcon';
 import { getUiVisibility } from '../../utils/uiMode';
 import { JOINT_AREAS } from '../../utils/jointGuard';
+import {
+  discardWorkoutDraft,
+  findActiveWorkoutDraft,
+  type ActiveWorkoutDraftSummary,
+} from '../../utils/activeWorkoutDraft';
 import type { JointArea } from '../../types';
 
 const WeeklyDigestModal = React.lazy(() =>
@@ -78,6 +84,17 @@ export function HomePage() {
   const [isCardioModalOpen, setIsCardioModalOpen] = useState(false);
   const [isWeeklyDigestOpen, setIsWeeklyDigestOpen] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
+  const [activeDraft, setActiveDraft] = useState<ActiveWorkoutDraftSummary | null>(null);
+
+  useEffect(() => {
+    const syncDraft = () => {
+      if (typeof localStorage === 'undefined') return;
+      setActiveDraft(findActiveWorkoutDraft(localStorage, programs));
+    };
+    syncDraft();
+    window.addEventListener('focus', syncDraft);
+    return () => window.removeEventListener('focus', syncDraft);
+  }, [programs]);
 
   const activePrograms = programs.filter((p) => p.status === 'active');
   const nextProgram =
@@ -279,6 +296,58 @@ export function HomePage() {
             <span>Log Weight</span>
           </Button>
         </div>
+
+        {/* Resume In-Progress Workout Banner */}
+        {activeDraft && (
+          <div className="liquid-glass rounded-2xl border border-emerald-500/40 bg-emerald-500/12 p-3.5 flex items-center justify-between gap-2.5">
+            <div className="min-w-0 flex-1">
+              <p className="text-[10px] font-black uppercase tracking-widest text-emerald-700 dark:text-emerald-400">
+                Session In Progress
+              </p>
+              <p className="truncate text-sm font-extrabold text-content">
+                {activeDraft.title}
+              </p>
+              <p className="text-[11px] font-semibold text-muted tabular-nums">
+                {activeDraft.completedSets}/{activeDraft.totalSets} sets · {activeDraft.elapsedMinutes}m ago
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <Button
+                type="button"
+                size="xs"
+                onClick={() => navigate(activeDraft.route)}
+              >
+                <Play size={12} />
+                <span>Resume</span>
+              </Button>
+              <button
+                type="button"
+                aria-label="Discard active workout draft"
+                title="Discard draft"
+                onClick={() => {
+                  const snapshotKey = activeDraft.cacheKey;
+                  const raw = discardWorkoutDraft(localStorage, snapshotKey);
+                  setActiveDraft(null);
+                  if (raw) {
+                    toast('Discarded workout draft', {
+                      duration: 5000,
+                      action: {
+                        label: 'Undo',
+                        onClick: () => {
+                          localStorage.setItem(snapshotKey, raw);
+                          setActiveDraft(findActiveWorkoutDraft(localStorage, programs));
+                        },
+                      },
+                    });
+                  }
+                }}
+                className="flex h-8 w-8 items-center justify-center rounded-xl text-muted hover:text-content cursor-pointer"
+              >
+                <X size={15} />
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Hero Section: Up Next + Quick Freestyle */}
         <section className="space-y-4">

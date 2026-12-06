@@ -91,9 +91,10 @@ import {
   getRecentExerciseSessions,
   type LivePRHit,
 } from '../../../utils/liveSessionPR';
-import { playRestFinishChime, triggerHaptic } from '../../../utils/workoutAudio';
+import { playCountdownTick, playRestFinishChime, triggerHaptic } from '../../../utils/workoutAudio';
 import { getUiVisibility } from '../../../utils/uiMode';
 import type { MuscleRecoveryStatus } from '../../../utils/muscleRecovery';
+import { parseTempoCode, TEMPO_PRESETS } from '../../../utils/tempoCoach';
 
 export interface WorkoutBlockData {
   id: string;
@@ -161,6 +162,7 @@ interface ExerciseItemProps {
   onSetAdd: (exId: string) => void;
   onUpdateRestTimer: (exId: string, seconds: number) => void;
   onUpdateTrackingMode: (exId: string, mode: ExerciseTrackingMode) => void;
+  onUpdateTempo?: (exId: string, tempo: string | undefined) => void;
   onGenerateWarmup: (exId: string) => void;
   onOpenNotes: (e: React.MouseEvent, ex: Exercise) => void;
   onOpenTechnique?: (e: React.MouseEvent, ex: Exercise) => void;
@@ -191,7 +193,7 @@ interface ExerciseItemProps {
   dragControls?: ReturnType<typeof useDragControls>;
 }
 
-export function DraggableExerciseItem({
+export const DraggableExerciseItem = React.memo(function DraggableExerciseItem({
   exercise,
   index,
   isExpanded,
@@ -202,6 +204,7 @@ export function DraggableExerciseItem({
   onSetAdd,
   onUpdateRestTimer,
   onUpdateTrackingMode,
+  onUpdateTempo,
   onGenerateWarmup,
   onOpenNotes,
   onOpenTechnique,
@@ -268,9 +271,44 @@ export function DraggableExerciseItem({
   const hasLivePR = Boolean(livePRSetMap && livePRSetMap.size > 0);
 
   const [showRestPresets, setShowRestPresets] = React.useState(false);
+  const [showTempoPicker, setShowTempoPicker] = React.useState(false);
+  const [tempoMetronomeRunning, setTempoMetronomeRunning] = React.useState(false);
+  const [tempoPhaseLabel, setTempoPhaseLabel] = React.useState<string>('');
   const [showHistoryPeek, setShowHistoryPeek] = React.useState(false);
   const [isPressing, setIsPressing] = React.useState(false);
   const pressTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const parsedTempo = parseTempoCode(exercise.tempo);
+
+  React.useEffect(() => {
+    if (!tempoMetronomeRunning || !parsedTempo) {
+      setTempoPhaseLabel('');
+      return;
+    }
+    const phases: Array<{ label: string; sec: number }> = [
+      { label: 'Lower', sec: Math.max(1, parsedTempo.eccentricSec) },
+      ...(parsedTempo.bottomPauseSec > 0 ? [{ label: 'Pause', sec: parsedTempo.bottomPauseSec }] : []),
+      { label: 'Lift', sec: Math.max(1, parsedTempo.concentricSec) },
+    ];
+    let pIdx = 0;
+    let secInPhase = 0;
+    setTempoPhaseLabel(`${phases[0].label} (1/${phases[0].sec})`);
+    playCountdownTick(3, Boolean(settings?.soundEnabled ?? true));
+
+    const timer = window.setInterval(() => {
+      secInPhase++;
+      if (secInPhase >= phases[pIdx].sec) {
+        pIdx = (pIdx + 1) % phases.length;
+        secInPhase = 0;
+        playCountdownTick(pIdx === 0 ? 3 : 2, Boolean(settings?.soundEnabled ?? true));
+      } else {
+        playCountdownTick(1, Boolean(settings?.soundEnabled ?? true));
+      }
+      setTempoPhaseLabel(`${phases[pIdx].label} (${secInPhase + 1}/${phases[pIdx].sec})`);
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, [tempoMetronomeRunning, parsedTempo, settings?.soundEnabled]);
 
   // Live stopwatch for timed exercises
   const [isHolding, setIsHolding] = React.useState(false);
@@ -691,6 +729,82 @@ export function DraggableExerciseItem({
                       </button>
                     );
                   })}
+                </div>
+              )}
+
+              {/* Tempo Prescription & Audio Metronome (Pro UI) */}
+              {onUpdateTempo && (ui.showEffortColumn || Boolean(parsedTempo)) && (
+                <div className="mb-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowTempoPicker((prev) => !prev)}
+                      className={cn(
+                        'inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer',
+                        parsedTempo
+                          ? 'border-sky-500/35 bg-sky-500/12 text-sky-700 dark:text-sky-300'
+                          : 'border-content/10 bg-page/30 text-muted hover:text-content',
+                      )}
+                    >
+                      <Timer size={12} />
+                      <span>{parsedTempo ? `Tempo: ${parsedTempo.code}` : '+ Tempo Cue'}</span>
+                    </button>
+
+                    {parsedTempo && (
+                      <button
+                        type="button"
+                        onClick={() => setTempoMetronomeRunning((r) => !r)}
+                        className={cn(
+                          'inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer',
+                          tempoMetronomeRunning
+                            ? 'border-emerald-500/45 bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                            : 'border-content/10 bg-surface text-muted hover:text-content',
+                        )}
+                      >
+                        {tempoMetronomeRunning ? <Square size={10} /> : <Play size={10} />}
+                        <span>{tempoMetronomeRunning ? tempoPhaseLabel || 'Running' : 'Metronome'}</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {showTempoPicker && (
+                    <div className="flex flex-wrap gap-1.5 rounded-xl border border-content/10 bg-page/30 p-2">
+                      {TEMPO_PRESETS.map((preset) => {
+                        const active = parsedTempo?.code === preset.code;
+                        return (
+                          <button
+                            key={preset.code}
+                            type="button"
+                            onClick={() => {
+                              onUpdateTempo(exercise.id, preset.code);
+                              setShowTempoPicker(false);
+                            }}
+                            className={cn(
+                              'rounded-lg border px-2 py-1 text-[10px] font-bold transition-colors cursor-pointer',
+                              active
+                                ? 'border-sky-500/45 bg-sky-500/20 text-sky-800 dark:text-sky-300'
+                                : 'border-content/10 bg-surface/60 text-muted hover:text-content',
+                            )}
+                          >
+                            {preset.label} ({preset.code})
+                          </button>
+                        );
+                      })}
+                      {parsedTempo && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTempoMetronomeRunning(false);
+                            onUpdateTempo(exercise.id, undefined);
+                            setShowTempoPicker(false);
+                          }}
+                          className="rounded-lg border border-red-500/30 bg-red-500/10 px-2 py-1 text-[10px] font-bold text-red-600 dark:text-red-400 cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1579,7 +1693,7 @@ export function DraggableExerciseItem({
       </div>
     </div>
   );
-}
+});
 
 interface WorkoutBlockProps {
   key?: React.Key;
@@ -1596,6 +1710,7 @@ interface WorkoutBlockProps {
   handleUpdateRestTimer: (exId: string, seconds: number) => void;
   handleUpdateGroupRestTimer: (groupId: string, seconds: number) => void;
   handleUpdateTrackingMode: (exId: string, mode: ExerciseTrackingMode) => void;
+  handleUpdateTempo?: (exId: string, tempo: string | undefined) => void;
   handleGenerateWarmup: (exId: string) => void;
   handleOpenNotes: (e: React.MouseEvent, ex: Exercise) => void;
   handleOpenTechnique?: (e: React.MouseEvent, ex: Exercise) => void;
@@ -1622,7 +1737,7 @@ interface WorkoutBlockProps {
   onDragStart: () => void;
 }
 
-export function WorkoutBlock({
+export const WorkoutBlock = React.memo(function WorkoutBlock({
   block,
   exercises,
   expandedExercises,
@@ -1636,6 +1751,7 @@ export function WorkoutBlock({
   handleUpdateRestTimer,
   handleUpdateGroupRestTimer,
   handleUpdateTrackingMode,
+  handleUpdateTempo,
   handleGenerateWarmup,
   handleOpenNotes,
   handleOpenTechnique,
@@ -1752,6 +1868,7 @@ export function WorkoutBlock({
             onSetAdd={handleAddSet}
             onUpdateRestTimer={handleUpdateRestTimer}
             onUpdateTrackingMode={handleUpdateTrackingMode}
+            onUpdateTempo={handleUpdateTempo}
             onGenerateWarmup={handleGenerateWarmup}
             onOpenNotes={handleOpenNotes}
             onOpenTechnique={handleOpenTechnique}
@@ -1782,4 +1899,4 @@ export function WorkoutBlock({
       })}
     </Reorder.Item>
   );
-}
+});

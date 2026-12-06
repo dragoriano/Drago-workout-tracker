@@ -15,7 +15,14 @@ import { QRCodeSVG } from 'qrcode.react';
 import { useNavigate } from 'react-router-dom';
 import { AppSettings, EffortScale, JointArea } from '../../types';
 import { db, closeDB } from '../../storage/db';
-import { signInWithGoogle, signOutUser, onAuthChange, pushToSupabase, pullFromSupabase } from '../../storage/supabaseSync';
+import {
+  signInWithGoogle,
+  signOutUser,
+  onAuthChange,
+  pushToSupabase,
+  pullFromSupabase,
+  getLastSyncedAt,
+} from '../../storage/supabaseSync';
 import { Button } from '../../components/ui/Button';
 import { Switch as RadixSwitch } from '../../components/ui/Switch';
 import { AppDialog } from '../../components/ui/Dialog';
@@ -32,7 +39,10 @@ import {
   prepareImportedProgram,
 } from '../../utils/programShare';
 import { BARBELL_PRESETS, DEFAULT_BARBELL_WEIGHT, resolveBarbellWeight, WeightUnit } from '../../utils/strength';
-import { EXPERIENCE_LEVEL_META } from '../../utils/programBlueprints';
+import {
+  EQUIPMENT_PROFILE_META,
+  EXPERIENCE_LEVEL_META,
+} from '../../utils/programBlueprints';
 import { getUiVisibility, UI_MODE_META } from '../../utils/uiMode';
 import { JOINT_AREAS } from '../../utils/jointGuard';
 import { parseExternalWorkoutCsv } from '../../utils/externalCsvImport';
@@ -66,6 +76,7 @@ export function SettingsPage() {
   const [alertMessage, setAlertMessage] = useState<{title: string, message: string} | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(() => getLastSyncedAt());
   const [showQRScanner, setShowQRScanner] = useState(false);
   const [showPlateCalc, setShowPlateCalc] = useState(false);
 
@@ -596,13 +607,18 @@ export function SettingsPage() {
                     </button>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
-                    <button onClick={handleSync} disabled={isSyncing} className="flex items-center justify-center gap-2 rounded-xl bg-primary-500/10 border border-primary-500/20 py-3 text-sm font-bold text-primary-400 hover:bg-primary-500/20 transition-all disabled:opacity-50 active:scale-95 shadow-sm">
+                    <button onClick={async () => { await handleSync(); setLastSyncedAt(getLastSyncedAt()); }} disabled={isSyncing} className="flex items-center justify-center gap-2 rounded-xl bg-primary-500/10 border border-primary-500/20 py-3 text-sm font-bold text-primary-400 hover:bg-primary-500/20 transition-all disabled:opacity-50 active:scale-95 shadow-sm">
                       <CloudUpload size={22}/> {isSyncing ? 'Syncing...' : 'Sync Now'}
                     </button>
-                    <button onClick={handleRestore} disabled={isSyncing} className="flex items-center justify-center gap-2 rounded-xl bg-primary-500/10 border border-primary-500/20 py-3 text-sm font-bold text-primary-400 hover:bg-primary-500/20 transition-all disabled:opacity-50 active:scale-95 shadow-sm">
+                    <button onClick={async () => { await handleRestore(); setLastSyncedAt(getLastSyncedAt()); }} disabled={isSyncing} className="flex items-center justify-center gap-2 rounded-xl bg-primary-500/10 border border-primary-500/20 py-3 text-sm font-bold text-primary-400 hover:bg-primary-500/20 transition-all disabled:opacity-50 active:scale-95 shadow-sm">
                       <CloudDownload size={22}/> Restore
                     </button>
                   </div>
+                  {lastSyncedAt && (
+                    <p className="mt-2.5 text-center text-[11px] font-semibold text-muted">
+                      Last synced {new Date(lastSyncedAt).toLocaleString()} (timestamped merge enabled)
+                    </p>
+                  )}
                 </>
               ) : (
                 <div className="flex flex-col items-center justify-center py-4 text-center">
@@ -853,6 +869,7 @@ export function SettingsPage() {
                       <button
                         key={j.id}
                         type="button"
+                        aria-pressed={active}
                         onClick={() => handleToggleJointGuard(j.id)}
                         className={`rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer ${
                           active
@@ -887,6 +904,7 @@ export function SettingsPage() {
                       <button
                         key={lvl.id}
                         type="button"
+                        aria-pressed={active}
                         onClick={() => updateSetting('trainingExperience', lvl.id)}
                         className={`rounded-xl border py-2 text-xs font-bold transition-colors cursor-pointer ${
                           active
@@ -895,6 +913,32 @@ export function SettingsPage() {
                         }`}
                       >
                         {lvl.label.split(' ')[0]}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="p-4 space-y-2.5">
+                <div>
+                  <h3 className="font-bold text-content">Gym Equipment Profile</h3>
+                  <p className="text-xs text-muted">Filters Exercise Library suggestions &amp; in-session Adapt swaps</p>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {EQUIPMENT_PROFILE_META.map((eq) => {
+                    const active = (settings.gymEquipmentProfile || 'full_gym') === eq.id;
+                    return (
+                      <button
+                        key={eq.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => updateSetting('gymEquipmentProfile', eq.id)}
+                        className={`rounded-xl border px-2.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-sky-500/20 border-sky-500/45 text-sky-700 dark:text-sky-300'
+                            : 'bg-surface border-content/10 text-muted hover:text-content'
+                        }`}
+                      >
+                        {eq.shortLabel}
                       </button>
                     );
                   })}

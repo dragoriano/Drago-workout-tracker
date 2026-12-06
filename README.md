@@ -1,8 +1,12 @@
-# Dragoriano Workout Tracker (`v2.7.0`)
+# Dragoriano Workout Tracker (`v2.8.0`)
 
 Offline-first gym workout tracker built with React 19, TypeScript, Vite 6, Tailwind CSS v4, Three.js, Framer Motion, Zustand, and IndexedDB v7 (`idb`), with optional Supabase cloud backup, GitHub Pages PWA deployment, and Capacitor 8 Android packaging.
 
 ## Features
+
+- **In-Session Ergonomics, 1RM Calculator & Undo Safety (`v2.8.0`)**: Automatic **Resume Active Workout** banner on Home with set/elapsed progress & undoable draft discard, 1-tap **Gear Profile Adapter** mid-workout (`Full Gym`, `Dumbbells`, `Home Gym`, `Bodyweight`), integrated **1RM & Training %** (`95%–65%`) calculator tab inside Plate Calculator & Exercise Library, and 5-second **Undo** toasts for deleted sets and cardio entries.
+- **Timestamped Cloud Sync Merge & Session Performance (`v2.8.0`)**: Bidirectional entity-level timestamp merge with 30-day deletion tombstones in [supabaseSync.ts](src/storage/supabaseSync.ts) + isolated 1-second workout clock and memoized exercise cards to prevent full-page timer re-renders.
+- **Tempo Prescriptions, Form Coach Coverage & CI E2E (`v2.8.0`)**: In-card **Tempo** selector (`3-1-1-0`, `3-2-1-0`, `2-1-1-0`, `2-0-X-0`) with live Web Audio metronome beats, expanded MediaPipe pose classification for `v2.7.0` staples, `aria-pressed` & `:focus-visible` accessibility polish, and permanent `npm run test:e2e` headless Chrome checks in CI.
 
 - **Exercise Library, Suggestions & 560-Exercise Catalog (`v2.7.0`)**: Searchable `/exercises` encyclopedia expanded with **65 new weight-training & bodyweight exercises** (Trap Bar Deadlift, Zercher/Safety Bar/Shrimp/Skater Squats, Meadows & Helms Rows, Kettlebell flows, Skin the Cat, Front/Back Lever, Copenhagen Plank, Ab Wheel Rollout, etc.), personalized **"Suggested For You"** recommendations matched to muscle recovery, equipment profile & joint safety, anatomical previews, personal e1RM badges, and 1-tap YouTube form tutorials across all exercise pickers and warm-up drills.
 - **Interval / Tabata / EMOM Timer & Repeat Past Session (`v2.7.0`)**: Interactive interval conditioning timer inside **Cardio / HIIT** (`Tabata 20/10`, `HIIT 40/20`, `EMOM 60s`, `Sprint 30/30` + custom intervals) with Web Audio/haptic phase cues and 1-tap Cardio Log saving, plus 1-tap **Repeat** buttons on History cards to re-run past workouts with fresh sets and preserved supersets.
@@ -62,7 +66,7 @@ Offline-first gym workout tracker built with React 19, TypeScript, Vite 6, Tailw
 
 ## GitHub Actions CI & Android APK Releases
 
-- **CI Verification (`.github/workflows/ci.yml`)**: Runs `npm ci`, `npm run lint`, `npm test`, `npm run build`, and `npm run build:android` on pushes/PRs to `main` and verifies Android assets exclude `sw.js` and `.mp4` files.
+- **CI Verification (`.github/workflows/ci.yml`)**: Runs `npm ci`, `npm run lint`, `npm test`, `npm run build`, `npm run test:e2e` (mobile `390×844` Dark & Light Chrome CDP smoke suite), and `npm run build:android` on pushes/PRs to `main` while verifying Android assets exclude `sw.js` and `.mp4` files.
 - **Live PWA Deploy (`.github/workflows/deploy-pages.yml`)**: Deploys the production Vite PWA automatically to GitHub Pages on pushes to `main`.
 - **Android APK / AAB Release (`.github/workflows/android-release.yml`)**: On `v*` tag pushes or manual dispatch, builds `app-debug.apk` (plus signed `.apk` & `.aab` when keystore secrets are configured) on Ubuntu with Java 21 + Android SDK, uploads workflow artifacts, and publishes the GitHub Release.
   - Optional GitHub Actions secrets: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD`.
@@ -73,7 +77,8 @@ Offline-first gym workout tracker built with React 19, TypeScript, Vite 6, Tailw
 | :--- | :--- |
 | `npm run dev` | Start Vite dev server on port `3000` |
 | `npm run lint` | Run TypeScript type check (`tsc --noEmit`) |
-| `npm test` | Run unit tests via `tsx --test` (212 tests across 88 suites) |
+| `npm test` | Run unit tests via `tsx --test` (221 tests across 93 suites) |
+| `npm run test:e2e` | Run mobile Chrome CDP E2E smoke test suite against built `dist/` |
 | `npm run build` | Build production web PWA bundle into `dist/` |
 | `npm run build:android` | Build Android web assets (`--mode android`) and run `npx cap sync` |
 | `npm run preview` | Preview the built `dist/` bundle locally |

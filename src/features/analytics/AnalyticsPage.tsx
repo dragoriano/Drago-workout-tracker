@@ -86,6 +86,7 @@ export function AnalyticsPage() {
   const cardioLogs = useAppStore((s) => s.cardioLogs);
   const dailyFuelLogs = useAppStore((s) => s.dailyFuelLogs);
   const deleteCardioLog = useAppStore((s) => s.deleteCardioLog);
+  const saveCardioLog = useAppStore((s) => s.saveCardioLog);
   const deleteFormReview = useAppStore((s) => s.deleteFormReview);
   const updateSettings = useAppStore((s) => s.updateSettings);
   const settings = useAppStore((s) => s.settings);
@@ -588,7 +589,15 @@ export function AnalyticsPage() {
                           type="button"
                           onClick={async () => {
                             await deleteCardioLog(c.id);
-                            toast.success('Cardio entry deleted');
+                            toast('Cardio entry deleted', {
+                              duration: 5000,
+                              action: {
+                                label: 'Undo',
+                                onClick: () => {
+                                  saveCardioLog(c);
+                                },
+                              },
+                            });
                           }}
                           aria-label="Delete cardio entry"
                           className="shrink-0 p-1.5 text-muted hover:text-red-500 cursor-pointer"

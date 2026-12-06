@@ -145,13 +145,13 @@ const PROFILE_METAS: Record<MovementProfileId, MovementProfileMeta> = {
 export function classifyMovementProfile(exerciseName: string): MovementProfileId {
   const n = exerciseName.toLowerCase();
   if (/\bdip(s)?\b/.test(n)) return 'dip';
-  if (/squat|lunge|split squat|leg press|hack|step.?up/.test(n)) return 'squat';
-  if (/deadlift|\brdl\b|romanian|hip thrust|good morning|rack pull/.test(n)) return 'deadlift';
-  if (/overhead press|shoulder press|military press|arnold press|push press|\bohp\b|landmine press/.test(n)) return 'ohp';
-  if (/bench|push.?up|chest press|floor press|incline press|decline press/.test(n)) return 'bench';
-  if (/pull.?up|chin.?up|pulldown|row|face pull|inverted row/.test(n)) return 'pull';
-  if (/curl|tricep|pushdown|skullcrusher|french press|kickback/.test(n)) return 'curl';
-  if (/lateral raise|front raise|rear delt|upright row|fly|flye/.test(n)) return 'raise';
+  if (/squat|lunge|split squat|leg press|hack|step.?up|reverse nordic/.test(n)) return 'squat';
+  if (/deadlift|\brdl\b|romanian|hip thrust|good morning|rack pull|kettlebell swing/.test(n)) return 'deadlift';
+  if (/overhead press|shoulder press|military press|arnold press|push press|\bohp\b|landmine press|pike push.?up|z[\s-]?press|clean and press/.test(n)) return 'ohp';
+  if (/bench|push.?up|chest press|floor press|incline press|decline press|larsen/.test(n)) return 'bench';
+  if (/pull.?up|chin.?up|pulldown|row|face pull|inverted row/.test(n) && !/upright row/.test(n)) return 'pull';
+  if (/curl|tricep|pushdown|skullcrusher|french press|kickback|katana|tate press/.test(n)) return 'curl';
+  if (/lateral raise|front raise|rear delt|upright row|lu raise|reverse fly|fly|flye/.test(n)) return 'raise';
   return 'generic';
 }
 

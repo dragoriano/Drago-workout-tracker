@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
+  Calculator,
   CheckCircle2,
   ClipboardCheck,
   Dumbbell,
@@ -20,6 +21,7 @@ import { AnatomicalBodyMap } from '../../components/ui/AnatomicalBodyMap';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { AppDialog } from '../../components/ui/Dialog';
+import { PlateCalculatorModal } from '../../components/ui/PlateCalculatorModal';
 import {
   mergeExerciseCatalog,
   type CatalogExerciseItem,
@@ -74,6 +76,7 @@ export function ExerciseLibraryPage() {
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [inspectedItem, setInspectedItem] = useState<CatalogExerciseItem | null>(null);
   const [isCustomModalOpen, setIsCustomModalOpen] = useState(false);
+  const [isCalcOpen, setIsCalcOpen] = useState(false);
 
   const fullCatalog = useMemo(
     () => mergeExerciseCatalog(EXERCISE_DATABASE, customExercises),
@@ -150,15 +153,27 @@ export function ExerciseLibraryPage() {
             {fullCatalog.length} movements · Weight, Bodyweight &amp; Cues
           </p>
         </div>
-        <Button
-          type="button"
-          variant="secondary"
-          size="xs"
-          onClick={() => setIsCustomModalOpen(true)}
-        >
-          <Plus size={14} />
-          <span>Custom</span>
-        </Button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Button
+            type="button"
+            variant="secondary"
+            size="xs"
+            onClick={() => setIsCalcOpen(true)}
+            title="1RM & Plate Calculator"
+          >
+            <Calculator size={13} />
+            <span>1RM</span>
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            size="xs"
+            onClick={() => setIsCustomModalOpen(true)}
+          >
+            <Plus size={14} />
+            <span>Custom</span>
+          </Button>
+        </div>
       </header>
 
       <div className="space-y-5 px-4 pt-4">
@@ -260,6 +275,7 @@ export function ExerciseLibraryPage() {
                 <button
                   key={muscle}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => {
                     setSelectedMuscle(muscle);
                     setVisibleCount(PAGE_SIZE);
@@ -285,6 +301,7 @@ export function ExerciseLibraryPage() {
                 <button
                   key={eq}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => {
                     setSelectedEquipment(eq);
                     setVisibleCount(PAGE_SIZE);
@@ -302,6 +319,7 @@ export function ExerciseLibraryPage() {
             })}
             <button
               type="button"
+              aria-pressed={customOnly}
               onClick={() => {
                 setCustomOnly((prev) => !prev);
                 setVisibleCount(PAGE_SIZE);
@@ -534,6 +552,11 @@ export function ExerciseLibraryPage() {
       <CustomExerciseModal
         isOpen={isCustomModalOpen}
         onClose={() => setIsCustomModalOpen(false)}
+      />
+
+      <PlateCalculatorModal
+        isOpen={isCalcOpen}
+        onClose={() => setIsCalcOpen(false)}
       />
     </div>
   );

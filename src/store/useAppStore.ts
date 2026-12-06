@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { db } from '../storage/db';
+import { recordSyncDeletion } from '../storage/supabaseSync';
 import {
   AppSettings,
   CardioLog,
@@ -202,6 +203,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     }));
   },
   deleteProgram: async (id) => {
+    recordSyncDeletion('programs', id);
     await db.deleteProgram(id);
     set((s) => ({ programs: s.programs.filter((p) => p.id !== id) }));
   },
@@ -221,6 +223,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     await get().syncAutoGoals();
   },
   deleteSession: async (id) => {
+    recordSyncDeletion('sessions', id);
     await db.deleteSession(id);
     set((s) => ({ sessions: s.sessions.filter((ss) => ss.id !== id) }));
   },
@@ -251,6 +254,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     }));
   },
   deleteGoal: async (id) => {
+    recordSyncDeletion('goals', id);
     await db.deleteGoal(id);
     set((s) => ({ goals: s.goals.filter((g) => g.id !== id) }));
   },
@@ -284,6 +288,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     await get().syncAutoGoals();
   },
   deleteMeasurement: async (id) => {
+    recordSyncDeletion('measurements', id);
     await db.deleteMeasurement(id);
     set((s) => ({ measurements: s.measurements.filter((mm) => mm.id !== id) }));
   },
@@ -302,6 +307,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     }));
   },
   deleteCustomExercise: async (id) => {
+    recordSyncDeletion('customExercises', id);
     await db.deleteCustomExercise(id);
     set((s) => ({ customExercises: s.customExercises.filter((c) => c.id !== id) }));
   },
@@ -394,6 +400,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     }));
   },
   deleteCardioLog: async (id) => {
+    recordSyncDeletion('cardioLogs', id);
     await db.deleteCardioLog(id);
     set((s) => ({ cardioLogs: s.cardioLogs.filter((c) => c.id !== id) }));
   },

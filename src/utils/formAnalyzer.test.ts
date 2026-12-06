@@ -212,4 +212,16 @@ describe('formAnalyzer movement classification & biomechanics', () => {
     // 17 reviews have blobs -> oldest 2 with blobs (rev-2, rev-3) pruned; rev-1 had no blob
     assert.deepEqual(pruned, ['rev-3', 'rev-2']);
   });
+
+  it('classifies v2.7.0 weight and bodyweight staples into accurate MediaPipe movement profiles', () => {
+    assert.equal(classifyMovementProfile('Trap Bar Deadlift'), 'deadlift');
+    assert.equal(classifyMovementProfile('Bulgarian Split Squat (BW)'), 'squat');
+    assert.equal(classifyMovementProfile('Reverse Nordic Curl'), 'squat');
+    assert.equal(classifyMovementProfile('Elevated Pike Push-Up'), 'ohp');
+    assert.equal(classifyMovementProfile('Australian Pull-Up'), 'pull');
+    assert.equal(classifyMovementProfile('Barbell Meadows Row'), 'pull');
+    assert.equal(classifyMovementProfile('Barbell Larsen Press'), 'bench');
+    assert.equal(classifyMovementProfile('Dumbbell Zottman Curl'), 'curl');
+    assert.equal(classifyMovementProfile('Dumbbell Lu Raise'), 'raise');
+  });
 });

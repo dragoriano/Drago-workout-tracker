@@ -1,7 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildTrainingPercentageTable,
   calculateBarbellPlates,
+  calculateBrzycki1RM,
   calculateEstimated1RM,
   DEFAULT_BARBELL_WEIGHT,
   DEFAULT_PLATES,
@@ -160,5 +162,16 @@ describe('calculateBarbellPlates', () => {
     const res = calculateBarbellPlates(100, 20, without25s);
     assert.equal(res.isExact, true);
     assert.deepEqual(res.platesPerSide, [{ weight: 20, count: 2 }]);
+  });
+});
+
+describe('1RM & training percentage helpers', () => {
+  it('computes Brzycki 1RM and rounded working percentage rows', () => {
+    assert.equal(calculateBrzycki1RM(100, 5), 112.5);
+    assert.equal(calculateBrzycki1RM(100, 1), 100);
+    const rows = buildTrainingPercentageTable(100, 'kg');
+    assert.equal(rows.length, 7);
+    assert.deepEqual(rows[0], { percent: 95, weight: 95, repRange: '2 reps' });
+    assert.deepEqual(rows[3], { percent: 80, weight: 80, repRange: '7–8 reps' });
   });
 });

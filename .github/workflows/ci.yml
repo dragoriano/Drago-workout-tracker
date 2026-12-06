@@ -36,6 +36,9 @@ jobs:
       - name: Production PWA build
         run: npm run build
 
+      - name: Mobile Chrome E2E Smoke Suite
+        run: npm run test:e2e
+
       - name: Android web bundle & Capacitor sync
         run: npm run build:android
 

@@ -64,6 +64,7 @@ export type Exercise = {
  supersetId?: string; // Groups exercises into a superset
  supersetOrder?: number; // Order within the superset
  trackingMode?: ExerciseTrackingMode;
+ tempo?: string; // e.g. '3-1-1-0'
 };
 
 export type SetType = 'working' | 'warmup' | 'drop' | 'failure';
