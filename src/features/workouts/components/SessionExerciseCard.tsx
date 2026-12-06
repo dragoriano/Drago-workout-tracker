@@ -84,6 +84,7 @@ import {
   type LivePRHit,
 } from '../../../utils/liveSessionPR';
 import { playRestFinishChime, triggerHaptic } from '../../../utils/workoutAudio';
+import { getUiVisibility } from '../../../utils/uiMode';
 import type { MuscleRecoveryStatus } from '../../../utils/muscleRecovery';
 
 export interface WorkoutBlockData {
@@ -208,6 +209,7 @@ export function DraggableExerciseItem({
   dragControls,
 }: ExerciseItemProps) {
   const mode = getExerciseTrackingMode(exercise);
+  const ui = getUiVisibility(settings);
   const completedExSets = exercise.sets.filter((s) => s.completed).length;
   const totalExSets = exercise.sets.length;
   const workingSets = exercise.sets.filter((s) => !isWarmupSet(s));
@@ -428,14 +430,19 @@ export function DraggableExerciseItem({
             <div className="mt-3 flex items-center justify-between border-t border-content/5 pt-3">
               <div className="flex items-center gap-1.5 flex-wrap">
                 <p className="text-[10px] text-muted font-bold uppercase tracking-widest flex items-center gap-1.5">
-                  <span>{displaySetsDone}/{displaySetsTotal} Sets</span>
-                  {warmupCount > 0 && (
+                  <span>
+                    {ui.showSetTypeTagging
+                      ? `${displaySetsDone}/${displaySetsTotal}`
+                      : `${completedExSets}/${totalExSets}`}{' '}
+                    Sets
+                  </span>
+                  {ui.showSetTypeTagging && warmupCount > 0 && (
                     <span className="rounded bg-sky-500/15 px-1 py-0.5 text-[9px] font-black text-sky-400">
                       +{warmupCount}W
                     </span>
                   )}
                 </p>
-                {best1RM && (
+                {ui.showEstimated1RMPill && best1RM && (
                   <span className="rounded-md bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-400 tabular-nums">
                     e1RM {best1RM.e1rm}
                     {unit}
@@ -536,7 +543,7 @@ export function DraggableExerciseItem({
                       <Youtube size={14} className="text-red-400" />
                       <span>Watch Tutorial</span>
                     </DropdownMenuItem>
-                    {index > 0 && (
+                    {index > 0 && (ui.showSupersetControls || Boolean(supersetMeta)) && (
                       <DropdownMenuItem onClick={() => onToggleSuperset(index)}>
                         {supersetMeta ? (
                           <>
@@ -579,49 +586,63 @@ export function DraggableExerciseItem({
               className="px-4 pb-4"
             >
               {/* Tracking Mode Selector */}
-              <div className="mb-3 flex items-center gap-1 rounded-xl bg-page/60 border border-content/10 p-1">
-                {EXERCISE_TRACKING_MODES.map((opt) => {
-                  const active = mode === opt.value;
-                  return (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => onUpdateTrackingMode(exercise.id, opt.value)}
-                      className={cn(
-                        'flex-1 rounded-lg py-1 text-[10px] font-bold transition-all',
-                        active
-                          ? 'bg-primary-500 text-white shadow-sm'
-                          : 'text-muted hover:text-content',
-                      )}
-                      title={opt.description}
-                    >
-                      {opt.shortLabel}
-                    </button>
-                  );
-                })}
-              </div>
+              {ui.showTrackingModeSelector && (
+                <div className="mb-3 flex items-center gap-1 rounded-xl bg-page/60 border border-content/10 p-1">
+                  {EXERCISE_TRACKING_MODES.map((opt) => {
+                    const active = mode === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => onUpdateTrackingMode(exercise.id, opt.value)}
+                        className={cn(
+                          'flex-1 rounded-lg py-1 text-[10px] font-bold transition-all',
+                          active
+                            ? 'bg-primary-500 text-white shadow-sm'
+                            : 'text-muted hover:text-content',
+                        )}
+                        title={opt.description}
+                      >
+                        {opt.shortLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
 
               {lastSession && lastSession.sets.length > 0 && (
                 <div className="mb-4 rounded-2xl border border-content/10 bg-page/35 p-3 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => setShowHistoryPeek((prev) => !prev)}
-                    aria-expanded={showHistoryPeek}
-                    className="flex w-full items-center justify-between gap-2 text-left cursor-pointer"
-                  >
-                    <div className="flex min-w-0 items-center gap-1.5 text-muted">
-                      <RotateCcw size={13} className="shrink-0 text-primary-400" />
-                      <span className="font-bold text-content">Last session</span>
-                      <span className="text-[11px] text-muted">
-                        · {formatHistoryAge(lastSession.date)}
+                  {ui.showHistoryPeekExpand ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowHistoryPeek((prev) => !prev)}
+                      aria-expanded={showHistoryPeek}
+                      className="flex w-full items-center justify-between gap-2 text-left cursor-pointer"
+                    >
+                      <div className="flex min-w-0 items-center gap-1.5 text-muted">
+                        <RotateCcw size={13} className="shrink-0 text-primary-400" />
+                        <span className="font-bold text-content">Last session</span>
+                        <span className="text-[11px] text-muted">
+                          · {formatHistoryAge(lastSession.date)}
+                        </span>
+                      </div>
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-content/10 bg-surface/80 px-2 py-0.5 text-[10px] font-bold text-primary-400">
+                        <History size={11} />
+                        <span>Peek ({recentSessions.length})</span>
+                        {showHistoryPeek ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
                       </span>
+                    </button>
+                  ) : (
+                    <div className="flex w-full items-center justify-between gap-2 text-left">
+                      <div className="flex min-w-0 items-center gap-1.5 text-muted">
+                        <RotateCcw size={13} className="shrink-0 text-primary-400" />
+                        <span className="font-bold text-content">Last session</span>
+                        <span className="text-[11px] text-muted">
+                          · {formatHistoryAge(lastSession.date)}
+                        </span>
+                      </div>
                     </div>
-                    <span className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-content/10 bg-surface/80 px-2 py-0.5 text-[10px] font-bold text-primary-400">
-                      <History size={11} />
-                      <span>Peek ({recentSessions.length})</span>
-                      {showHistoryPeek ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-                    </span>
-                  </button>
+                  )}
 
                   <div className="mt-2 flex flex-wrap gap-x-2.5 gap-y-1 text-muted font-medium">
                     {(() => {
@@ -635,7 +656,10 @@ export function DraggableExerciseItem({
                           lastWorkingOrdinal++;
                           tag = st === 'drop' ? 'D' : st === 'failure' ? 'F' : `S${lastWorkingOrdinal}`;
                         }
-                        const effortText = !isWarmupSet(s) ? formatEffortLabel(s.rpe, effortScale) : '';
+                        const effortText =
+                          ui.showEffortColumn && !isWarmupSet(s)
+                            ? formatEffortLabel(s.rpe, effortScale)
+                            : '';
                         return (
                           <span key={s.id || i} className={cn(st === 'warmup' && 'opacity-70')}>
                             {tag}: {formatSetSummary(s, mode, unit)}
@@ -646,100 +670,102 @@ export function DraggableExerciseItem({
                     })()}
                   </div>
 
-                  <AnimatePresence>
-                    {showHistoryPeek && recentSessions.length > 0 && (
-                      <motion.div
-                        initial={{ height: 0, opacity: 0 }}
-                        animate={{ height: 'auto', opacity: 1 }}
-                        exit={{ height: 0, opacity: 0 }}
-                        className="overflow-hidden"
-                      >
-                        <div className="mt-3 space-y-2.5 border-t border-content/10 pt-3">
-                          {benchmarks.hasHistory && (
-                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/25 bg-amber-500/10 px-2.5 py-1.5 text-[11px]">
-                              <span className="inline-flex items-center gap-1 font-extrabold uppercase tracking-wider text-amber-400">
-                                <Trophy size={11} /> Target to Beat
-                              </span>
-                              <div className="flex flex-wrap items-center gap-2 font-mono font-bold text-content tabular-nums">
-                                {mode === 'timed' ? (
-                                  <span>{formatDurationCompact(benchmarks.bestDuration)}</span>
-                                ) : benchmarks.bestWeight > 0 ? (
-                                  <>
-                                    <span>{benchmarks.bestWeight}{unit}</span>
-                                    {benchmarks.best1RM > 0 && (
-                                      <span className="text-muted">· {benchmarks.best1RM}{unit} e1RM</span>
-                                    )}
-                                  </>
-                                ) : (
-                                  <span>{benchmarks.bestReps} reps</span>
-                                )}
+                  {ui.showHistoryPeekExpand && (
+                    <AnimatePresence>
+                      {showHistoryPeek && recentSessions.length > 0 && (
+                        <motion.div
+                          initial={{ height: 0, opacity: 0 }}
+                          animate={{ height: 'auto', opacity: 1 }}
+                          exit={{ height: 0, opacity: 0 }}
+                          className="overflow-hidden"
+                        >
+                          <div className="mt-3 space-y-2.5 border-t border-content/10 pt-3">
+                            {benchmarks.hasHistory && (
+                              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/25 bg-amber-500/10 px-2.5 py-1.5 text-[11px]">
+                                <span className="inline-flex items-center gap-1 font-extrabold uppercase tracking-wider text-amber-400">
+                                  <Trophy size={11} /> Target to Beat
+                                </span>
+                                <div className="flex flex-wrap items-center gap-2 font-mono font-bold text-content tabular-nums">
+                                  {mode === 'timed' ? (
+                                    <span>{formatDurationCompact(benchmarks.bestDuration)}</span>
+                                  ) : benchmarks.bestWeight > 0 ? (
+                                    <>
+                                      <span>{benchmarks.bestWeight}{unit}</span>
+                                      {benchmarks.best1RM > 0 && (
+                                        <span className="text-muted">· {benchmarks.best1RM}{unit} e1RM</span>
+                                      )}
+                                    </>
+                                  ) : (
+                                    <span>{benchmarks.bestReps} reps</span>
+                                  )}
+                                </div>
                               </div>
-                            </div>
-                          )}
+                            )}
 
-                          <div className="space-y-2">
-                            {recentSessions.map((sess) => (
-                              <div
-                                key={sess.sessionId + sess.date}
-                                className="rounded-xl border border-content/10 bg-surface/60 p-2.5 space-y-1.5"
-                              >
-                                <div className="flex items-center justify-between gap-2 text-[11px]">
-                                  <span className="font-bold text-content">
-                                    {format(new Date(sess.date), 'MMM d')}
-                                    <span className="ml-1.5 font-medium text-muted">
-                                      ({formatHistoryAge(sess.date)})
+                            <div className="space-y-2">
+                              {recentSessions.map((sess) => (
+                                <div
+                                  key={sess.sessionId + sess.date}
+                                  className="rounded-xl border border-content/10 bg-surface/60 p-2.5 space-y-1.5"
+                                >
+                                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                                    <span className="font-bold text-content">
+                                      {format(new Date(sess.date), 'MMM d')}
+                                      <span className="ml-1.5 font-medium text-muted">
+                                        ({formatHistoryAge(sess.date)})
+                                      </span>
                                     </span>
-                                  </span>
-                                  <div className="flex items-center gap-1.5 font-mono tabular-nums">
-                                    {sess.best1RM !== null && (
-                                      <span className="font-bold text-emerald-400">
-                                        {sess.best1RM}{unit} e1RM
-                                      </span>
-                                    )}
-                                    {sess.totalVolume > 0 && (
-                                      <span className="text-muted">
-                                        {sess.totalVolume.toLocaleString()}{unit}
-                                      </span>
-                                    )}
-                                    {sess.volumeDeltaPct !== null && sess.volumeDeltaPct !== 0 && (
-                                      <span
-                                        className={cn(
-                                          'rounded px-1 py-0.5 text-[9px] font-black',
-                                          sess.volumeDeltaPct > 0
-                                            ? 'bg-emerald-500/15 text-emerald-400'
-                                            : 'bg-amber-500/15 text-amber-400',
-                                        )}
-                                      >
-                                        {sess.volumeDeltaPct > 0 ? '+' : ''}
-                                        {sess.volumeDeltaPct}%
-                                      </span>
-                                    )}
+                                    <div className="flex items-center gap-1.5 font-mono tabular-nums">
+                                      {sess.best1RM !== null && (
+                                        <span className="font-bold text-emerald-400">
+                                          {sess.best1RM}{unit} e1RM
+                                        </span>
+                                      )}
+                                      {sess.totalVolume > 0 && (
+                                        <span className="text-muted">
+                                          {sess.totalVolume.toLocaleString()}{unit}
+                                        </span>
+                                      )}
+                                      {sess.volumeDeltaPct !== null && sess.volumeDeltaPct !== 0 && (
+                                        <span
+                                          className={cn(
+                                            'rounded px-1 py-0.5 text-[9px] font-black',
+                                            sess.volumeDeltaPct > 0
+                                              ? 'bg-emerald-500/15 text-emerald-400'
+                                              : 'bg-amber-500/15 text-amber-400',
+                                          )}
+                                        >
+                                          {sess.volumeDeltaPct > 0 ? '+' : ''}
+                                          {sess.volumeDeltaPct}%
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  <div className="flex flex-wrap gap-1">
+                                    {sess.workingSets.map((ws, idx) => {
+                                      const wt = getSetType(ws);
+                                      const prefix = wt === 'drop' ? 'D: ' : wt === 'failure' ? 'F: ' : '';
+                                      const eff = !isWarmupSet(ws) ? formatEffortLabel(ws.rpe, effortScale) : '';
+                                      return (
+                                        <span
+                                          key={ws.id || idx}
+                                          className="rounded-md border border-content/10 bg-page/60 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-content/90 tabular-nums"
+                                        >
+                                          {prefix}{formatSetSummary(ws, mode, unit)}
+                                          {eff ? ` · ${eff}` : ''}
+                                        </span>
+                                      );
+                                    })}
                                   </div>
                                 </div>
-
-                                <div className="flex flex-wrap gap-1">
-                                  {sess.workingSets.map((ws, idx) => {
-                                    const wt = getSetType(ws);
-                                    const prefix = wt === 'drop' ? 'D: ' : wt === 'failure' ? 'F: ' : '';
-                                    const eff = !isWarmupSet(ws) ? formatEffortLabel(ws.rpe, effortScale) : '';
-                                    return (
-                                      <span
-                                        key={ws.id || idx}
-                                        className="rounded-md border border-content/10 bg-page/60 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-content/90 tabular-nums"
-                                      >
-                                        {prefix}{formatSetSummary(ws, mode, unit)}
-                                        {eff ? ` · ${eff}` : ''}
-                                      </span>
-                                    );
-                                  })}
-                                </div>
-                              </div>
-                            ))}
+                              ))}
+                            </div>
                           </div>
-                        </div>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  )}
                 </div>
               )}
 
@@ -905,7 +931,7 @@ export function DraggableExerciseItem({
                 </div>
               )}
 
-              {showLiveNudge && liveNudge && (
+              {ui.showLiveAutoregulation && showLiveNudge && liveNudge && (
                 <div
                   role="status"
                   className={cn(
@@ -1033,7 +1059,7 @@ export function DraggableExerciseItem({
                       <span>{exercise.restTimerConfig}s</span>
                     </button>
 
-                    {(mode === 'weight_reps' || mode === 'bodyweight_reps') && (
+                    {ui.showWarmupGenerator && (mode === 'weight_reps' || mode === 'bodyweight_reps') && (
                       <button
                         type="button"
                         disabled={!canGenerateWarmup}
@@ -1201,11 +1227,18 @@ export function DraggableExerciseItem({
                 )}
               </div>
 
-              <div className="grid grid-cols-[34px_1fr_1fr_52px_34px_26px] items-center gap-1.5 px-1 text-[10px] font-bold uppercase tracking-wider text-muted mt-2">
+              <div
+                className={cn(
+                  'grid items-center gap-1.5 px-1 text-[10px] font-bold uppercase tracking-wider text-muted mt-2',
+                  ui.showEffortColumn
+                    ? 'grid-cols-[34px_1fr_1fr_52px_34px_26px]'
+                    : 'grid-cols-[30px_1fr_1fr_40px_28px]',
+                )}
+              >
                 <span className="text-center">Set</span>
                 <span className="text-center">{weightColLabel}</span>
                 <span className="text-center">{repsColLabel}</span>
-                <span className="text-center">{effortScale.toUpperCase()}</span>
+                {ui.showEffortColumn && <span className="text-center">{effortScale.toUpperCase()}</span>}
                 <span className="text-center">✓</span>
                 <span />
               </div>
@@ -1267,19 +1300,32 @@ export function DraggableExerciseItem({
                             : 'bg-transparent',
                         )}
                       >
-                        <div className="grid grid-cols-[34px_1fr_1fr_52px_34px_26px] items-center gap-1.5 min-w-0 w-full">
-                        <button
-                          type="button"
-                          onClick={() => onSetUpdate(exercise.id, set.id, 'setType', getNextSetType(set.setType))}
-                          title="Tap to change set type (Working → Warmup → Drop → Failure)"
-                          aria-label={`Set type ${setType}, tap to change`}
+                        <div
                           className={cn(
-                            'flex h-9 w-[34px] items-center justify-center rounded-lg border text-xs font-black transition-all active:scale-95',
-                            typeButtonClass,
+                            'grid items-center gap-1.5 min-w-0 w-full',
+                            ui.showEffortColumn
+                              ? 'grid-cols-[34px_1fr_1fr_52px_34px_26px]'
+                              : 'grid-cols-[30px_1fr_1fr_40px_28px]',
                           )}
                         >
-                          {typeBadgeLabel}
-                        </button>
+                        {ui.showSetTypeTagging ? (
+                          <button
+                            type="button"
+                            onClick={() => onSetUpdate(exercise.id, set.id, 'setType', getNextSetType(set.setType))}
+                            title="Tap to change set type (Working → Warmup → Drop → Failure)"
+                            aria-label={`Set type ${setType}, tap to change`}
+                            className={cn(
+                              'flex h-9 w-[34px] items-center justify-center rounded-lg border text-xs font-black transition-all active:scale-95',
+                              typeButtonClass,
+                            )}
+                          >
+                            {typeBadgeLabel}
+                          </button>
+                        ) : (
+                          <div className="flex h-9 w-[30px] items-center justify-center rounded-lg border border-content/10 bg-page text-xs font-black text-muted">
+                            {typeBadgeLabel}
+                          </div>
+                        )}
                         <input
                           type="number"
                           value={set.weight || ''}
@@ -1323,52 +1369,54 @@ export function DraggableExerciseItem({
                             placeholder="0"
                           />
                         )}
-                        {warmup ? (
-                          <div className="text-center text-xs font-bold text-muted/40">—</div>
-                        ) : (
-                          <select
-                            aria-label={effortScale === 'rir' ? 'RIR' : 'RPE'}
-                            value={
-                              set.rpe === undefined
-                                ? ''
-                                : effortScale === 'rir'
-                                  ? String(rpeToRir(set.rpe))
-                                  : String(set.rpe)
-                            }
-                            onChange={(e) => {
-                              const raw = e.target.value;
-                              if (raw === '') {
-                                onSetUpdate(exercise.id, set.id, 'rpe', undefined);
-                              } else {
-                                const parsed = Number(raw);
-                                onSetUpdate(
-                                  exercise.id,
-                                  set.id,
-                                  'rpe',
-                                  effortScale === 'rir' ? rirToRpe(parsed) : parsed,
-                                );
+                        {ui.showEffortColumn && (
+                          warmup ? (
+                            <div className="text-center text-xs font-bold text-muted/40">—</div>
+                          ) : (
+                            <select
+                              aria-label={effortScale === 'rir' ? 'RIR' : 'RPE'}
+                              value={
+                                set.rpe === undefined
+                                  ? ''
+                                  : effortScale === 'rir'
+                                    ? String(rpeToRir(set.rpe))
+                                    : String(set.rpe)
                               }
-                            }}
-                            className={cn(
-                              'h-11 w-full min-w-0 rounded-xl bg-page text-center text-xs font-bold outline-none cursor-pointer px-0.5 appearance-none',
-                              effortToneClass,
-                            )}
-                          >
-                            <option value="" className="bg-card text-content">
-                              —
-                            </option>
-                            {effortScale === 'rir'
-                              ? rirOptions.map((opt) => (
-                                  <option key={opt} value={String(opt)} className="bg-card text-content">
-                                    {opt}
-                                  </option>
-                                ))
-                              : RPE_OPTIONS.map((opt) => (
-                                  <option key={opt} value={String(opt)} className="bg-card text-content">
-                                    {opt}
-                                  </option>
-                                ))}
-                          </select>
+                              onChange={(e) => {
+                                const raw = e.target.value;
+                                if (raw === '') {
+                                  onSetUpdate(exercise.id, set.id, 'rpe', undefined);
+                                } else {
+                                  const parsed = Number(raw);
+                                  onSetUpdate(
+                                    exercise.id,
+                                    set.id,
+                                    'rpe',
+                                    effortScale === 'rir' ? rirToRpe(parsed) : parsed,
+                                  );
+                                }
+                              }}
+                              className={cn(
+                                'h-11 w-full min-w-0 rounded-xl bg-page text-center text-xs font-bold outline-none cursor-pointer px-0.5 appearance-none',
+                                effortToneClass,
+                              )}
+                            >
+                              <option value="" className="bg-card text-content">
+                                —
+                              </option>
+                              {effortScale === 'rir'
+                                ? rirOptions.map((opt) => (
+                                    <option key={opt} value={String(opt)} className="bg-card text-content">
+                                      {opt}
+                                    </option>
+                                  ))
+                                : RPE_OPTIONS.map((opt) => (
+                                    <option key={opt} value={String(opt)} className="bg-card text-content">
+                                      {opt}
+                                    </option>
+                                  ))}
+                            </select>
+                          )
                         )}
                         <div className="flex justify-center">
                           <button
@@ -1436,9 +1484,11 @@ export function DraggableExerciseItem({
               >
                 <Plus size={16} /> Add Set
               </button>
-              <p className="mt-1 text-center text-[10px] font-medium text-muted/60">
-                Tap set # to tag: W Warmup · D Drop · F Failure
-              </p>
+              {ui.showSetTypeTagging && (
+                <p className="mt-1 text-center text-[10px] font-medium text-muted/60">
+                  Tap set # to tag: W Warmup · D Drop · F Failure
+                </p>
+              )}
             </motion.div>
           )}
         </AnimatePresence>

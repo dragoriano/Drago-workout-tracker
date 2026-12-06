@@ -65,6 +65,8 @@ export type SetType = 'working' | 'warmup' | 'drop' | 'failure';
 
 export type EffortScale = 'rpe' | 'rir';
 
+export type UiMode = 'beginner' | 'pro';
+
 export type Set = {
  id: string;
  weight: number;
@@ -160,6 +162,7 @@ export type AppSettings = {
  formCoachRecordVideo?: boolean;
  trainingExperience?: TrainingExperienceLevel;
  gymEquipmentProfile?: GymEquipmentProfile;
+ uiMode?: UiMode;
 };
 
 export type ReadinessCheckin = {

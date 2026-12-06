@@ -32,6 +32,7 @@ import { OnboardingWizard } from './OnboardingWizard';
 import { PullToRefresh } from '../../components/ui/PullToRefresh';
 import { useAppStore } from '../../store/useAppStore';
 import { PremiumIcon } from '../../components/ui/PremiumIcon';
+import { getUiVisibility } from '../../utils/uiMode';
 
 const WeeklyDigestModal = React.lazy(() =>
   import('../../components/ui/WeeklyDigestModal').then((m) => ({ default: m.WeeklyDigestModal })),
@@ -185,6 +186,7 @@ export function HomePage() {
   );
 
   const unit = settings?.weightUnit || 'kg';
+  const ui = getUiVisibility(settings);
 
   if (!isHydrated) {
     return (
@@ -361,7 +363,7 @@ export function HomePage() {
         </section>
 
         {/* Active Mesocycle Progress Banner */}
-        {nextProgram && mesocycleProgress && (
+        {ui.showMesocycleBanner && nextProgram && mesocycleProgress && (
           <MesocycleCard
             variant="compact"
             programName={nextProgram.name}
@@ -372,22 +374,24 @@ export function HomePage() {
         )}
 
         {/* Daily Readiness Check-In */}
-        <ReadinessCheckinCard
-          todayCheckin={todayReadiness}
-          avg7dScore={avg7dReadiness}
-          mesocycle={mesocycleProgress}
-          onSaveCheckin={async (input) => {
-            await useAppStore.getState().saveReadinessCheckin({
-              id: input.id || generateId(),
-              date: Date.now(),
-              sleep: input.sleep,
-              energy: input.energy,
-              soreness: input.soreness,
-              stress: input.stress,
-              score: input.score,
-            });
-          }}
-        />
+        {ui.showReadinessCheckin && (
+          <ReadinessCheckinCard
+            todayCheckin={todayReadiness}
+            avg7dScore={avg7dReadiness}
+            mesocycle={mesocycleProgress}
+            onSaveCheckin={async (input) => {
+              await useAppStore.getState().saveReadinessCheckin({
+                id: input.id || generateId(),
+                date: Date.now(),
+                sleep: input.sleep,
+                energy: input.energy,
+                soreness: input.soreness,
+                stress: input.stress,
+                score: input.score,
+              });
+            }}
+          />
+        )}
 
         {/* Unified This Week Summary */}
         <Card className="p-4">
@@ -504,7 +508,8 @@ export function HomePage() {
               );
             })}
           </div>
-          {(volumeLandmarks.underTrainedMuscles.length > 0 || volumeLandmarks.overreachingMuscles.length > 0) && (
+          {ui.showVolumeLandmarksPulse &&
+            (volumeLandmarks.underTrainedMuscles.length > 0 || volumeLandmarks.overreachingMuscles.length > 0) && (
             <div className="mt-3 pt-3 border-t border-content/10 flex items-center justify-between gap-2 flex-wrap">
               <div className="min-w-0 text-[11px]">
                 {volumeLandmarks.overreachingMuscles.length > 0 ? (
@@ -569,11 +574,13 @@ export function HomePage() {
             </Button>
           </Card>
 
-          <NutritionTargetsCard
-            targets={nutritionTargets}
-            bodyweightLabel={bwKg ? `${bwKg.rawValue} ${bwKg.rawUnit}` : null}
-            onLogWeight={() => setIsMeasurementModalOpen(true)}
-          />
+          {ui.showNutritionTargets && (
+            <NutritionTargetsCard
+              targets={nutritionTargets}
+              bodyweightLabel={bwKg ? `${bwKg.rawValue} ${bwKg.rawUnit}` : null}
+              onLogWeight={() => setIsMeasurementModalOpen(true)}
+            />
+          )}
 
           {topGoal ? (
             <Card

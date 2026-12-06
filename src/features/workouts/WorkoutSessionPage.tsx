@@ -94,6 +94,7 @@ import {
   type WeightUnit,
 } from '../../utils/strength';
 import { applyWarmupSets, generateWarmupSets } from '../../utils/warmupGenerator';
+import { getUiVisibility } from '../../utils/uiMode';
 import { WorkoutBlock } from './components/SessionExerciseCard';
 import { RestTimerOverlay } from './components/RestTimerOverlay';
 import { QuickAddExerciseModal } from './components/QuickAddExerciseModal';
@@ -130,6 +131,7 @@ export function WorkoutSessionPage() {
   const readinessCheckins = useAppStore(s => s.readinessCheckins);
   const formReviews = useAppStore(s => s.formReviews);
   const settings = useAppStore(s => s.settings);
+  const ui = getUiVisibility(settings);
   const isHydrated = useAppStore(s => s.isHydrated);
 
   const program = programId ? (programs.find(p => p.id === programId) || null) : null;
@@ -1158,7 +1160,7 @@ export function WorkoutSessionPage() {
               Deload Day — Lighter targets focused on form &amp; recovery
             </p>
           </div>
-        ) : mesocycleProgress && !mesocycleProgress.isCompleted ? (
+        ) : ui.showMesocycleHeaderBanner && mesocycleProgress && !mesocycleProgress.isCompleted ? (
           <div
             className={
               mesocycleProgress.currentWeekSpec.isDeload
@@ -1180,7 +1182,7 @@ export function WorkoutSessionPage() {
           </div>
         ) : null}
 
-        {todayReadiness && readinessPrescription && readinessPrescription.loadAdjustmentPct !== 0 && !readinessApplied && exercises.length > 0 && (
+        {ui.showReadinessAutoTune && todayReadiness && readinessPrescription && readinessPrescription.loadAdjustmentPct !== 0 && !readinessApplied && exercises.length > 0 && (
           <div className="border-b border-amber-500/20 bg-amber-500/10 px-4 py-1.5 flex items-center justify-between gap-2 backdrop-blur-md">
             <span className="text-[11px] font-bold text-amber-800 dark:text-amber-300 truncate">
               Readiness {todayReadiness.score}/100 · {readinessPrescription.headline}

@@ -99,6 +99,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   formCoachRecordVideo: true,
   trainingExperience: 'intermediate',
   gymEquipmentProfile: 'full_gym',
+  uiMode: 'pro',
 };
 
 export const useAppStore = create<AppState>((set, get) => ({

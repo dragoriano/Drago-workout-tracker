@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { 
   ArrowLeft, BellRing, Cloud, Moon, Palette, Sparkles, AlertTriangle, 
   TrendingDown, Download, RefreshCw, Trash2, ChevronRight, X, QrCode, Upload, Camera, ScanLine, Volume2, ShieldAlert, Activity,
-  CloudUpload, CloudDownload, Mic, Calculator, Gauge, FileSpreadsheet, Smartphone, Video
+  CloudUpload, CloudDownload, Mic, Calculator, Gauge, FileSpreadsheet, Smartphone, Video, SlidersHorizontal, CheckCircle2
 } from 'lucide-react';
 import { requestRestNotificationPermission } from '../../utils/nativeHardware';
 import { PremiumIcon, FilledIcon } from '../../components/ui/PremiumIcon';
@@ -28,6 +28,7 @@ import {
 } from '../../utils/programShare';
 import { BARBELL_PRESETS, DEFAULT_BARBELL_WEIGHT, resolveBarbellWeight, WeightUnit } from '../../utils/strength';
 import { EXPERIENCE_LEVEL_META } from '../../utils/programBlueprints';
+import { getUiVisibility, UI_MODE_META } from '../../utils/uiMode';
 import type { User } from '@supabase/supabase-js';
 
 const QRCodeScanner = React.lazy(() =>
@@ -53,6 +54,8 @@ export function SettingsPage() {
   const [isSyncing, setIsSyncing] = useState(false);
   const [showQRScanner, setShowQRScanner] = useState(false);
   const [showPlateCalc, setShowPlateCalc] = useState(false);
+
+  const ui = getUiVisibility(settings);
 
   useEffect(() => {
     return onAuthChange((newUser) => {
@@ -328,6 +331,60 @@ export function SettingsPage() {
         </div>
 
         <div className="mt-4 space-y-6 px-4">
+          {/* INTERFACE MODE */}
+          <section>
+            <h2 className="mb-2 text-xs font-bold uppercase tracking-wider text-muted">Interface Mode</h2>
+            <div className="liquid-glass rounded-3xl p-4 space-y-3">
+              <div className="flex items-center gap-3">
+                <PremiumIcon icon={SlidersHorizontal} color="emerald" variant="soft" size="sm" />
+                <div>
+                  <h3 className="font-bold text-content">Beginner UI vs. Pro UI</h3>
+                  <p className="text-xs text-muted">Choose visual simplicity or full training telemetry</p>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                {UI_MODE_META.map((opt) => {
+                  const active = ui.mode === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        if (ui.mode === opt.id) return;
+                        updateSetting('uiMode', opt.id);
+                        toast.success(`Switched to ${opt.label}`);
+                      }}
+                      className={`flex flex-col items-start rounded-2xl border p-3 text-left transition-all cursor-pointer ${
+                        active
+                          ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-700 dark:text-emerald-300 shadow-sm'
+                          : 'bg-surface/60 border-content/10 text-content hover:border-content/25'
+                      }`}
+                    >
+                      <div className="flex w-full items-center justify-between gap-1.5">
+                        <span className="text-sm font-extrabold">{opt.label}</span>
+                        {active && <CheckCircle2 size={15} className="shrink-0 text-emerald-600 dark:text-emerald-400" />}
+                      </div>
+                      <span
+                        className={`mt-0.5 text-[10px] font-black uppercase tracking-wider ${
+                          active ? 'text-emerald-700 dark:text-emerald-400' : 'text-muted'
+                        }`}
+                      >
+                        {opt.tagline}
+                      </span>
+                      <p className="mt-1.5 text-[11px] leading-snug text-muted">
+                        {opt.description}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[11px] text-muted">
+                No data is lost when switching. Independent of your Training Experience.
+              </p>
+            </div>
+          </section>
+
           {/* PREFERENCES */}
           <section>
             <h2 className="mb-2 text-xs font-bold uppercase tracking-wider text-muted">Preferences</h2>
@@ -352,30 +409,32 @@ export function SettingsPage() {
                 </div>
               </div>
 
-              <div className="flex items-center justify-between p-4">
-                <div className="flex items-center gap-3">
-                  <PremiumIcon icon={Gauge} color="amber" variant="soft" size="sm" />
-                  <div>
-                    <h3 className="font-bold text-content">Effort Scale</h3>
-                    <p className="text-xs text-muted">RPE (6–10) or RIR (0–4 reps in reserve)</p>
+              {ui.showProSettings && (
+                <div className="flex items-center justify-between p-4">
+                  <div className="flex items-center gap-3">
+                    <PremiumIcon icon={Gauge} color="amber" variant="soft" size="sm" />
+                    <div>
+                      <h3 className="font-bold text-content">Effort Scale</h3>
+                      <p className="text-xs text-muted">RPE (6–10) or RIR (0–4 reps in reserve)</p>
+                    </div>
+                  </div>
+                  <div className="flex rounded-lg bg-page/10 p-1">
+                    {(['rpe', 'rir'] as EffortScale[]).map((scale) => (
+                      <button
+                        key={scale}
+                        onClick={() => updateSetting('effortScale', scale)}
+                        className={`rounded-md px-3 py-1 text-sm font-bold uppercase transition-all ${
+                          (settings.effortScale || 'rpe') === scale
+                            ? 'bg-card text-content shadow-sm'
+                            : 'text-muted'
+                        }`}
+                      >
+                        {scale}
+                      </button>
+                    ))}
                   </div>
                 </div>
-                <div className="flex rounded-lg bg-page/10 p-1">
-                  {(['rpe', 'rir'] as EffortScale[]).map((scale) => (
-                    <button
-                      key={scale}
-                      onClick={() => updateSetting('effortScale', scale)}
-                      className={`rounded-md px-3 py-1 text-sm font-bold uppercase transition-all ${
-                        (settings.effortScale || 'rpe') === scale
-                          ? 'bg-card text-content shadow-sm'
-                          : 'text-muted'
-                      }`}
-                    >
-                      {scale}
-                    </button>
-                  ))}
-                </div>
-              </div>
+              )}
 
               {(() => {
                 const unit: WeightUnit = settings.weightUnit === 'lbs' ? 'lbs' : 'kg';
@@ -556,56 +615,75 @@ export function SettingsPage() {
                   onChange={(c) => updateSetting('vibrateOnComplete', c)} 
                 />
               </div>
-              <div className="flex items-center justify-between p-4">
-                <div className="flex items-center gap-3">
-                  <PremiumIcon icon={Mic} color="primary" variant="soft" size="sm" />
-                  <div>
-                    <h3 className="font-bold text-content ">Voice Countdown</h3>
-                    <p className="text-xs text-muted">Speak the last 5 seconds of rest</p>
+              {ui.showProSettings && (
+                <>
+                  <div className="flex items-center justify-between p-4">
+                    <div className="flex items-center gap-3">
+                      <PremiumIcon icon={Mic} color="primary" variant="soft" size="sm" />
+                      <div>
+                        <h3 className="font-bold text-content ">Voice Countdown</h3>
+                        <p className="text-xs text-muted">Speak the last 5 seconds of rest</p>
+                      </div>
+                    </div>
+                    <Switch 
+                      checked={!!settings.voiceCountdownEnabled} 
+                      onChange={(c) => updateSetting('voiceCountdownEnabled', c)} 
+                    />
                   </div>
-                </div>
-                <Switch 
-                  checked={!!settings.voiceCountdownEnabled} 
-                  onChange={(c) => updateSetting('voiceCountdownEnabled', c)} 
-                />
-              </div>
-              <div className="flex items-center justify-between p-4">
-                <div className="flex items-center gap-3">
-                  <PremiumIcon icon={Smartphone} color="sky" variant="soft" size="sm" />
-                  <div>
-                    <h3 className="font-bold text-content">Keep Screen Awake</h3>
-                    <p className="text-xs text-muted">Prevent screen dim during active workouts</p>
+                  <div className="flex items-center justify-between p-4">
+                    <div className="flex items-center gap-3">
+                      <PremiumIcon icon={Smartphone} color="sky" variant="soft" size="sm" />
+                      <div>
+                        <h3 className="font-bold text-content">Keep Screen Awake</h3>
+                        <p className="text-xs text-muted">Prevent screen dim during active workouts</p>
+                      </div>
+                    </div>
+                    <Switch
+                      checked={settings.keepAwakeDuringWorkout !== false}
+                      onChange={(c) => updateSetting('keepAwakeDuringWorkout', c)}
+                    />
                   </div>
-                </div>
-                <Switch
-                  checked={settings.keepAwakeDuringWorkout !== false}
-                  onChange={(c) => updateSetting('keepAwakeDuringWorkout', c)}
-                />
-              </div>
-              <div className="flex items-center justify-between p-4">
-                <div className="flex items-center gap-3">
-                  <PremiumIcon icon={BellRing} color="amber" variant="soft" size="sm" />
-                  <div>
-                    <h3 className="font-bold text-content">Background Rest Alerts</h3>
-                    <p className="text-xs text-muted">Notify when rest finishes in background</p>
+                  <div className="flex items-center justify-between p-4">
+                    <div className="flex items-center gap-3">
+                      <PremiumIcon icon={BellRing} color="amber" variant="soft" size="sm" />
+                      <div>
+                        <h3 className="font-bold text-content">Background Rest Alerts</h3>
+                        <p className="text-xs text-muted">Notify when rest finishes in background</p>
+                      </div>
+                    </div>
+                    <Switch
+                      checked={!!settings.restNotificationsEnabled}
+                      onChange={async (c) => {
+                        if (c) {
+                          const granted = await requestRestNotificationPermission();
+                          if (!granted) {
+                            toast.error('Notification permission denied in browser/device settings');
+                            await updateSetting('restNotificationsEnabled', false);
+                            return;
+                          }
+                          toast.success('Background rest notifications enabled');
+                        }
+                        await updateSetting('restNotificationsEnabled', c);
+                      }}
+                    />
                   </div>
+                </>
+              )}
+              {!ui.showProSettings && (
+                <div className="flex items-center justify-between p-4">
+                  <div className="flex items-center gap-3">
+                    <PremiumIcon icon={Smartphone} color="sky" variant="soft" size="sm" />
+                    <div>
+                      <h3 className="font-bold text-content">Keep Screen Awake</h3>
+                      <p className="text-xs text-muted">Prevent screen dim during active workouts</p>
+                    </div>
+                  </div>
+                  <Switch
+                    checked={settings.keepAwakeDuringWorkout !== false}
+                    onChange={(c) => updateSetting('keepAwakeDuringWorkout', c)}
+                  />
                 </div>
-                <Switch
-                  checked={!!settings.restNotificationsEnabled}
-                  onChange={async (c) => {
-                    if (c) {
-                      const granted = await requestRestNotificationPermission();
-                      if (!granted) {
-                        toast.error('Notification permission denied in browser/device settings');
-                        await updateSetting('restNotificationsEnabled', false);
-                        return;
-                      }
-                      toast.success('Background rest notifications enabled');
-                    }
-                    await updateSetting('restNotificationsEnabled', c);
-                  }}
-                />
-              </div>
+              )}
             </div>
           </section>
 
@@ -653,32 +731,36 @@ export function SettingsPage() {
                   onChange={(c) => updateSetting('smartSuggestions', c)} 
                 />
               </div>
-              <div className="flex items-center justify-between p-4">
-                <div className="flex items-center gap-3">
-                  <PremiumIcon icon={AlertTriangle} color="orange" variant="soft" size="sm" />
-                  <div>
-                    <h3 className="font-bold text-content ">Overload Warnings</h3>
-                    <p className="text-xs text-muted">Warn on excessive volume</p>
+              {ui.showProSettings && (
+                <>
+                  <div className="flex items-center justify-between p-4">
+                    <div className="flex items-center gap-3">
+                      <PremiumIcon icon={AlertTriangle} color="orange" variant="soft" size="sm" />
+                      <div>
+                        <h3 className="font-bold text-content ">Overload Warnings</h3>
+                        <p className="text-xs text-muted">Warn on excessive volume</p>
+                      </div>
+                    </div>
+                    <Switch 
+                      checked={settings.overloadWarnings} 
+                      onChange={(c) => updateSetting('overloadWarnings', c)} 
+                    />
                   </div>
-                </div>
-                <Switch 
-                  checked={settings.overloadWarnings} 
-                  onChange={(c) => updateSetting('overloadWarnings', c)} 
-                />
-              </div>
-              <div className="flex items-center justify-between p-4">
-                <div className="flex items-center gap-3">
-                  <PremiumIcon icon={TrendingDown} color="emerald" variant="soft" size="sm" />
-                  <div>
-                    <h3 className="font-bold text-content ">Auto Deload</h3>
-                    <p className="text-xs text-muted">Suggest lighter weights on plateau</p>
+                  <div className="flex items-center justify-between p-4">
+                    <div className="flex items-center gap-3">
+                      <PremiumIcon icon={TrendingDown} color="emerald" variant="soft" size="sm" />
+                      <div>
+                        <h3 className="font-bold text-content ">Auto Deload</h3>
+                        <p className="text-xs text-muted">Suggest lighter weights on plateau</p>
+                      </div>
+                    </div>
+                    <Switch 
+                      checked={settings.autoDeload} 
+                      onChange={(c) => updateSetting('autoDeload', c)} 
+                    />
                   </div>
-                </div>
-                <Switch 
-                  checked={settings.autoDeload} 
-                  onChange={(c) => updateSetting('autoDeload', c)} 
-                />
-              </div>
+                </>
+              )}
               <div className="flex items-center justify-between p-4">
                 <div className="flex items-center gap-3">
                   <PremiumIcon icon={Mic} color="sky" variant="soft" size="sm" />
@@ -705,6 +787,23 @@ export function SettingsPage() {
                   onChange={(c) => updateSetting('formCoachRecordVideo', c)}
                 />
               </div>
+              {!ui.showProSettings && (
+                <div className="flex items-center justify-between gap-3 p-4">
+                  <p className="text-xs text-muted">
+                    Want RPE/RIR scales, Overload Warnings &amp; Auto-Deload?
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      updateSetting('uiMode', 'pro');
+                      toast.success('Switched to Pro UI');
+                    }}
+                    className="shrink-0 rounded-xl border border-emerald-500/35 bg-emerald-500/15 px-3 py-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25 transition-colors cursor-pointer"
+                  >
+                    Switch to Pro UI
+                  </button>
+                </div>
+              )}
             </div>
           </section>
 

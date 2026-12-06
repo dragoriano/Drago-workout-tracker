@@ -42,6 +42,7 @@ import {
 } from '../../utils/sessionComparison';
 import { downloadCSV, formatSessionsToCSV } from '../../utils/sessionExport';
 import { isWarmupSet, rpeToRir } from '../../utils/strength';
+import { getUiVisibility } from '../../utils/uiMode';
 import { generateId } from '../../utils/uuid';
 import type { FormReview, WorkoutSession } from '../../types';
 import { SessionCompareModal } from './SessionCompareModal';
@@ -138,6 +139,7 @@ export function AnalyticsPage() {
   const top1RMs = computeTopEstimated1RMs(sessions);
   const sortedSessionsDesc = [...sessions].sort((a, b) => b.date - a.date);
   const unit = settings?.weightUnit || 'kg';
+  const ui = getUiVisibility(settings);
   const effortScale = settings?.effortScale || 'rpe';
   const effortSummary = computeEffortSummary(sessions, 7);
   const measurementTrend = computeMeasurementTrend(measurements, selectedType);
@@ -386,87 +388,95 @@ export function AnalyticsPage() {
             <MuscleGroupChart data={muscleGroupData} unit={unit} />
           </Card>
 
-          <div className="mb-8">
-            <VolumeLandmarksCard
-              summary={volumeLandmarks}
-              onChangeExperience={(level) => updateSettings({ trainingExperience: level })}
-              onStartFreestyle={(muscles) =>
-                navigate(`/quick-workout?muscles=${encodeURIComponent(muscles.join(','))}`)
-              }
-            />
-          </div>
+          {ui.showVolumeLandmarksCard && (
+            <div className="mb-8">
+              <VolumeLandmarksCard
+                summary={volumeLandmarks}
+                onChangeExperience={(level) => updateSettings({ trainingExperience: level })}
+                onStartFreestyle={(muscles) =>
+                  navigate(`/quick-workout?muscles=${encodeURIComponent(muscles.join(','))}`)
+                }
+              />
+            </div>
+          )}
 
-          <div className="mb-8">
-            <FormTrendsCard
-              reviews={formReviews}
-              onOpenReview={(rev) => setActiveFormReview(rev)}
-              onOpenCompare={() => setIsFormCompareOpen(true)}
-              onOpenUploadVideo={() => setIsVideoUploadOpen(true)}
-            />
-          </div>
+          {(ui.showFormTrendsCard || formReviews.length > 0) && (
+            <div className="mb-8">
+              <FormTrendsCard
+                reviews={formReviews}
+                onOpenReview={(rev) => setActiveFormReview(rev)}
+                onOpenCompare={() => setIsFormCompareOpen(true)}
+                onOpenUploadVideo={() => setIsVideoUploadOpen(true)}
+              />
+            </div>
+          )}
 
           {/* Training Effort (7 days) */}
-          <h2 className="text-xl font-bold mb-4 mt-8 flex items-center gap-2">
-            <FilledIcon icon={Zap} size={20} className="text-amber-400" /> Training Effort (7 days)
-          </h2>
-          <Card className="p-4 mb-8">
-            {effortSummary.workingSetsCount === 0 && effortSummary.ratedSetsCount === 0 ? (
-              <div className="flex flex-col items-center justify-center py-6 text-center text-muted">
-                <Zap size={28} className="mb-2 opacity-30" />
-                <p className="text-sm">Log set types (W/D/F) and RPE/RIR during workouts to track training intensity.</p>
-              </div>
-            ) : (
-              <>
-                <div className="grid grid-cols-3 gap-2.5">
-                  <div className="rounded-xl bg-page/20 border border-content/5 p-3 text-center">
-                    <span className="block text-[10px] font-bold uppercase tracking-wider text-muted">
-                      Avg {effortScale.toUpperCase()}
-                    </span>
-                    <p className="mt-1 text-xl font-black text-emerald-400 tabular-nums">
-                      {effortSummary.avgRpe !== null
-                        ? effortScale === 'rir'
-                          ? rpeToRir(effortSummary.avgRpe)
-                          : effortSummary.avgRpe
-                        : '—'}
-                    </p>
-                    <span className="block text-[10px] text-muted mt-0.5">
-                      {effortSummary.ratedSetsCount > 0 ? `${effortSummary.ratedSetsCount} rated` : 'Unrated'}
-                    </span>
+          {ui.showTrainingEffortCard && (
+            <>
+              <h2 className="text-xl font-bold mb-4 mt-8 flex items-center gap-2">
+                <FilledIcon icon={Zap} size={20} className="text-amber-400" /> Training Effort (7 days)
+              </h2>
+              <Card className="p-4 mb-8">
+                {effortSummary.workingSetsCount === 0 && effortSummary.ratedSetsCount === 0 ? (
+                  <div className="flex flex-col items-center justify-center py-6 text-center text-muted">
+                    <Zap size={28} className="mb-2 opacity-30" />
+                    <p className="text-sm">Log set types (W/D/F) and RPE/RIR during workouts to track training intensity.</p>
                   </div>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-3 gap-2.5">
+                      <div className="rounded-xl bg-page/20 border border-content/5 p-3 text-center">
+                        <span className="block text-[10px] font-bold uppercase tracking-wider text-muted">
+                          Avg {effortScale.toUpperCase()}
+                        </span>
+                        <p className="mt-1 text-xl font-black text-emerald-400 tabular-nums">
+                          {effortSummary.avgRpe !== null
+                            ? effortScale === 'rir'
+                              ? rpeToRir(effortSummary.avgRpe)
+                              : effortSummary.avgRpe
+                            : '—'}
+                        </p>
+                        <span className="block text-[10px] text-muted mt-0.5">
+                          {effortSummary.ratedSetsCount > 0 ? `${effortSummary.ratedSetsCount} rated` : 'Unrated'}
+                        </span>
+                      </div>
 
-                  <div className="rounded-xl bg-page/20 border border-content/5 p-3 text-center">
-                    <span className="block text-[10px] font-bold uppercase tracking-wider text-muted">
-                      Hard Sets
-                    </span>
-                    <p className="mt-1 text-xl font-black text-amber-400 tabular-nums">
-                      {effortSummary.hardSetsCount}
-                    </p>
-                    <span className="block text-[10px] text-muted mt-0.5">
-                      {effortScale === 'rir' ? 'RIR ≤ 2' : 'RPE 8+'}
-                    </span>
-                  </div>
+                      <div className="rounded-xl bg-page/20 border border-content/5 p-3 text-center">
+                        <span className="block text-[10px] font-bold uppercase tracking-wider text-muted">
+                          Hard Sets
+                        </span>
+                        <p className="mt-1 text-xl font-black text-amber-400 tabular-nums">
+                          {effortSummary.hardSetsCount}
+                        </p>
+                        <span className="block text-[10px] text-muted mt-0.5">
+                          {effortScale === 'rir' ? 'RIR ≤ 2' : 'RPE 8+'}
+                        </span>
+                      </div>
 
-                  <div className="rounded-xl bg-page/20 border border-content/5 p-3 text-center">
-                    <span className="block text-[10px] font-bold uppercase tracking-wider text-muted">
-                      Failure / Drop
-                    </span>
-                    <p className="mt-1 text-xl font-black text-red-400 tabular-nums">
-                      {effortSummary.failureSetsCount}F · {effortSummary.dropSetsCount}D
-                    </p>
-                    <span className="block text-[10px] text-muted mt-0.5">
-                      of {effortSummary.workingSetsCount} sets
-                    </span>
-                  </div>
-                </div>
+                      <div className="rounded-xl bg-page/20 border border-content/5 p-3 text-center">
+                        <span className="block text-[10px] font-bold uppercase tracking-wider text-muted">
+                          Failure / Drop
+                        </span>
+                        <p className="mt-1 text-xl font-black text-red-400 tabular-nums">
+                          {effortSummary.failureSetsCount}F · {effortSummary.dropSetsCount}D
+                        </p>
+                        <span className="block text-[10px] text-muted mt-0.5">
+                          of {effortSummary.workingSetsCount} sets
+                        </span>
+                      </div>
+                    </div>
 
-                {effortSummary.warmupSetsCount > 0 && (
-                  <p className="mt-3 text-center text-[11px] font-medium text-sky-400/80">
-                    {effortSummary.warmupSetsCount} warmup {effortSummary.warmupSetsCount === 1 ? 'set' : 'sets'} logged &amp; excluded from volume/PRs
-                  </p>
+                    {effortSummary.warmupSetsCount > 0 && (
+                      <p className="mt-3 text-center text-[11px] font-medium text-sky-400/80">
+                        {effortSummary.warmupSetsCount} warmup {effortSummary.warmupSetsCount === 1 ? 'set' : 'sets'} logged &amp; excluded from volume/PRs
+                      </p>
+                    )}
+                  </>
                 )}
-              </>
-            )}
-          </Card>
+              </Card>
+            </>
+          )}
           
           {/* Body Measurements Chart */}
           <h2 className="text-xl font-bold mb-4 mt-8 flex items-center gap-2">
@@ -555,102 +565,114 @@ export function AnalyticsPage() {
           </Card>
 
           {/* Body Composition (Navy BF%, Lean Mass, FFMI & Before/After Progress Photos) */}
-          <React.Suspense fallback={null}>
-            <BodyCompositionCard
-              measurements={measurements}
-              photos={progressPhotos}
-              settings={settings}
-              onUpdateSettings={(patch) => useAppStore.getState().updateSettings(patch)}
-              onSaveMeasurement={(m) => useAppStore.getState().saveMeasurement(m)}
-              onSavePhoto={(p) => useAppStore.getState().saveProgressPhoto(p)}
-              onDeletePhoto={(id) => useAppStore.getState().deleteProgressPhoto(id)}
-            />
-          </React.Suspense>
+          {ui.showBodyCompositionCard && (
+            <React.Suspense fallback={null}>
+              <BodyCompositionCard
+                measurements={measurements}
+                photos={progressPhotos}
+                settings={settings}
+                onUpdateSettings={(patch) => useAppStore.getState().updateSettings(patch)}
+                onSaveMeasurement={(m) => useAppStore.getState().saveMeasurement(m)}
+                onSavePhoto={(p) => useAppStore.getState().saveProgressPhoto(p)}
+                onDeletePhoto={(id) => useAppStore.getState().deleteProgressPhoto(id)}
+              />
+            </React.Suspense>
+          )}
 
           {/* Strength Standards & 30-Day Training Balance */}
-          <StrengthStandardsCard
-            standards={strengthStandards}
-            symmetry={symmetryBalance}
-            unit={unit}
-            milestonesUnlocked={milestonesSummary.unlockedCount}
-            milestonesTotal={milestonesSummary.totalCount}
-            onLogBodyweight={handleQuickSaveBodyweight}
-            onViewMilestones={() => navigate('/goals?tab=milestones')}
-          />
+          {ui.showStrengthStandardsCard && (
+            <StrengthStandardsCard
+              standards={strengthStandards}
+              symmetry={symmetryBalance}
+              unit={unit}
+              milestonesUnlocked={milestonesSummary.unlockedCount}
+              milestonesTotal={milestonesSummary.totalCount}
+              onLogBodyweight={handleQuickSaveBodyweight}
+              onViewMilestones={() => navigate('/goals?tab=milestones')}
+            />
+          )}
 
           {/* Plateau Detector & Strength Goal ETA Forecasts */}
-          <CoachingInsightsCard
-            plateaus={plateaus}
-            forecasts={strengthForecasts}
-            unit={unit}
-          />
+          {ui.showCoachingInsightsCard && (
+            <CoachingInsightsCard
+              plateaus={plateaus}
+              forecasts={strengthForecasts}
+              unit={unit}
+            />
+          )}
 
           {/* Strength Benchmarks (Est. 1RM) */}
-          <h2 className="text-xl font-bold mb-4 flex items-center gap-2">
-            <FilledIcon icon={Gauge} size={20} className="text-emerald-400" /> Strength Benchmarks (Est. 1RM)
-          </h2>
-          <Card className="p-4 mb-8">
-            {top1RMs.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-8 text-center text-muted">
-                <Gauge size={32} className="mb-2 opacity-30" />
-                <p className="text-sm">Log completed sets to see estimated 1RM benchmarks.</p>
-              </div>
-            ) : (
-              <div className="divide-y divide-content/5">
-                {top1RMs.slice(0, 10).map((item, i) => (
-                  <div key={item.exerciseName + i} className="flex items-center justify-between py-3 first:pt-0 last:pb-0">
-                    <div className="flex items-center gap-3 min-w-0 pr-3">
-                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-400 font-black text-xs">
-                        {i + 1}
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-sm font-bold text-content truncate">{item.exerciseName}</p>
-                        <p className="text-xs text-muted">
-                          Best set: {item.weight} {unit} × {item.reps} · {format(item.date, 'MMM d, yyyy')}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <p className="text-sm font-black text-emerald-400 tabular-nums">
-                        {item.e1rm} {unit}
-                      </p>
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-muted">e1RM</p>
-                    </div>
+          {ui.showStrengthBenchmarksCard && (
+            <>
+              <h2 className="text-xl font-bold mb-4 flex items-center gap-2">
+                <FilledIcon icon={Gauge} size={20} className="text-emerald-400" /> Strength Benchmarks (Est. 1RM)
+              </h2>
+              <Card className="p-4 mb-8">
+                {top1RMs.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center py-8 text-center text-muted">
+                    <Gauge size={32} className="mb-2 opacity-30" />
+                    <p className="text-sm">Log completed sets to see estimated 1RM benchmarks.</p>
                   </div>
-                ))}
-              </div>
-            )}
-          </Card>
+                ) : (
+                  <div className="divide-y divide-content/5">
+                    {top1RMs.slice(0, 10).map((item, i) => (
+                      <div key={item.exerciseName + i} className="flex items-center justify-between py-3 first:pt-0 last:pb-0">
+                        <div className="flex items-center gap-3 min-w-0 pr-3">
+                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-400 font-black text-xs">
+                            {i + 1}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-sm font-bold text-content truncate">{item.exerciseName}</p>
+                            <p className="text-xs text-muted">
+                              Best set: {item.weight} {unit} × {item.reps} · {format(item.date, 'MMM d, yyyy')}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <p className="text-sm font-black text-emerald-400 tabular-nums">
+                            {item.e1rm} {unit}
+                          </p>
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-muted">e1RM</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </Card>
+            </>
+          )}
 
           {/* PR table & Progression Timeline */}
           <div className="flex items-center justify-between gap-2 mb-4">
             <h2 className="text-xl font-bold flex items-center gap-2">
               <FilledIcon icon={Trophy} size={20} className="text-yellow-500" /> Personal Records
             </h2>
-            <div className="flex gap-1 rounded-xl bg-surface p-1 border border-content/5">
-              <button
-                type="button"
-                onClick={() => setPrView('best')}
-                className={`rounded-lg px-2.5 py-1 text-xs font-bold transition-all ${
-                  prView === 'best' ? 'bg-primary-500 text-white shadow-sm' : 'text-muted hover:text-content'
-                }`}
-              >
-                Best PRs
-              </button>
-              <button
-                type="button"
-                onClick={() => setPrView('timeline')}
-                className={`rounded-lg px-2.5 py-1 text-xs font-bold transition-all ${
-                  prView === 'timeline' ? 'bg-primary-500 text-white shadow-sm' : 'text-muted hover:text-content'
-                }`}
-              >
-                Timeline
-              </button>
-            </div>
+            {ui.showPRTimelineToggle && (
+              <div className="flex gap-1 rounded-xl bg-surface p-1 border border-content/5">
+                <button
+                  type="button"
+                  onClick={() => setPrView('best')}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-bold transition-all ${
+                    prView === 'best' ? 'bg-primary-500 text-white shadow-sm' : 'text-muted hover:text-content'
+                  }`}
+                >
+                  Best PRs
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPrView('timeline')}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-bold transition-all ${
+                    prView === 'timeline' ? 'bg-primary-500 text-white shadow-sm' : 'text-muted hover:text-content'
+                  }`}
+                >
+                  Timeline
+                </button>
+              </div>
+            )}
           </div>
 
           <Card className="p-4">
-            {prView === 'best' ? (
+            {prView === 'best' || !ui.showPRTimelineToggle ? (
               allPRs.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-8 text-center text-muted">
                   <Trophy size={32}className="mb-2 opacity-30" />
@@ -779,6 +801,29 @@ export function AnalyticsPage() {
               </div>
             )}
           </Card>
+
+          {ui.isBeginner && (
+            <Card className="mt-6 flex items-center justify-between gap-3 p-4">
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-content">Beginner UI Active</p>
+                <p className="text-xs text-muted">
+                  Unlock Volume Landmarks, Strength Standards, Plateau Watch &amp; Effort analytics.
+                </p>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                className="shrink-0"
+                onClick={() => {
+                  updateSettings({ uiMode: 'pro' });
+                  toast.success('Switched to Pro UI');
+                }}
+              >
+                Switch to Pro UI
+              </Button>
+            </Card>
+          )}
         </>
       ) : (
         /* ── HISTORY TAB ───────────────────────────────── */

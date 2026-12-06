@@ -1,9 +1,10 @@
-# Dragoriano Workout Tracker (`v2.4.0`)
+# Dragoriano Workout Tracker (`v2.5.0`)
 
 Offline-first gym workout tracker built with React 19, TypeScript, Vite 6, Tailwind CSS v4, Three.js, Framer Motion, Zustand, and IndexedDB v6 (`idb`), with optional Supabase cloud backup, GitHub Pages PWA deployment, and Capacitor 8 Android packaging.
 
 ## Features
 
+- **Beginner UI vs. Pro UI Mode (`v2.5.0`)**: Instant interface selector in **Settings** and **Onboarding** letting lifters toggle between a clean, guided **Beginner UI** (3-column Weight/Reps/✓ logger, core streaks, recovery body map, and Form Cam/Plate Calc access) and full-power **Pro UI** (RPE/RIR, W/D/F sets, MEV/MAV/MRV landmarks, mesocycle planning, Readiness Auto-Tune, and pro telemetry) — zero data loss and independent of Training Experience.
 - **Experience-Calibrated Programs, Curated Blueprints & Equipment Profiles (`v2.4.0`)**: New **Beginner | Intermediate | Pro** training-level calibration & **Gym Equipment Filter** (`Full Gym`, `Dumbbells + Bench`, `Home Gym`, `Calisthenics`) across both the AI-Guided Setup Wizard and 8 periodized **Curated Blueprints** (`PPL 6-Day`, `Upper/Lower 4-Day`, `Full Body 3-Day`, `5/3/1 Strength Wave`, `GZCLP Tiered Linear`, `Powerbuilding 5-Day`, `Dumbbell-Only Hypertrophy`, `Weighted Calisthenics & Dips`).
 - **Weekly Volume Landmarks (`MEV / MAV / MRV`) (`v2.4.0`)**: Track 7-day effective hard working sets (`+1.0` primary, `+0.5` secondary) calibrated to your experience level in Analytics & Home, with 1-tap **Train Under-MEV** Quick Freestyle launches and MRV overreach alerts.
 - **Form Coach Pro — Gallery Video Analyzer & Side-by-Side Compare (`v2.4.0`)**: Upload saved `.mp4`/`.webm`/`.mov` gym videos for offline on-device MediaPipe analysis, chart Form Score & ROM % trends over time, and scrub two clips side-by-side (`Clip A` vs `Clip B`) with synchronized dual-skeleton replay.
@@ -62,7 +63,7 @@ Offline-first gym workout tracker built with React 19, TypeScript, Vite 6, Tailw
 | :--- | :--- |
 | `npm run dev` | Start Vite dev server on port `3000` |
 | `npm run lint` | Run TypeScript type check (`tsc --noEmit`) |
-| `npm test` | Run unit tests via `tsx --test` (169 tests across 74 suites) |
+| `npm test` | Run unit tests via `tsx --test` (174 tests across 75 suites) |
 | `npm run build` | Build production web PWA bundle into `dist/` |
 | `npm run build:android` | Build Android web assets (`--mode android`) and run `npx cap sync` |
 | `npm run preview` | Preview the built `dist/` bundle locally |

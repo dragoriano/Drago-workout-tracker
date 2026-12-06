@@ -8,6 +8,8 @@ import { Progress } from '../../components/ui/Progress';
 import { WORKOUT_TEMPLATES } from '../../data/templates';
 import { useAppStore } from '../../store/useAppStore';
 import { generateId } from '../../utils/uuid';
+import { UI_MODE_META } from '../../utils/uiMode';
+import type { TrainingExperienceLevel, UiMode } from '../../types';
 
 interface OnboardingWizardProps {
   onComplete: () => void;
@@ -17,6 +19,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
   const [step, setStep] = useState(1);
   const [goal, setGoal] = useState<string | null>(null);
   const [experience, setExperience] = useState<string | null>(null);
+  const [uiMode, setUiMode] = useState<UiMode>('pro');
 
   const handleFinish = async (templateId: string) => {
     const template = WORKOUT_TEMPLATES.find((t) => t.id === templateId);
@@ -48,7 +51,19 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
       });
     }
 
-    await useAppStore.getState().updateSettings({ hasSeenOnboarding: true });
+    const mappedExperience: TrainingExperienceLevel | undefined =
+      experience === 'beginner'
+        ? 'beginner'
+        : experience === 'intermediate'
+          ? 'intermediate'
+          : experience === 'advanced'
+            ? 'pro'
+            : undefined;
+    await useAppStore.getState().updateSettings({
+      hasSeenOnboarding: true,
+      uiMode,
+      ...(mappedExperience ? { trainingExperience: mappedExperience } : {}),
+    });
     onComplete();
   };
 
@@ -217,6 +232,48 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                     </Card>
                   );
                 })}
+              </div>
+
+              <div className="mt-6">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <p className="text-xs font-bold uppercase tracking-wider text-muted">
+                    Interface Style
+                  </p>
+                  <span className="text-[11px] text-muted">Switch anytime in Settings</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  {UI_MODE_META.map((opt) => {
+                    const selected = uiMode === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => setUiMode(opt.id)}
+                        className={`flex flex-col items-start rounded-2xl border-2 p-3 text-left transition-all cursor-pointer ${
+                          selected
+                            ? 'border-emerald-500/60 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                            : 'border-content/10 bg-surface/60 text-content hover:border-content/25'
+                        }`}
+                      >
+                        <div className="flex w-full items-center justify-between gap-1">
+                          <span className="text-sm font-extrabold">{opt.label}</span>
+                          {selected && <CheckCircle2 size={14} className="shrink-0 text-emerald-600 dark:text-emerald-400" />}
+                        </div>
+                        <span
+                          className={`mt-0.5 text-[10px] font-black uppercase tracking-wider ${
+                            selected ? 'text-emerald-700 dark:text-emerald-400' : 'text-muted'
+                          }`}
+                        >
+                          {opt.tagline}
+                        </span>
+                        <p className="mt-1 text-[11px] leading-snug text-muted">
+                          {opt.description}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div className="mt-auto flex gap-3 pt-8">
