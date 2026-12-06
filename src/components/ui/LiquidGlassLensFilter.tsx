@@ -7,9 +7,9 @@ import {
 const LENS_CLASS = 'liquid-lens-svg';
 
 /**
- * Mounts an offscreen SVG filter (`#liquid-glass-lens`) combining smooth bokeh blur,
- * high color saturation, and capsule bezel `<feDisplacementMap>` optical refraction
- * on Chromium / Android WebView browsers. Non-Chromium browsers stay on CSS blur fallback.
+ * Mounts an offscreen SVG filter (`#liquid-glass-lens`) using `objectBoundingBox`
+ * coordinates so `<feImage>` + `<feDisplacementMap>` cover 100% of any dock or
+ * pill dimensions on Chromium / Android WebView without bottom cutoff.
  */
 export function LiquidGlassLensFilter() {
   const [mapUrl, setMapUrl] = useState<string | null>(null);
@@ -51,42 +51,27 @@ export function LiquidGlassLensFilter() {
       <defs>
         <filter
           id="liquid-glass-lens"
-          x="0%"
-          y="0%"
-          width="100%"
-          height="100%"
+          filterUnits="objectBoundingBox"
+          primitiveUnits="objectBoundingBox"
+          x="0"
+          y="0"
+          width="1"
+          height="1"
           colorInterpolationFilters="sRGB"
         >
-          <feGaussianBlur
-            in="SourceGraphic"
-            stdDeviation="16"
-            edgeMode="duplicate"
-            result="blurred"
-          />
-          <feColorMatrix
-            in="blurred"
-            type="saturate"
-            values="2.4"
-            result="saturated"
-          />
-          <feComponentTransfer in="saturated" result="lifted">
-            <feFuncR type="linear" slope="1.06" />
-            <feFuncG type="linear" slope="1.06" />
-            <feFuncB type="linear" slope="1.06" />
-          </feComponentTransfer>
           <feImage
             href={mapUrl}
             x="0"
             y="0"
-            width="100%"
-            height="100%"
+            width="1"
+            height="1"
             preserveAspectRatio="none"
             result="dispMap"
           />
           <feDisplacementMap
-            in="lifted"
+            in="SourceGraphic"
             in2="dispMap"
-            scale="28"
+            scale="0.065"
             xChannelSelector="R"
             yChannelSelector="G"
           />

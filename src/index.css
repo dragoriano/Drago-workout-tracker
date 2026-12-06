@@ -197,7 +197,7 @@ body {
 }
 
 :root.liquid-lens-svg .liquid-glass-dock {
-  backdrop-filter: url(#liquid-glass-lens);
+  backdrop-filter: blur(26px) saturate(245%) brightness(1.08) url(#liquid-glass-lens);
 }
 
 .liquid-nav-active-pill {
