@@ -42,6 +42,7 @@ import {
   ChooseSplitModal,
 } from './components/PresetProgramModals';
 import { CustomExerciseModal } from './components/CustomExerciseModal';
+import { EXERCISE_DATABASE } from '../../data/exercises';
 
 const ProgramShareModal = React.lazy(() =>
   import('./components/ProgramShareModal').then((m) => ({ default: m.ProgramShareModal })),
@@ -327,6 +328,27 @@ export function WorkoutsPage() {
                   {customExercises.length} {customExercises.length === 1 ? 'exercise' : 'exercises'}
                 </p>
               </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigate('/exercises')}
+              className="col-span-2 liquid-glass liquid-glass-interactive flex items-center justify-between gap-3 rounded-2xl p-3.5 text-left active:scale-[0.99] cursor-pointer"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/18 text-amber-700 dark:text-amber-300">
+                  <Dumbbell size={18} />
+                </div>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-extrabold text-content">
+                    Exercise Library &amp; Suggestions
+                  </p>
+                  <p className="truncate text-[11px] font-medium text-muted">
+                    {EXERCISE_DATABASE.length + customExercises.length} exercises · Search, cues, suggestions &amp; YouTube demos
+                  </p>
+                </div>
+              </div>
+              <ChevronRight size={16} className="shrink-0 text-muted" />
             </button>
           </div>
 

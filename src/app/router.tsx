@@ -7,6 +7,11 @@ import { ErrorBoundary } from '../components/ui/ErrorBoundary';
 const WorkoutsPage = lazy(() =>
   import('../features/workouts/WorkoutsPage').then((m) => ({ default: m.WorkoutsPage })),
 );
+const ExerciseLibraryPage = lazy(() =>
+  import('../features/workouts/ExerciseLibraryPage').then((m) => ({
+    default: m.ExerciseLibraryPage,
+  })),
+);
 const ProgramDetailsPage = lazy(() =>
   import('../features/workouts/ProgramDetailsPage').then((m) => ({ default: m.ProgramDetailsPage })),
 );
@@ -53,6 +58,7 @@ const router = createBrowserRouter([
     children: [
       { index: true, element: <HomePage /> },
       { path: 'workouts', element: withSuspense(WorkoutsPage) },
+      { path: 'exercises', element: withSuspense(ExerciseLibraryPage) },
       { path: 'history', element: withSuspense(HistoryPage) },
       { path: 'stats', element: withSuspense(AnalyticsPage) },
       { path: 'goals', element: withSuspense(GoalsPage) },

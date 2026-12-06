@@ -37,6 +37,8 @@ import { PullToRefresh } from '../../components/ui/PullToRefresh';
 import { useAppStore } from '../../store/useAppStore';
 import { PremiumIcon } from '../../components/ui/PremiumIcon';
 import { getUiVisibility } from '../../utils/uiMode';
+import { JOINT_AREAS } from '../../utils/jointGuard';
+import type { JointArea } from '../../types';
 
 const WeeklyDigestModal = React.lazy(() =>
   import('../../components/ui/WeeklyDigestModal').then((m) => ({ default: m.WeeklyDigestModal })),
@@ -57,7 +59,16 @@ export function HomePage() {
   const cardioLogs = useAppStore((s) => s.cardioLogs);
   const saveDailyFuelLog = useAppStore((s) => s.saveDailyFuelLog);
   const saveProgram = useAppStore((s) => s.saveProgram);
+  const updateSettings = useAppStore((s) => s.updateSettings);
   const isHydrated = useAppStore((s) => s.isHydrated);
+
+  const toggleFlaggedJoint = async (joint: JointArea) => {
+    const current = settings?.flaggedJoints || [];
+    const next = current.includes(joint)
+      ? current.filter((j) => j !== joint)
+      : [...current, joint];
+    await updateSettings({ flaggedJoints: next });
+  };
   const hydrate = useAppStore((s) => s.hydrate);
 
   // ── Local UI state ───────────────────────────────────────────────
@@ -422,6 +433,25 @@ export function HomePage() {
           />
         )}
 
+        {/* Active Joint Guard Pill Banner */}
+        {(settings?.flaggedJoints?.length ?? 0) > 0 && (
+          <button
+            type="button"
+            onClick={() => navigate('/settings')}
+            className="flex w-full items-center justify-between gap-2 rounded-2xl border border-amber-500/35 bg-amber-500/12 px-3.5 py-2 text-left text-xs transition-colors hover:bg-amber-500/18 cursor-pointer"
+          >
+            <span className="font-bold text-amber-800 dark:text-amber-300 truncate">
+              🛡️ Joint Guard Active:{' '}
+              {(settings?.flaggedJoints || [])
+                .map((j) => JOINT_AREAS.find((a) => a.id === j)?.label || j)
+                .join(', ')}
+            </span>
+            <span className="shrink-0 text-[10px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-300">
+              Edit
+            </span>
+          </button>
+        )}
+
         {/* Active Mesocycle Progress Banner */}
         {ui.showMesocycleBanner && nextProgram && mesocycleProgress && (
           <MesocycleCard
@@ -439,6 +469,8 @@ export function HomePage() {
             todayCheckin={todayReadiness}
             avg7dScore={avg7dReadiness}
             mesocycle={mesocycleProgress}
+            flaggedJoints={settings?.flaggedJoints || []}
+            onToggleJoint={toggleFlaggedJoint}
             onSaveCheckin={async (input) => {
               await useAppStore.getState().saveReadinessCheckin({
                 id: input.id || generateId(),

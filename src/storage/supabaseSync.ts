@@ -39,6 +39,9 @@ export async function pushToSupabase(uid: string): Promise<void> {
   const goals = await db.getGoals();
   const measurements = await db.getMeasurements();
   const customExercises = await db.getCustomExercises();
+  const readinessCheckins = await db.getReadinessCheckins();
+  const dailyFuelLogs = await db.getDailyFuelLogs();
+  const cardioLogs = await db.getCardioLogs();
   const settings = await db.getSettings();
   const analytics = await db.getAnalytics();
 
@@ -48,6 +51,9 @@ export async function pushToSupabase(uid: string): Promise<void> {
     goals,
     measurements,
     customExercises,
+    readinessCheckins,
+    dailyFuelLogs,
+    cardioLogs,
     settings,
     analytics,
     lastSync: new Date().toISOString()
@@ -94,6 +100,15 @@ export async function pullFromSupabase(uid: string): Promise<void> {
   }
   if (Array.isArray(backup.customExercises)) {
     for (const ce of backup.customExercises) await db.saveCustomExercise(ce);
+  }
+  if (Array.isArray(backup.readinessCheckins)) {
+    for (const rc of backup.readinessCheckins) await db.saveReadinessCheckin(rc);
+  }
+  if (Array.isArray(backup.dailyFuelLogs)) {
+    for (const df of backup.dailyFuelLogs) await db.saveDailyFuelLog(df);
+  }
+  if (Array.isArray(backup.cardioLogs)) {
+    for (const cl of backup.cardioLogs) await db.saveCardioLog(cl);
   }
   if (backup.settings) await db.saveSettings(backup.settings);
   if (backup.analytics) await db.saveAnalytics(backup.analytics);

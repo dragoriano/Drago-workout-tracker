@@ -13,7 +13,7 @@ import { getNextReminderTimestamp } from '../../utils/weeklySchedule';
 import { PremiumIcon, FilledIcon } from '../../components/ui/PremiumIcon';
 import { QRCodeSVG } from 'qrcode.react';
 import { useNavigate } from 'react-router-dom';
-import { AppSettings, EffortScale } from '../../types';
+import { AppSettings, EffortScale, JointArea } from '../../types';
 import { db, closeDB } from '../../storage/db';
 import { signInWithGoogle, signOutUser, onAuthChange, pushToSupabase, pullFromSupabase } from '../../storage/supabaseSync';
 import { Button } from '../../components/ui/Button';
@@ -34,6 +34,12 @@ import {
 import { BARBELL_PRESETS, DEFAULT_BARBELL_WEIGHT, resolveBarbellWeight, WeightUnit } from '../../utils/strength';
 import { EXPERIENCE_LEVEL_META } from '../../utils/programBlueprints';
 import { getUiVisibility, UI_MODE_META } from '../../utils/uiMode';
+import { JOINT_AREAS } from '../../utils/jointGuard';
+import { parseExternalWorkoutCsv } from '../../utils/externalCsvImport';
+import {
+  buildMonthlyReportData,
+  openPrintableMonthlyReport,
+} from '../../utils/monthlyReport';
 import type { User } from '@supabase/supabase-js';
 
 const QRCodeScanner = React.lazy(() =>
@@ -46,6 +52,9 @@ export function SettingsPage() {
   const sessions = useAppStore((s) => s.sessions);
   const programs = useAppStore((s) => s.programs);
   const formReviews = useAppStore((s) => s.formReviews);
+  const measurements = useAppStore((s) => s.measurements);
+  const dailyFuelLogs = useAppStore((s) => s.dailyFuelLogs);
+  const cardioLogs = useAppStore((s) => s.cardioLogs);
   const clearAllFormVideoClips = useAppStore((s) => s.clearAllFormVideoClips);
   const updateSettings = useAppStore((s) => s.updateSettings);
   const hydrate = useAppStore((s) => s.hydrate);
@@ -258,6 +267,62 @@ export function SettingsPage() {
       }
     };
     reader.readAsText(file);
+  };
+
+  const handleImportExternalCsv = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = async (event) => {
+      try {
+        const csvText = String(event.target?.result || '');
+        const targetUnit = settings.weightUnit === 'lbs' ? 'lbs' : 'kg';
+        const res = parseExternalWorkoutCsv(csvText, sessions, targetUnit);
+        for (const importedSession of res.sessions) {
+          await db.saveSession(importedSession);
+        }
+        await hydrate();
+        const label =
+          res.format === 'strong'
+            ? 'Strong'
+            : res.format === 'hevy'
+              ? 'Hevy'
+              : 'Dragoriano';
+        toast.success(
+          `Imported ${res.sessions.length} workouts (${res.totalSets} sets) from ${label} CSV${
+            res.skippedDuplicates > 0 ? ` · ${res.skippedDuplicates} duplicates skipped` : ''
+          }`,
+        );
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : 'Failed to parse CSV file');
+      } finally {
+        e.target.value = '';
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const handleOpenMonthlyReport = () => {
+    const report = buildMonthlyReportData({
+      sessions,
+      cardioLogs,
+      dailyFuelLogs,
+      measurements,
+      settings,
+    });
+    const mode = openPrintableMonthlyReport(report, settings.weightUnit === 'lbs' ? 'lbs' : 'kg');
+    if (mode === 'downloaded') {
+      toast.success('Downloaded printable 30-day HTML report');
+    }
+  };
+
+  const handleToggleJointGuard = async (joint: JointArea) => {
+    const current = settings.flaggedJoints || [];
+    const next = current.includes(joint)
+      ? current.filter((j) => j !== joint)
+      : [...current, joint];
+    await updateSetting('flaggedJoints', next);
   };
 
   const handleShareQR = async () => {
@@ -773,6 +838,34 @@ export function SettingsPage() {
                   </div>
                 )}
               </div>
+              <div className="p-4 space-y-2.5">
+                <div className="flex items-center gap-3">
+                  <PremiumIcon icon={ShieldAlert} color="amber" variant="soft" size="sm" />
+                  <div>
+                    <h3 className="font-bold text-content">Joint &amp; Soreness Guard</h3>
+                    <p className="text-xs text-muted">Flag tender joints to highlight risky lifts &amp; offer safe swaps</p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1.5 pl-8">
+                  {JOINT_AREAS.map((j) => {
+                    const active = (settings.flaggedJoints || []).includes(j.id);
+                    return (
+                      <button
+                        key={j.id}
+                        type="button"
+                        onClick={() => handleToggleJointGuard(j.id)}
+                        className={`rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer ${
+                          active
+                            ? 'border-amber-500/45 bg-amber-500/20 text-amber-800 dark:text-amber-300'
+                            : 'border-content/10 bg-surface text-muted hover:text-content'
+                        }`}
+                      >
+                        {j.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           </section>
 
@@ -914,6 +1007,21 @@ export function SettingsPage() {
                   <p className="text-xs text-muted">Download workout sets as a spreadsheet</p>
                 </div>
               </button>
+              <label className="w-full flex items-center gap-3 rounded-2xl bg-card p-4 text-left glow-card group cursor-pointer">
+                <input type="file" accept=".csv" onChange={handleImportExternalCsv} className="hidden" />
+                <PremiumIcon icon={Upload} color="sky" variant="soft" size="sm" className="group-hover:scale-110" />
+                <div>
+                  <h3 className="font-bold text-content">Import Strong / Hevy CSV</h3>
+                  <p className="text-xs text-muted">Migrate workout logs from Strong, Hevy, or CSV</p>
+                </div>
+              </label>
+              <button onClick={handleOpenMonthlyReport} className="w-full flex items-center gap-3 rounded-2xl bg-card p-4 text-left glow-card group">
+                <PremiumIcon icon={Activity} color="amber" variant="soft" size="sm" className="group-hover:scale-110" />
+                <div>
+                  <h3 className="font-bold text-content">Monthly Progress Report</h3>
+                  <p className="text-xs text-muted">Printable 30-day PDF summary of lifts, PRs &amp; cardio</p>
+                </div>
+              </button>
               <button onClick={() => setShowDataModal(true)} className="w-full flex items-center justify-between rounded-2xl bg-card p-4 text-left glow-card group">
                 <div className="flex items-center gap-3">
                   <PremiumIcon icon={RefreshCw} color="sky" variant="soft" size="sm" className="group-hover:rotate-180 transition-transform duration-500" />
@@ -997,6 +1105,16 @@ export function SettingsPage() {
               <div>
                 <h4 className="font-bold text-content text-sm">Import Backup</h4>
                 <p className="text-xs font-medium text-muted">Restore from JSON file</p>
+              </div>
+            </div>
+          </label>
+          <label className="relative block rounded-xl tactile-card tactile-card-interactive cursor-pointer">
+            <input type="file" accept=".csv" onChange={handleImportExternalCsv} className="hidden" />
+            <div className="flex w-full items-center gap-3 rounded-xl bg-surface p-4 text-left">
+              <FileSpreadsheet className="text-sky-400" size={20} />
+              <div>
+                <h4 className="font-bold text-content text-sm">Import Strong / Hevy CSV</h4>
+                <p className="text-xs font-medium text-muted">Import history from Strong, Hevy, or CSV</p>
               </div>
             </div>
           </label>

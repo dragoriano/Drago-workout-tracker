@@ -41,6 +41,10 @@ import {
   findPreviousComparableSession,
   getPRTimelineExercises,
 } from '../../utils/sessionComparison';
+import {
+  buildMonthlyReportData,
+  openPrintableMonthlyReport,
+} from '../../utils/monthlyReport';
 import { downloadCSV, formatSessionsToCSV } from '../../utils/sessionExport';
 import { isWarmupSet, rpeToRir } from '../../utils/strength';
 import { CARDIO_ACTIVITY_META, computeWeeklyCardioSummary } from '../../utils/conditioning';
@@ -255,16 +259,38 @@ export function AnalyticsPage() {
           </p>
           <h1 className="text-2xl font-extrabold tracking-tight text-content">Stats &amp; History</h1>
         </div>
-        <Button
-          type="button"
-          size="sm"
-          variant="secondary"
-          onClick={() => setIsWeeklyDigestOpen(true)}
-          className="shrink-0"
-        >
-          <Share2 size={14} />
-          Weekly Recap
-        </Button>
+        <div className="flex shrink-0 items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            onClick={() => {
+              const report = buildMonthlyReportData({
+                sessions,
+                cardioLogs,
+                dailyFuelLogs,
+                measurements,
+                settings,
+              });
+              const mode = openPrintableMonthlyReport(report, unit === 'lbs' ? 'lbs' : 'kg');
+              if (mode === 'downloaded') {
+                toast.success('Downloaded printable 30-day HTML report');
+              }
+            }}
+          >
+            <Download size={14} />
+            Report
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            onClick={() => setIsWeeklyDigestOpen(true)}
+          >
+            <Share2 size={14} />
+            Recap
+          </Button>
+        </div>
       </div>
 
       {/* Tab Switcher */}
@@ -1002,6 +1028,7 @@ export function AnalyticsPage() {
                     setCompareState({ isOpen: true, session: target, baseline })
                   }
                   onEdit={(target) => setEditingSession(target)}
+                  onRepeat={(target) => navigate('/quick-workout', { state: { repeatSession: target } })}
                 />
               ))}
             </div>

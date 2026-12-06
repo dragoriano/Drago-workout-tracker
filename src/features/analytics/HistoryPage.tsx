@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Calendar, Download } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { WorkoutHeatmap } from '../../components/ui/WorkoutHeatmap';
@@ -12,6 +13,7 @@ import { SessionEditorModal } from './SessionEditorModal';
 import { SessionHistoryCard } from './SessionHistoryCard';
 
 export function HistoryPage() {
+  const navigate = useNavigate();
   const sessions = useAppStore((s) => s.sessions);
   const programs = useAppStore((s) => s.programs);
   const settings = useAppStore((s) => s.settings);
@@ -90,6 +92,7 @@ export function HistoryPage() {
                 setCompareState({ isOpen: true, session: target, baseline })
               }
               onEdit={(target) => setEditingSession(target)}
+              onRepeat={(target) => navigate('/quick-workout', { state: { repeatSession: target } })}
             />
           ))}
         </div>

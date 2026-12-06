@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { Activity, BatteryCharging, Brain, CheckCircle2, Edit3, Flame, Moon } from 'lucide-react';
+import { Activity, BatteryCharging, Brain, CheckCircle2, Edit3, Flame, Moon, ShieldAlert } from 'lucide-react';
 import { Card } from './Card';
 import { Button } from './Button';
-import type { ReadinessCheckin } from '../../types';
+import type { JointArea, ReadinessCheckin } from '../../types';
+import { JOINT_AREAS } from '../../utils/jointGuard';
 import {
   computeReadinessScore,
   evaluateReadinessPrescription,
@@ -15,6 +16,8 @@ interface ReadinessCheckinCardProps {
   todayCheckin: ReadinessCheckin | null;
   avg7dScore: number | null;
   mesocycle?: MesocycleProgressSummary | null;
+  flaggedJoints?: JointArea[];
+  onToggleJoint?: (joint: JointArea) => void;
   onSaveCheckin: (input: {
     id?: string;
     sleep: number;
@@ -38,6 +41,8 @@ export const ReadinessCheckinCard: React.FC<ReadinessCheckinCardProps> = ({
   todayCheckin,
   avg7dScore,
   mesocycle,
+  flaggedJoints = [] as JointArea[],
+  onToggleJoint,
   onSaveCheckin,
 }) => {
   const [editing, setEditing] = useState(!todayCheckin);
@@ -99,6 +104,31 @@ export const ReadinessCheckinCard: React.FC<ReadinessCheckinCardProps> = ({
               <p className="mt-0.5 text-[11px] text-muted leading-snug">
                 {activePrescription.guidance}
               </p>
+              {onToggleJoint && (
+                <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-muted">
+                    <ShieldAlert size={11} className="text-amber-600 dark:text-amber-400" /> Joint Guard:
+                  </span>
+                  {JOINT_AREAS.map((j) => {
+                    const active = flaggedJoints.includes(j.id);
+                    return (
+                      <button
+                        key={j.id}
+                        type="button"
+                        onClick={() => onToggleJoint(j.id)}
+                        className={cn(
+                          'rounded-full border px-2 py-0.5 text-[10px] font-bold transition-colors cursor-pointer',
+                          active
+                            ? 'border-amber-500/45 bg-amber-500/18 text-amber-800 dark:text-amber-300'
+                            : 'border-content/10 bg-page/25 text-muted hover:text-content',
+                        )}
+                      >
+                        {j.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
           <button
@@ -210,6 +240,35 @@ export const ReadinessCheckinCard: React.FC<ReadinessCheckinCardProps> = ({
           </div>
         ))}
       </div>
+
+      {onToggleJoint && (
+        <div className="mb-3.5 rounded-xl border border-content/10 bg-page/25 p-2.5">
+          <p className="mb-1.5 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-muted">
+            <ShieldAlert size={11} className="text-amber-600 dark:text-amber-400" />
+            <span>Sensitive Joints Today (swaps high-stress lifts)</span>
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {JOINT_AREAS.map((j) => {
+              const active = flaggedJoints.includes(j.id);
+              return (
+                <button
+                  key={j.id}
+                  type="button"
+                  onClick={() => onToggleJoint(j.id)}
+                  className={cn(
+                    'rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer',
+                    active
+                      ? 'border-amber-500/45 bg-amber-500/20 text-amber-800 dark:text-amber-300'
+                      : 'border-content/10 bg-surface/60 text-muted hover:text-content',
+                  )}
+                >
+                  {j.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       <div className="flex items-center gap-2">
         {todayCheckin && (

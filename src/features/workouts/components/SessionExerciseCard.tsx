@@ -27,8 +27,15 @@ import {
   X,
   Youtube,
   Zap,
+  ShieldAlert,
 } from 'lucide-react';
 import { AnimatePresence, motion, Reorder, useDragControls } from 'framer-motion';
+import { EXERCISE_DATABASE } from '../../../data/exercises';
+import { mergeExerciseCatalog } from '../../../utils/customExercises';
+import {
+  evaluateExerciseJointRisk,
+  pickJointSafeSwaps,
+} from '../../../utils/jointGuard';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -173,6 +180,13 @@ interface ExerciseItemProps {
   mesocycleProgress?: MesocycleProgressSummary | null;
   todayReadinessScore?: number | null;
   livePRSetMap?: Map<string, LivePRHit>;
+  onQuickSwapExercise?: (
+    targetExercise: Exercise,
+    newName: string,
+    newMuscleGroups?: string[],
+    primary?: string,
+    secondary?: string[],
+  ) => void;
   onRemoveExercise?: (exId: string) => void;
   dragControls?: ReturnType<typeof useDragControls>;
 }
@@ -206,9 +220,18 @@ export function DraggableExerciseItem({
   mesocycleProgress,
   todayReadinessScore,
   livePRSetMap,
+  onQuickSwapExercise,
   onRemoveExercise,
   dragControls,
 }: ExerciseItemProps) {
+  const unit: WeightUnit = settings?.weightUnit === 'lbs' ? 'lbs' : 'kg';
+  const flaggedJoints = settings?.flaggedJoints || [];
+  const jointRisk = evaluateExerciseJointRisk(exercise.name, flaggedJoints);
+  const jointSafeSwaps = React.useMemo(() => {
+    if (!jointRisk) return [];
+    const catalog = mergeExerciseCatalog(EXERCISE_DATABASE, []);
+    return pickJointSafeSwaps(exercise.name, exercise.primaryMuscle, flaggedJoints, catalog, 2);
+  }, [jointRisk, exercise.name, exercise.primaryMuscle, flaggedJoints]);
   const mode = getExerciseTrackingMode(exercise);
   const ui = getUiVisibility(settings);
   const completedExSets = exercise.sets.filter((s) => s.completed).length;
@@ -220,7 +243,6 @@ export function DraggableExerciseItem({
   const displaySetsTotal = workingSets.length > 0 ? workingSets.length : totalExSets;
   const lastSession = exercise.history[exercise.history.length - 1];
   const best1RM = supportsEstimated1RM(mode) ? getBestSet1RM(exercise.sets, true) : null;
-  const unit: WeightUnit = settings?.weightUnit === 'lbs' ? 'lbs' : 'kg';
   const weightStep = unit === 'lbs' ? 5 : 2.5;
   const effortScale: EffortScale = settings?.effortScale || 'rpe';
   const coach = evaluateExerciseCoach(exercise, !!isDeloadDay, settings, {
@@ -360,6 +382,12 @@ export function DraggableExerciseItem({
                     {supersetMeta ? supersetMeta.label : index + 1}
                   </div>
                   <h2 className="text-sm font-bold text-content leading-tight">{exercise.name}</h2>
+                  {jointRisk && (
+                    <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/18 border border-amber-500/35 px-1.5 py-0.5 text-[9px] font-black uppercase text-amber-800 dark:text-amber-300">
+                      <ShieldAlert size={9} />
+                      {jointRisk.label}
+                    </span>
+                  )}
                   {supersetMeta && (
                     <span className="text-[9px] bg-amber-500/20 text-amber-500 px-1.5 py-0.5 rounded uppercase font-black tracking-tighter">
                       {supersetMeta.kindLabel}
@@ -598,6 +626,49 @@ export function DraggableExerciseItem({
               exit={{ height: 0, opacity: 0 }}
               className="px-4 pb-4"
             >
+              {jointRisk && (
+                <div className="mb-3 rounded-2xl border border-amber-500/35 bg-amber-500/12 p-3 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-amber-800 dark:text-amber-300">
+                        <ShieldAlert size={13} />
+                        <span>{jointRisk.label} Active</span>
+                      </p>
+                      <p className="mt-0.5 text-xs text-muted leading-snug">{jointRisk.reason}</p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {onQuickSwapExercise &&
+                      jointSafeSwaps.map((safe) => (
+                        <button
+                          key={safe.name}
+                          type="button"
+                          onClick={() =>
+                            onQuickSwapExercise(
+                              exercise,
+                              safe.name,
+                              safe.muscleGroups,
+                              safe.primaryMuscle,
+                              safe.secondaryMuscles,
+                            )
+                          }
+                          className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25 transition-colors cursor-pointer"
+                        >
+                          <ArrowRightLeft size={11} />
+                          <span>Swap → {safe.name}</span>
+                        </button>
+                      ))}
+                    <button
+                      type="button"
+                      onClick={(e) => onOpenSwap(e, exercise)}
+                      className="rounded-xl border border-content/15 bg-surface/70 px-2.5 py-1 text-[11px] font-bold text-content hover:border-amber-500/40 cursor-pointer"
+                    >
+                      All Safe Swaps
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Tracking Mode Selector */}
               {ui.showTrackingModeSelector && (
                 <div className="mb-3 flex items-center gap-1 rounded-xl bg-page/60 border border-content/10 p-1">
@@ -1540,6 +1611,13 @@ interface WorkoutBlockProps {
   mesocycleProgress?: MesocycleProgressSummary | null;
   todayReadinessScore?: number | null;
   livePRMapsByExercise?: Record<string, Map<string, LivePRHit>>;
+  onQuickSwapExercise?: (
+    targetExercise: Exercise,
+    newName: string,
+    newMuscleGroups?: string[],
+    primary?: string,
+    secondary?: string[],
+  ) => void;
   onRemoveExercise?: (exId: string) => void;
   onDragStart: () => void;
 }
@@ -1573,6 +1651,7 @@ export function WorkoutBlock({
   mesocycleProgress,
   todayReadinessScore,
   livePRMapsByExercise,
+  onQuickSwapExercise,
   onRemoveExercise,
   onDragStart,
 }: WorkoutBlockProps) {
@@ -1696,6 +1775,7 @@ export function WorkoutBlock({
             mesocycleProgress={mesocycleProgress}
             todayReadinessScore={todayReadinessScore}
             livePRSetMap={livePRMapsByExercise?.[exercise.id]}
+            onQuickSwapExercise={onQuickSwapExercise}
             onRemoveExercise={onRemoveExercise}
           />
         );

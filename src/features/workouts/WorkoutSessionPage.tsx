@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { Calculator, ChevronLeft, RotateCcw, Dumbbell, CheckCircle2, Trophy, X, Edit2, Plus, Zap, Sparkles, Timer, Flame } from 'lucide-react';
 import type { Exercise, ExerciseTrackingMode, FormReview, Set, WorkoutSession } from '../../types';
 import { motion, AnimatePresence, Reorder } from 'framer-motion';
@@ -36,6 +36,7 @@ import {
   CatalogExerciseItem,
   FREESTYLE_PROGRAM_ID,
 } from '../../utils/customExercises';
+import { buildRepeatedSessionExercises } from '../../utils/repeatSession';
 import {
   computeMuscleRecovery,
   isTrackedMuscleGroup,
@@ -117,8 +118,14 @@ const ExerciseTechniqueModal = React.lazy(() =>
 export function WorkoutSessionPage() {
   const { programId, dayId } = useParams();
   const [searchParams] = useSearchParams();
+  const location = useLocation();
   const navigate = useNavigate();
   const isFreestyle = !programId && !dayId;
+  const routeState = (location.state as {
+    repeatSession?: WorkoutSession;
+    seedExercises?: CatalogExerciseItem[];
+    workoutName?: string;
+  } | null) ?? null;
 
   const targetMuscles = React.useMemo<BroadMuscleGroup[]>(() => {
     const raw = searchParams.get('muscles');
@@ -255,9 +262,36 @@ export function WorkoutSessionPage() {
   useEffect(() => {
     if (!isHydrated || (!isFreestyle && (!program || !day)) || isFinishingRef.current) return;
 
-    const sessionKey = isFreestyle ? `freestyle_${targetMuscles.join(',')}` : `${programId}_${dayId}`;
+    const sessionKey = isFreestyle
+      ? `freestyle_${routeState?.repeatSession?.id || routeState?.workoutName || targetMuscles.join(',')}`
+      : `${programId}_${dayId}`;
     if (initializedSessionKeyRef.current === sessionKey) return;
     initializedSessionKeyRef.current = sessionKey;
+
+    if (isFreestyle && routeState?.repeatSession) {
+      const cloned = buildRepeatedSessionExercises(routeState.repeatSession, sessions);
+      setIsDeloadDay(false);
+      setExercises(cloned);
+      setFreestyleName(routeState.repeatSession.workoutName || 'Repeated Workout');
+      if (cloned.length > 0) setExpandedExercises({ [cloned[0].id]: true });
+      return;
+    }
+
+    if (isFreestyle && routeState?.seedExercises && routeState.seedExercises.length > 0) {
+      const seeded = routeState.seedExercises.map((item) =>
+        buildFreestyleExercise(item, sessions, settings, {
+          setsCount: 3,
+          defaultReps: 10,
+          defaultDuration: 45,
+          trackingMode: item.trackingMode,
+        }),
+      );
+      setIsDeloadDay(false);
+      setExercises(seeded);
+      if (routeState.workoutName) setFreestyleName(routeState.workoutName);
+      if (seeded.length > 0) setExpandedExercises({ [seeded[0].id]: true });
+      return;
+    }
 
     // 1. Try to recover active session
     const cacheKey = isFreestyle
@@ -818,50 +852,63 @@ export function WorkoutSessionPage() {
     });
   };
 
-  const handleApplySwap = async (newName: string, newMuscleGroups?: string[], primary?: string, secondary?: string[]) => {
-    if (!swapConfig) return;
-
-    // Fetch global history for this exercise from all sessions
+  const swapExerciseByTarget = (
+    targetExercise: Exercise,
+    newName: string,
+    newMuscleGroups?: string[],
+    primary?: string,
+    secondary?: string[],
+  ) => {
     const globalHistory = sessions
-      .filter(s => s.exercisesSnapshot.some(e => e.name.toLowerCase() === newName.toLowerCase()))
-      .map(s => {
-        const matchingEx = s.exercisesSnapshot.find(e => e.name.toLowerCase() === newName.toLowerCase());
+      .filter((s) => s.exercisesSnapshot.some((e) => e.name.toLowerCase() === newName.toLowerCase()))
+      .map((s) => {
+        const matchingEx = s.exercisesSnapshot.find(
+          (e) => e.name.toLowerCase() === newName.toLowerCase(),
+        );
         return {
           sessionId: s.id,
           date: s.date,
-          sets: matchingEx?.sets || []
+          sets: matchingEx?.sets || [],
         };
       })
       .sort((a, b) => a.date - b.date);
 
-    // Get the last set configuration if history exists, otherwise use defaults
     const mockEx: Exercise = {
-      ...swapConfig.exercise,
+      ...targetExercise,
       name: newName,
-      muscleGroup: newMuscleGroups || swapConfig.exercise.muscleGroup,
+      muscleGroup: newMuscleGroups || targetExercise.muscleGroup,
       primaryMuscle: primary || '',
       secondaryMuscles: secondary || [],
       history: globalHistory,
-      notes: '' // Reset notes for new exercise
+      notes: '',
     };
-    
-    // Process new sets through smart coach
-    // Since swapConfig.exercise already has template sets (e.g., 4 sets defined previously),
-    // mockEx will receive exactly that number of generated sets!
+
     const newSets = computeSmartSets(mockEx, isDeloadDay, settings, {
       mesocycle: mesocycleProgress,
-      muscleReadiness: muscleReadinessMap[swapConfig.exercise.id] ?? null,
+      muscleReadiness: muscleReadinessMap[targetExercise.id] ?? null,
       todayReadinessScore: todayReadiness?.score ?? null,
     });
 
-    setExercises(prev => prev.map(ex => 
-      ex.id === swapConfig.exercise.id 
-      ? { 
-          ...mockEx,
-          sets: newSets
-        } 
-      : ex
-    ));
+    setExercises((prev) =>
+      prev.map((ex) =>
+        ex.id === targetExercise.id
+          ? {
+              ...mockEx,
+              sets: newSets,
+            }
+          : ex,
+      ),
+    );
+  };
+
+  const handleApplySwap = async (
+    newName: string,
+    newMuscleGroups?: string[],
+    primary?: string,
+    secondary?: string[],
+  ) => {
+    if (!swapConfig) return;
+    swapExerciseByTarget(swapConfig.exercise, newName, newMuscleGroups, primary, secondary);
     setSwapConfig(null);
   };
 
@@ -1409,6 +1456,10 @@ export function WorkoutSessionPage() {
                   mesocycleProgress={mesocycleProgress}
                   todayReadinessScore={todayReadiness?.score ?? null}
                   livePRMapsByExercise={livePRMapsByExercise}
+                  onQuickSwapExercise={(targetEx, newName, newMuscles, primary, secondary) => {
+                    swapExerciseByTarget(targetEx, newName, newMuscles, primary, secondary);
+                    toast.success(`Swapped to joint-safe ${newName}`);
+                  }}
                   onRemoveExercise={isFreestyle ? handleRemoveExercise : undefined}
                   onDragStart={collapseAll}
                 />

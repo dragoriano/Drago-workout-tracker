@@ -1,6 +1,6 @@
 import { format } from 'date-fns';
 import { motion } from 'framer-motion';
-import { Clock, Dumbbell, Edit2, GitCompareArrows, Trophy } from 'lucide-react';
+import { Clock, Dumbbell, Edit2, GitCompareArrows, RotateCcw, Trophy } from 'lucide-react';
 import { Card } from '../../components/ui/Card';
 import type { EffortScale, WorkoutSession } from '../../types';
 import { cn } from '../../utils/cn';
@@ -18,6 +18,7 @@ interface SessionHistoryCardProps {
   previousSession?: WorkoutSession | null;
   onCompare?: (session: WorkoutSession, baseline: WorkoutSession | null) => void;
   onEdit?: (session: WorkoutSession) => void;
+  onRepeat?: (session: WorkoutSession) => void;
 }
 
 export function SessionHistoryCard({
@@ -28,6 +29,7 @@ export function SessionHistoryCard({
   previousSession = null,
   onCompare,
   onEdit,
+  onRepeat,
 }: SessionHistoryCardProps) {
   const comparison = previousSession ? compareSessions(session, previousSession) : null;
   return (
@@ -49,7 +51,18 @@ export function SessionHistoryCard({
             </div>
             <p className="text-sm text-muted">{format(session.date, 'h:mm a')}</p>
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+            {onRepeat && session.exercisesSnapshot && session.exercisesSnapshot.length > 0 && (
+              <button
+                type="button"
+                onClick={() => onRepeat(session)}
+                className="flex items-center gap-1 rounded-lg bg-emerald-500/12 border border-emerald-500/30 px-2.5 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 transition-colors cursor-pointer"
+                title="Repeat this workout"
+              >
+                <RotateCcw size={12} />
+                <span>Repeat</span>
+              </button>
+            )}
             {onEdit && (
               <button
                 type="button"

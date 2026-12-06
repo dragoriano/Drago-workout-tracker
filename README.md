@@ -1,8 +1,13 @@
-# Dragoriano Workout Tracker (`v2.6.0`)
+# Dragoriano Workout Tracker (`v2.7.0`)
 
-Offline-first gym workout tracker built with React 19, TypeScript, Vite 6, Tailwind CSS v4, Three.js, Framer Motion, Zustand, and IndexedDB v6 (`idb`), with optional Supabase cloud backup, GitHub Pages PWA deployment, and Capacitor 8 Android packaging.
+Offline-first gym workout tracker built with React 19, TypeScript, Vite 6, Tailwind CSS v4, Three.js, Framer Motion, Zustand, and IndexedDB v7 (`idb`), with optional Supabase cloud backup, GitHub Pages PWA deployment, and Capacitor 8 Android packaging.
 
 ## Features
+
+- **Exercise Library, Suggestions & 560-Exercise Catalog (`v2.7.0`)**: Searchable `/exercises` encyclopedia expanded with **65 new weight-training & bodyweight exercises** (Trap Bar Deadlift, Zercher/Safety Bar/Shrimp/Skater Squats, Meadows & Helms Rows, Kettlebell flows, Skin the Cat, Front/Back Lever, Copenhagen Plank, Ab Wheel Rollout, etc.), personalized **"Suggested For You"** recommendations matched to muscle recovery, equipment profile & joint safety, anatomical previews, personal e1RM badges, and 1-tap YouTube form tutorials across all exercise pickers and warm-up drills.
+- **Interval / Tabata / EMOM Timer & Repeat Past Session (`v2.7.0`)**: Interactive interval conditioning timer inside **Cardio / HIIT** (`Tabata 20/10`, `HIIT 40/20`, `EMOM 60s`, `Sprint 30/30` + custom intervals) with Web Audio/haptic phase cues and 1-tap Cardio Log saving, plus 1-tap **Repeat** buttons on History cards to re-run past workouts with fresh sets and preserved supersets.
+- **Joint & Soreness Guard (`v2.7.0`)**: Toggle tender joints (*Shoulder, Lower Back, Knee, Elbow, Wrist*) in Home Readiness or Settings to highlight stressful movements mid-session and offer 1-tap catalog-backed joint-safe swaps.
+- **Strong / Hevy CSV Importer, Printable Monthly Report & Cloud Sync Parity (`v2.7.0`)**: Import historical logs directly from Strong, Hevy, or CSV files with duplicate protection, generate printable 30-day HTML/PDF progress reports, and sync readiness, daily fuel, and cardio stores via Supabase.
 
 - **Weekly Schedule Planner & Smart Reminders (`v2.6.0`)**: Pin program days to Monday–Sunday weekdays, track adherence (`completed / planned`), auto-queue **Scheduled Today** workouts on Home, and enable local **Workout Reminders** at your chosen time.
 - **Interactive Fuel, Hydration & Supplement Tracker (`v2.6.0`)**: 1-tap `+250ml / +500ml` hydration logging with daily goal progress & streaks in both UI modes, plus Protein/Calories progress bars and 1-tap **Creatine 5g** streak logging in Pro UI.
@@ -34,7 +39,7 @@ Offline-first gym workout tracker built with React 19, TypeScript, Vite 6, Tailw
 - **Smart Coach v2 (Autoregulated Double Progression & Debrief)**: Equipment-aware double progression (`+5kg/+10lbs` lower compounds, `+2.5kg/+5lbs` upper compounds, rep-climbing `+1/+2kg` dumbbell/isolation), live set-by-set autoregulation nudges (`-5%`/`+5%` on high/low RPE), detraining layoff ramps (`21–42+` days away), fatigued-muscle & mesocycle guards, easy-RPE fast-tracking, transparent 1-line rationales inside active exercise banners, scheduled deloads (`60%`), volume-spike warnings (`>20%`), and a **Post-Workout Smart Coach Debrief** card projecting next-session targets.
 - **Set types & effort logging**: Tag sets as Working, Warmup (`W`), Drop (`D`), or Failure (`F`) with per-set RPE (`6–10`) or RIR (`0–4`) logging; warmups automatically exclude from PRs, estimated 1RM, and progressive overload.
 - **Strength tools & one-handed gym controls**: Live Epley Estimated 1RM tracking, training percentage tables, customizable barbell plate calculator, one-tap plate-rounded Warm-Up Set Ramp Generator, `±` weight/rep/duration steppers, and live per-exercise rest timer presets (`45s–180s`).
-- **495-exercise database, Custom Library & Quick Freestyle**: Built-in catalog + custom exercise creator/editor synced to IndexedDB/backups, AI-guided split wizard, drag-and-drop reordering, mid-session swaps, and ad-hoc `/quick-workout` mode with one-tap "Save as Program".
+- **560-exercise database, Custom Library & Quick Freestyle**: Built-in catalog + custom exercise creator/editor synced to IndexedDB/backups, AI-guided split wizard, drag-and-drop reordering, mid-session swaps, and ad-hoc `/quick-workout` mode with one-tap "Save as Program".
 - **Program Sharing & Summary Cards**: Share or import individual programs via gzipped `DRG2:` QR codes, copyable share codes, or `.json` files (with live preview and safe UUID remapping), and export PNG workout summary cards in `9:16`, `4:5`, or `1:1` ratios with studio theme presets (`Obsidian`, `Ember`, `Emerald`, `Steel`).
 - **Smart auto-syncing goals & body trends**: Link goals directly to exercise e1RM, max weight, monthly workouts, 7-day volume, streaks, or body weight (gain & loss) alongside trailing 7-day moving averages and weekly body-weight rates.
 - **Analytics, session comparison & history editing**: Activity heatmap, streaks, side-by-side Session Comparison diffs, chronological PR Progression Timeline, and full past-session editing with automatic volume and PR recalculation.
@@ -68,7 +73,7 @@ Offline-first gym workout tracker built with React 19, TypeScript, Vite 6, Tailw
 | :--- | :--- |
 | `npm run dev` | Start Vite dev server on port `3000` |
 | `npm run lint` | Run TypeScript type check (`tsc --noEmit`) |
-| `npm test` | Run unit tests via `tsx --test` (192 tests across 80 suites) |
+| `npm test` | Run unit tests via `tsx --test` (212 tests across 88 suites) |
 | `npm run build` | Build production web PWA bundle into `dist/` |
 | `npm run build:android` | Build Android web assets (`--mode android`) and run `npx cap sync` |
 | `npm run preview` | Preview the built `dist/` bundle locally |

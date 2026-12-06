@@ -6012,6 +6012,398 @@ export const EXERCISE_DATABASE: ExerciseMetadata[] = [
     "secondaryMuscles": [
       "Front Delt"
     ]
+  },
+  // ── v2.7.0 Weight Training Expansion (35) ──────────────────────────────────
+  {
+    "name": "Trap Bar Deadlift",
+    "muscleGroups": ["Quads", "Glutes", "Hamstrings", "Upper Back"],
+    "primaryMuscle": "Glutes",
+    "secondaryMuscles": ["Quads", "Hamstrings", "Upper Back"]
+  },
+  {
+    "name": "Zercher Squat",
+    "muscleGroups": ["Quads", "Glutes", "Upper Back", "Core"],
+    "primaryMuscle": "Quads",
+    "secondaryMuscles": ["Glutes", "Upper Back", "Core"]
+  },
+  {
+    "name": "Safety Bar Squat",
+    "muscleGroups": ["Quads", "Glutes", "Erector Spinae"],
+    "primaryMuscle": "Quads",
+    "secondaryMuscles": ["Glutes", "Erector Spinae"]
+  },
+  {
+    "name": "Snatch-Grip Romanian Deadlift",
+    "muscleGroups": ["Hamstrings", "Glutes", "Upper Back", "Lats"],
+    "primaryMuscle": "Hamstrings",
+    "secondaryMuscles": ["Glutes", "Upper Back", "Lats"]
+  },
+  {
+    "name": "Barbell Floor Press",
+    "muscleGroups": ["Mid Chest", "Triceps", "Front Delt"],
+    "primaryMuscle": "Mid Chest",
+    "secondaryMuscles": ["Triceps", "Front Delt"]
+  },
+  {
+    "name": "Barbell Z-Press",
+    "muscleGroups": ["Front Delt", "Shoulders", "Triceps", "Core"],
+    "primaryMuscle": "Front Delt",
+    "secondaryMuscles": ["Shoulders", "Triceps", "Core"]
+  },
+  {
+    "name": "Barbell Larsen Press",
+    "muscleGroups": ["Mid Chest", "Triceps", "Front Delt"],
+    "primaryMuscle": "Mid Chest",
+    "secondaryMuscles": ["Triceps", "Front Delt"]
+  },
+  {
+    "name": "Barbell Pause Squat",
+    "muscleGroups": ["Quads", "Glutes", "Core"],
+    "primaryMuscle": "Quads",
+    "secondaryMuscles": ["Glutes", "Core"]
+  },
+  {
+    "name": "Barbell Tempo Squat",
+    "muscleGroups": ["Quads", "Glutes", "Erector Spinae"],
+    "primaryMuscle": "Quads",
+    "secondaryMuscles": ["Glutes", "Erector Spinae"]
+  },
+  {
+    "name": "Barbell Meadows Row",
+    "muscleGroups": ["Upper Back", "Lats", "Rear Delt", "Biceps", "Forearms"],
+    "primaryMuscle": "Upper Back",
+    "secondaryMuscles": ["Lats", "Rear Delt", "Biceps", "Forearms"]
+  },
+  {
+    "name": "Chest-Supported T-Bar Row",
+    "muscleGroups": ["Upper Back", "Lats", "Rear Delt", "Biceps"],
+    "primaryMuscle": "Upper Back",
+    "secondaryMuscles": ["Lats", "Rear Delt", "Biceps"]
+  },
+  {
+    "name": "Jefferson Curl",
+    "muscleGroups": ["Erector Spinae", "Hamstrings", "Glutes"],
+    "primaryMuscle": "Erector Spinae",
+    "secondaryMuscles": ["Hamstrings", "Glutes"]
+  },
+  {
+    "name": "Dumbbell Goblet Squat",
+    "muscleGroups": ["Quads", "Glutes", "Core"],
+    "primaryMuscle": "Quads",
+    "secondaryMuscles": ["Glutes", "Core"]
+  },
+  {
+    "name": "Dumbbell Floor Press",
+    "muscleGroups": ["Mid Chest", "Triceps", "Front Delt"],
+    "primaryMuscle": "Mid Chest",
+    "secondaryMuscles": ["Triceps", "Front Delt"]
+  },
+  {
+    "name": "Dumbbell Helms Row",
+    "muscleGroups": ["Upper Back", "Lats", "Rear Delt", "Biceps"],
+    "primaryMuscle": "Upper Back",
+    "secondaryMuscles": ["Lats", "Rear Delt", "Biceps"]
+  },
+  {
+    "name": "Dumbbell Lu Raise",
+    "muscleGroups": ["Side Delt", "Front Delt", "Upper Back"],
+    "primaryMuscle": "Side Delt",
+    "secondaryMuscles": ["Front Delt", "Upper Back"]
+  },
+  {
+    "name": "Dumbbell Single-Leg RDL",
+    "muscleGroups": ["Hamstrings", "Glutes", "Erector Spinae"],
+    "primaryMuscle": "Hamstrings",
+    "secondaryMuscles": ["Glutes", "Erector Spinae"]
+  },
+  {
+    "name": "Dumbbell Zottman Curl",
+    "muscleGroups": ["Biceps", "Forearms"],
+    "primaryMuscle": "Biceps",
+    "secondaryMuscles": ["Forearms"]
+  },
+  {
+    "name": "Dumbbell Tate Press",
+    "muscleGroups": ["Triceps", "Front Delt"],
+    "primaryMuscle": "Triceps",
+    "secondaryMuscles": ["Front Delt"]
+  },
+  {
+    "name": "Dumbbell Pinwheel Curl",
+    "muscleGroups": ["Biceps", "Brachioradialis", "Forearms"],
+    "primaryMuscle": "Biceps",
+    "secondaryMuscles": ["Brachioradialis", "Forearms"]
+  },
+  {
+    "name": "Chest-Supported Dumbbell Row",
+    "muscleGroups": ["Upper Back", "Lats", "Rear Delt", "Biceps"],
+    "primaryMuscle": "Upper Back",
+    "secondaryMuscles": ["Lats", "Rear Delt", "Biceps"]
+  },
+  {
+    "name": "Dumbbell Frog Pump",
+    "muscleGroups": ["Glutes", "Hamstrings"],
+    "primaryMuscle": "Glutes",
+    "secondaryMuscles": ["Hamstrings"]
+  },
+  {
+    "name": "Kettlebell Swing",
+    "muscleGroups": ["Glutes", "Hamstrings", "Erector Spinae", "Core"],
+    "primaryMuscle": "Glutes",
+    "secondaryMuscles": ["Hamstrings", "Erector Spinae", "Core"]
+  },
+  {
+    "name": "Kettlebell Goblet Squat",
+    "muscleGroups": ["Quads", "Glutes", "Core"],
+    "primaryMuscle": "Quads",
+    "secondaryMuscles": ["Glutes", "Core"]
+  },
+  {
+    "name": "Kettlebell Turkish Get-Up",
+    "muscleGroups": ["Shoulders", "Core", "Glutes", "Quads"],
+    "primaryMuscle": "Core",
+    "secondaryMuscles": ["Shoulders", "Glutes", "Quads"]
+  },
+  {
+    "name": "Kettlebell Clean and Press",
+    "muscleGroups": ["Front Delt", "Shoulders", "Triceps", "Glutes"],
+    "primaryMuscle": "Front Delt",
+    "secondaryMuscles": ["Shoulders", "Triceps", "Glutes"]
+  },
+  {
+    "name": "Kettlebell Single-Arm Row",
+    "muscleGroups": ["Lats", "Upper Back", "Biceps", "Forearms"],
+    "primaryMuscle": "Lats",
+    "secondaryMuscles": ["Upper Back", "Biceps", "Forearms"]
+  },
+  {
+    "name": "Kettlebell Windmill",
+    "muscleGroups": ["Obliques", "Shoulders", "Hamstrings"],
+    "primaryMuscle": "Obliques",
+    "secondaryMuscles": ["Shoulders", "Hamstrings"]
+  },
+  {
+    "name": "Egyptian Cable Lateral Raise",
+    "muscleGroups": ["Side Delt", "Shoulders"],
+    "primaryMuscle": "Side Delt",
+    "secondaryMuscles": ["Shoulders"]
+  },
+  {
+    "name": "Cable Katana Tricep Extension",
+    "muscleGroups": ["Triceps"],
+    "primaryMuscle": "Triceps",
+    "secondaryMuscles": []
+  },
+  {
+    "name": "Single-Arm Cable Lat Pulldown",
+    "muscleGroups": ["Lats", "Biceps"],
+    "primaryMuscle": "Lats",
+    "secondaryMuscles": ["Biceps"]
+  },
+  {
+    "name": "Single-Arm Cable Chest Press",
+    "muscleGroups": ["Mid Chest", "Triceps", "Obliques"],
+    "primaryMuscle": "Mid Chest",
+    "secondaryMuscles": ["Triceps", "Obliques"]
+  },
+  {
+    "name": "Cable Reverse Fly",
+    "muscleGroups": ["Rear Delt", "Upper Back"],
+    "primaryMuscle": "Rear Delt",
+    "secondaryMuscles": ["Upper Back"]
+  },
+  {
+    "name": "Machine Reverse Hyperextension",
+    "muscleGroups": ["Glutes", "Hamstrings", "Erector Spinae"],
+    "primaryMuscle": "Glutes",
+    "secondaryMuscles": ["Hamstrings", "Erector Spinae"]
+  },
+  {
+    "name": "Seated Tibialis Raise",
+    "muscleGroups": ["Calves"],
+    "primaryMuscle": "Calves",
+    "secondaryMuscles": []
+  },
+  // ── v2.7.0 Bodyweight & Calisthenics Expansion (30) ────────────────────────
+  {
+    "name": "Hindu Push-Up",
+    "muscleGroups": ["Mid Chest", "Front Delt", "Triceps", "Core"],
+    "primaryMuscle": "Mid Chest",
+    "secondaryMuscles": ["Front Delt", "Triceps", "Core"]
+  },
+  {
+    "name": "Plyometric Clap Push-Up",
+    "muscleGroups": ["Mid Chest", "Triceps", "Front Delt"],
+    "primaryMuscle": "Mid Chest",
+    "secondaryMuscles": ["Triceps", "Front Delt"]
+  },
+  {
+    "name": "Typewriter Push-Up",
+    "muscleGroups": ["Mid Chest", "Front Delt", "Triceps"],
+    "primaryMuscle": "Mid Chest",
+    "secondaryMuscles": ["Front Delt", "Triceps"]
+  },
+  {
+    "name": "Decline Diamond Push-Up",
+    "muscleGroups": ["Triceps", "Upper Chest", "Front Delt"],
+    "primaryMuscle": "Triceps",
+    "secondaryMuscles": ["Upper Chest", "Front Delt"]
+  },
+  {
+    "name": "Elevated Pike Push-Up",
+    "muscleGroups": ["Front Delt", "Shoulders", "Triceps"],
+    "primaryMuscle": "Front Delt",
+    "secondaryMuscles": ["Shoulders", "Triceps"]
+  },
+  {
+    "name": "Wall-Assisted Handstand Hold",
+    "muscleGroups": ["Shoulders", "Front Delt", "Upper Back", "Core"],
+    "primaryMuscle": "Shoulders",
+    "secondaryMuscles": ["Front Delt", "Upper Back", "Core"]
+  },
+  {
+    "name": "Bodyweight Tricep Extension",
+    "muscleGroups": ["Triceps", "Core"],
+    "primaryMuscle": "Triceps",
+    "secondaryMuscles": ["Core"]
+  },
+  {
+    "name": "Straight Bar Dip",
+    "muscleGroups": ["Lower Chest", "Triceps", "Front Delt", "Core"],
+    "primaryMuscle": "Lower Chest",
+    "secondaryMuscles": ["Triceps", "Front Delt", "Core"]
+  },
+  {
+    "name": "Australian Pull-Up",
+    "muscleGroups": ["Upper Back", "Lats", "Rear Delt", "Biceps"],
+    "primaryMuscle": "Upper Back",
+    "secondaryMuscles": ["Lats", "Rear Delt", "Biceps"]
+  },
+  {
+    "name": "Feet-Elevated Inverted Row",
+    "muscleGroups": ["Upper Back", "Lats", "Rear Delt", "Biceps", "Core"],
+    "primaryMuscle": "Upper Back",
+    "secondaryMuscles": ["Lats", "Rear Delt", "Biceps", "Core"]
+  },
+  {
+    "name": "Skin the Cat",
+    "muscleGroups": ["Lats", "Shoulders", "Core"],
+    "primaryMuscle": "Lats",
+    "secondaryMuscles": ["Shoulders", "Core"]
+  },
+  {
+    "name": "Front Lever Tuck Hold",
+    "muscleGroups": ["Lats", "Core", "Rear Delt"],
+    "primaryMuscle": "Lats",
+    "secondaryMuscles": ["Core", "Rear Delt"]
+  },
+  {
+    "name": "Back Lever Tuck Hold",
+    "muscleGroups": ["Erector Spinae", "Biceps", "Front Delt", "Glutes"],
+    "primaryMuscle": "Erector Spinae",
+    "secondaryMuscles": ["Biceps", "Front Delt", "Glutes"]
+  },
+  {
+    "name": "Scapular Pull-Up",
+    "muscleGroups": ["Lats", "Upper Back"],
+    "primaryMuscle": "Lats",
+    "secondaryMuscles": ["Upper Back"]
+  },
+  {
+    "name": "Scapular Dip Hold",
+    "muscleGroups": ["Upper Back", "Shoulders", "Lower Chest"],
+    "primaryMuscle": "Upper Back",
+    "secondaryMuscles": ["Shoulders", "Lower Chest"]
+  },
+  {
+    "name": "Towel Pull-Up",
+    "muscleGroups": ["Lats", "Forearms", "Biceps"],
+    "primaryMuscle": "Lats",
+    "secondaryMuscles": ["Forearms", "Biceps"]
+  },
+  {
+    "name": "Ring Face Pull",
+    "muscleGroups": ["Rear Delt", "Upper Back", "Lats"],
+    "primaryMuscle": "Rear Delt",
+    "secondaryMuscles": ["Upper Back", "Lats"]
+  },
+  {
+    "name": "Bodyweight Good Morning",
+    "muscleGroups": ["Hamstrings", "Glutes", "Erector Spinae"],
+    "primaryMuscle": "Hamstrings",
+    "secondaryMuscles": ["Glutes", "Erector Spinae"]
+  },
+  {
+    "name": "Shrimp Squat",
+    "muscleGroups": ["Quads", "Glutes"],
+    "primaryMuscle": "Quads",
+    "secondaryMuscles": ["Glutes"]
+  },
+  {
+    "name": "Reverse Nordic Curl",
+    "muscleGroups": ["Quads", "Core"],
+    "primaryMuscle": "Quads",
+    "secondaryMuscles": ["Core"]
+  },
+  {
+    "name": "Wall Sit",
+    "muscleGroups": ["Quads", "Glutes"],
+    "primaryMuscle": "Quads",
+    "secondaryMuscles": ["Glutes"]
+  },
+  {
+    "name": "Single-Leg Glute Bridge",
+    "muscleGroups": ["Glutes", "Hamstrings"],
+    "primaryMuscle": "Glutes",
+    "secondaryMuscles": ["Hamstrings"]
+  },
+  {
+    "name": "Jumping Split Lunge",
+    "muscleGroups": ["Quads", "Glutes", "Hamstrings", "Calves"],
+    "primaryMuscle": "Quads",
+    "secondaryMuscles": ["Glutes", "Hamstrings", "Calves"]
+  },
+  {
+    "name": "Skater Squat",
+    "muscleGroups": ["Quads", "Glutes"],
+    "primaryMuscle": "Quads",
+    "secondaryMuscles": ["Glutes"]
+  },
+  {
+    "name": "Bodyweight Standing Calf Raise",
+    "muscleGroups": ["Calves"],
+    "primaryMuscle": "Calves",
+    "secondaryMuscles": []
+  },
+  {
+    "name": "Copenhagen Plank",
+    "muscleGroups": ["Obliques", "Core"],
+    "primaryMuscle": "Obliques",
+    "secondaryMuscles": ["Core"]
+  },
+  {
+    "name": "Dead Bug",
+    "muscleGroups": ["Abdominals", "Transverse/Anti-Rotation"],
+    "primaryMuscle": "Abdominals",
+    "secondaryMuscles": ["Transverse/Anti-Rotation"]
+  },
+  {
+    "name": "Ab Wheel Rollout",
+    "muscleGroups": ["Abdominals", "Lats", "Shoulders"],
+    "primaryMuscle": "Abdominals",
+    "secondaryMuscles": ["Lats", "Shoulders"]
+  },
+  {
+    "name": "Hanging Windshield Wiper",
+    "muscleGroups": ["Obliques", "Abdominals", "Forearms"],
+    "primaryMuscle": "Obliques",
+    "secondaryMuscles": ["Abdominals", "Forearms"]
+  },
+  {
+    "name": "Crow Pose Hold",
+    "muscleGroups": ["Shoulders", "Core", "Triceps", "Forearms"],
+    "primaryMuscle": "Shoulders",
+    "secondaryMuscles": ["Core", "Triceps", "Forearms"]
   }
 ];
 

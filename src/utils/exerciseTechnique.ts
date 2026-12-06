@@ -94,16 +94,16 @@ export function inferExerciseEquipment(
 
   if (/\b(kettlebell|kb)\b/.test(lower)) return 'Kettlebell';
   if (/\b(cable|pulldown|pushdown|face\s*pull|rope|crossover)\b/.test(lower)) return 'Cable';
-  if (/\b(smith|machine|pec\s*deck|leg\s*press|hack\s*squat|leg\s*curl|leg\s*extension|seated\s*calf|assisted)\b/.test(lower)) {
+  if (/\b(smith|machine|pec\s*deck|leg\s*press|hack\s*squat|leg\s*curl|leg\s*extension|seated\s*calf|assisted|reverse\s*hyper|tibialis\s*raise)\b/.test(lower)) {
     return 'Machine';
   }
-  if (/\b(dumbbell|db|arnold|hammer\s*curl|goblet|concentration\s*curl)\b/.test(lower)) {
+  if (/\b(dumbbell|db|arnold|hammer\s*curl|goblet|concentration\s*curl|zottman|tate\s*press|helms\s*row|lu\s*raise|pinwheel)\b/.test(lower)) {
     return 'Dumbbell';
   }
-  if (/\b(barbell|ez[\s-]?bar|t[\s-]?bar|pendlay|yates|deadlift|back\s*squat|front\s*squat|overhead\s*press|military\s*press|skullcrusher|hip\s*thrust|good\s*morning)\b/.test(lower)) {
+  if (/\b(barbell|ez[\s-]?bar|t[\s-]?bar|trap\s*bar|safety\s*bar|pendlay|yates|deadlift|back\s*squat|front\s*squat|overhead\s*press|military\s*press|skullcrusher|hip\s*thrust|good\s*morning|zercher|jefferson|meadows|larsen|rack\s*pull|pause\s*squat|z-press|z\s+press)\b/.test(lower)) {
     return 'Barbell';
   }
-  if (/\b(pull[\s-]?up|chin[\s-]?up|push[\s-]?up|dip|plank|crunch|hang|leg\s*raise|lunge|nordic|calisthenics|bodyweight)\b/.test(lower)) {
+  if (/\b(pull[\s-]?up|chin[\s-]?up|push[\s-]?up|dip|plank|crunch|hang|leg\s*raise|lunge|nordic|calisthenics|bodyweight|ring|wall\s*sit|shrimp\s*squat|skater\s*squat|copenhagen|dead\s*bug|ab\s*wheel|windshield\s*wiper|crow\s*pose|skin\s*the\s*cat|lever|glute\s*bridge|handstand)\b/.test(lower)) {
     return 'Bodyweight';
   }
   return explicit ?? 'Other';

@@ -17,6 +17,8 @@ export type GymEquipmentProfile =
   | 'home_gym'
   | 'calisthenics';
 
+export type JointArea = 'shoulder' | 'lower_back' | 'knee' | 'elbow' | 'wrist';
+
 export type WeekdayIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
 export type WorkoutProgram = {
@@ -166,6 +168,7 @@ export type AppSettings = {
  trainingExperience?: TrainingExperienceLevel;
  gymEquipmentProfile?: GymEquipmentProfile;
  uiMode?: UiMode;
+ flaggedJoints?: JointArea[];
  workoutReminderEnabled?: boolean;
  workoutReminderTime?: string;
  hydrationGoalMl?: number;
