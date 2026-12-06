@@ -4,6 +4,7 @@ import { EXERCISE_DATABASE } from '../../data/exercises';
 import { useAppStore } from '../../store/useAppStore';
 import { CatalogExerciseItem, mergeExerciseCatalog } from '../../utils/customExercises';
 import { mapToMuscleGroup } from '../../utils/muscleRecovery';
+import { getExerciseTutorialUrl } from '../../utils/tutorialLinks';
 import { cn } from '../../utils/cn';
 
 interface AutocompleteInputProps {
@@ -133,11 +134,12 @@ export function AutocompleteInput({
                   onClick={(e) => {
                     e.stopPropagation();
                     window.open(
-                      `https://www.youtube.com/results?search_query=how+to+do+${encodeURIComponent(ex.name)}+exercise`,
+                      getExerciseTutorialUrl(ex.name),
                       '_blank',
+                      'noopener,noreferrer',
                     );
                   }}
-                  className="text-red-500/60 hover:text-red-500 p-1.5 transition-colors shrink-0"
+                  className="text-red-600/75 dark:text-red-400/80 hover:text-red-600 dark:hover:text-red-300 p-1.5 transition-colors shrink-0"
                   title="Watch Tutorial"
                 >
                   <Youtube size={14} />

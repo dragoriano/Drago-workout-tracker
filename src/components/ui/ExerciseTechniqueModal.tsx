@@ -14,6 +14,7 @@ import { AnatomicalBodyMap } from './AnatomicalBodyMap';
 import type { Exercise } from '../../types';
 import { getExerciseMuscleGroups } from '../../data/exercises';
 import { getExerciseTechniqueProfile } from '../../utils/exerciseTechnique';
+import { getExerciseTutorialUrl } from '../../utils/tutorialLinks';
 
 interface ExerciseTechniqueModalProps {
   isOpen: boolean;
@@ -240,8 +241,9 @@ export function ExerciseTechniqueModal({
             className="flex-1"
             onClick={() =>
               window.open(
-                `https://www.youtube.com/results?search_query=how+to+do+${encodeURIComponent(exercise.name)}+exercise`,
+                getExerciseTutorialUrl(exercise.name),
                 '_blank',
+                'noopener,noreferrer',
               )
             }
           >

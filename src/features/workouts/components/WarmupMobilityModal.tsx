@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, Flame, Pause, Play, SkipForward } from 'lucide-react';
+import { CheckCircle2, Flame, Pause, Play, SkipForward, Youtube } from 'lucide-react';
 import { AppDialog } from '../../../components/ui/Dialog';
 import { Button } from '../../../components/ui/Button';
 import { Progress } from '../../../components/ui/Progress';
@@ -8,6 +8,7 @@ import {
   type WarmupRoutine,
   type WarmupRoutineId,
 } from '../../../utils/conditioning';
+import { getWarmupTutorialUrl } from '../../../utils/tutorialLinks';
 import { playCountdownTick, playRestFinishChime } from '../../../utils/workoutAudio';
 
 interface WarmupMobilityModalProps {
@@ -140,6 +141,19 @@ export function WarmupMobilityModal({
           <p className="text-xs text-muted">
             {finished ? 'Joints primed and nervous system ready for Set 1.' : currentDrill.cue}
           </p>
+          {!finished && (
+            <div className="pt-0.5">
+              <a
+                href={getWarmupTutorialUrl(currentDrill.name)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-full border border-red-500/25 bg-red-500/10 px-3 py-1 text-[11px] font-bold text-red-600 dark:text-red-400 hover:bg-red-500/15 transition-colors"
+              >
+                <Youtube size={14} />
+                <span>Watch Form Demo</span>
+              </a>
+            </div>
+          )}
           <div className="py-1 font-mono text-4xl font-black text-emerald-700 dark:text-emerald-300 tabular-nums">
             {finished ? <CheckCircle2 size={40} className="mx-auto" /> : `${secondsLeft}s`}
           </div>
@@ -175,15 +189,9 @@ export function WarmupMobilityModal({
             const isCurrent = idx === drillIdx && !finished;
             const isDone = idx < drillIdx || finished;
             return (
-              <button
+              <div
                 key={drill.name}
-                type="button"
-                onClick={() => {
-                  setDrillIdx(idx);
-                  setSecondsLeft(drill.durationSec);
-                  setIsRunning(false);
-                }}
-                className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left text-xs transition-colors cursor-pointer ${
+                className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-xs transition-colors ${
                   isCurrent
                     ? 'border-primary-500/40 bg-primary-500/12 font-bold text-content'
                     : isDone
@@ -191,13 +199,33 @@ export function WarmupMobilityModal({
                       : 'border-content/8 bg-page/25 text-muted hover:text-content'
                 }`}
               >
-                <span className="truncate pr-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDrillIdx(idx);
+                    setSecondsLeft(drill.durationSec);
+                    setIsRunning(false);
+                  }}
+                  className="min-w-0 flex-1 py-0.5 text-left truncate cursor-pointer"
+                >
                   {idx + 1}. {drill.name}
-                </span>
-                <span className="shrink-0 font-mono font-bold tabular-nums">
-                  {drill.durationSec}s
-                </span>
-              </button>
+                </button>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <a
+                    href={getWarmupTutorialUrl(drill.name)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Watch ${drill.name} tutorial on YouTube`}
+                    title={`Watch ${drill.name} tutorial on YouTube`}
+                    className="flex h-7 w-7 items-center justify-center rounded-lg text-red-600/80 dark:text-red-400/85 hover:bg-red-500/12 hover:text-red-600 dark:hover:text-red-300 transition-colors"
+                  >
+                    <Youtube size={16} />
+                  </a>
+                  <span className="min-w-[28px] text-right font-mono font-bold tabular-nums">
+                    {drill.durationSec}s
+                  </span>
+                </div>
+              </div>
             );
           })}
         </div>

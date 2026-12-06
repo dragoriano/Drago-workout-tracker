@@ -13,6 +13,7 @@ import {
   findSmartEquipmentSwaps,
   SWAP_EQUIPMENT_FILTERS,
 } from '../../utils/exerciseTechnique';
+import { getExerciseTutorialUrl } from '../../utils/tutorialLinks';
 import { AutocompleteInput } from './AutocompleteInput';
 import { cn } from '../../utils/cn';
 
@@ -254,8 +255,9 @@ export function SwapModal({
                           onClick={(e) => {
                             e.stopPropagation();
                             window.open(
-                              `https://www.youtube.com/results?search_query=how+to+do+${encodeURIComponent(rec.name)}+exercise`,
+                              getExerciseTutorialUrl(rec.name),
                               '_blank',
+                              'noopener,noreferrer',
                             );
                           }}
                           className="text-red-500/70 hover:text-red-500 transition-colors p-1.5 cursor-pointer"

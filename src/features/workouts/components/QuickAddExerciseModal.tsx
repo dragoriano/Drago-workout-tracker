@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Dumbbell, Plus, X } from 'lucide-react';
+import { Dumbbell, Plus, X, Youtube } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AutocompleteInput } from '../../../components/ui/AutocompleteInput';
 import type { ExerciseTrackingMode } from '../../../types';
@@ -11,6 +11,7 @@ import {
   inferTrackingModeFromName,
 } from '../../../utils/exerciseModes';
 import type { MuscleRecoveryStatus } from '../../../utils/muscleRecovery';
+import { getExerciseTutorialUrl } from '../../../utils/tutorialLinks';
 import { cn } from '../../../utils/cn';
 import { CustomExerciseModal } from './CustomExerciseModal';
 
@@ -185,9 +186,22 @@ export function QuickAddExerciseModal({
 
               {/* Search built-in + custom exercises */}
               <div>
-                <label className="text-[10px] font-bold uppercase tracking-wider text-muted block mb-1.5">
-                  Exercise
-                </label>
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <label className="text-[10px] font-bold uppercase tracking-wider text-muted block">
+                    Exercise
+                  </label>
+                  {trimmedName && (
+                    <a
+                      href={getExerciseTutorialUrl(trimmedName)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-full border border-red-500/25 bg-red-500/10 px-2 py-0.5 text-[10px] font-bold text-red-600 dark:text-red-400 hover:bg-red-500/15 transition-colors"
+                    >
+                      <Youtube size={12} />
+                      <span>Watch Demo</span>
+                    </a>
+                  )}
+                </div>
                 <AutocompleteInput
                   value={query}
                   onChange={(val) => {

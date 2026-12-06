@@ -1119,82 +1119,89 @@ export function WorkoutSessionPage() {
     <div className="flex h-[100dvh] w-full justify-center bg-transparent font-sans text-content overflow-x-hidden">
       <div className="relative flex h-full w-full max-w-[460px] flex-col bg-transparent sm:border-x sm:border-content/10 sm:shadow-2xl">
         <header className="liquid-glass-strong sticky top-0 z-40 border-x-0 border-t-0">
-          <div className="flex w-full items-center justify-between px-4 pb-3.5 pt-safe">
-            <button
-              onClick={() => navigate(-1)}
-              aria-label="Back"
-              className="liquid-btn-glass flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-content transition-colors cursor-pointer"
-            >
-              <ChevronLeft size={20} />
-            </button>
-            <div className="min-w-0 flex-1 px-2 text-center">
-              {isFreestyle ? (
-                isEditingTitle ? (
-                  <input
-                    type="text"
-                    autoFocus
-                    value={freestyleName}
-                    onChange={(e) => setFreestyleName(e.target.value)}
-                    onBlur={() => setIsEditingTitle(false)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === 'Escape') setIsEditingTitle(false);
-                    }}
-                    className="liquid-input mx-auto w-full max-w-[190px] rounded-xl px-2 py-0.5 text-center text-base font-extrabold tracking-tight outline-none"
-                    aria-label="Workout name"
-                  />
+          <div className="w-full space-y-2 px-4 pb-2.5 pt-safe">
+            {/* Row 1: Back button, full unobstructed workout title, elapsed timer */}
+            <div className="flex w-full items-center gap-2.5">
+              <button
+                onClick={() => navigate(-1)}
+                aria-label="Back"
+                className="liquid-btn-glass flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-content transition-colors cursor-pointer"
+              >
+                <ChevronLeft size={19} />
+              </button>
+              <div className="min-w-0 flex-1 text-left">
+                {isFreestyle ? (
+                  isEditingTitle ? (
+                    <input
+                      type="text"
+                      autoFocus
+                      value={freestyleName}
+                      onChange={(e) => setFreestyleName(e.target.value)}
+                      onBlur={() => setIsEditingTitle(false)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === 'Escape') setIsEditingTitle(false);
+                      }}
+                      className="liquid-input w-full rounded-xl px-2.5 py-1 text-left text-base font-extrabold tracking-tight outline-none"
+                      aria-label="Workout name"
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setIsEditingTitle(true)}
+                      className="inline-flex max-w-full items-center gap-1.5 text-base font-extrabold tracking-tight hover:text-primary-400 transition-colors cursor-pointer"
+                    >
+                      <span className="truncate">{freestyleName || 'Quick Workout'}</span>
+                      <Edit2 size={13} className="shrink-0 text-muted" />
+                    </button>
+                  )
                 ) : (
-                  <button
-                    type="button"
-                    onClick={() => setIsEditingTitle(true)}
-                    className="inline-flex max-w-full items-center justify-center gap-1.5 text-base font-extrabold tracking-tight hover:text-primary-400 transition-colors cursor-pointer"
-                  >
-                    <span className="truncate">{freestyleName || 'Quick Workout'}</span>
-                    <Edit2 size={13} className="shrink-0 text-muted" />
-                  </button>
-                )
-              ) : (
-                <h1 className="truncate text-base font-extrabold tracking-tight">{day!.name}</h1>
-              )}
-              <p className="font-mono text-[11px] font-semibold text-muted tabular-nums">
-                {exercises.length} exercises · {completedSets}/{totalSets} sets
-              </p>
-            </div>
-            <div className="flex shrink-0 items-center justify-end gap-1">
-              <VoiceLogButton
-                defaultUnit={settings?.weightUnit === 'lbs' ? 'lbs' : 'kg'}
-                allowEffort={ui.showEffortColumn}
-                onCommand={handleVoiceCommand}
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  const activeEx = exercises.find((e) => expandedExercises[e.id]) ?? exercises[0];
-                  startRestTimer(activeEx?.restTimerConfig || 90, activeEx?.name || 'Rest Timer');
-                }}
-                className="liquid-btn-glass flex h-9 w-9 items-center justify-center rounded-xl text-muted hover:text-primary-400 transition-colors cursor-pointer"
-                title="Start Rest Timer"
-                aria-label="Start Rest Timer"
-              >
-                <Timer size={16} />
-              </button>
-              <button
-                onClick={() => setPlateCalcConfig({ isOpen: true, weight: 0 })}
-                className="liquid-btn-glass flex h-9 w-9 items-center justify-center rounded-xl text-muted hover:text-primary-400 transition-colors cursor-pointer"
-                title="Plate Calculator"
-                aria-label="Plate Calculator"
-              >
-                <Calculator size={16} />
-              </button>
-              <button
-                onClick={() => setShowRestartConfirm(true)}
-                className="liquid-btn-danger flex h-9 w-9 items-center justify-center rounded-xl transition-colors cursor-pointer"
-                title="Restart Workout"
-                aria-label="Restart Workout"
-              >
-                <RotateCcw size={15} />
-              </button>
-              <div className="liquid-glass rounded-xl px-2 py-2 font-mono text-xs font-bold text-primary-400 tabular-nums">
+                  <h1 className="truncate text-base font-extrabold tracking-tight">{day!.name}</h1>
+                )}
+              </div>
+              <div className="liquid-glass shrink-0 rounded-xl px-2.5 py-1.5 font-mono text-xs font-bold text-primary-400 tabular-nums">
                 {formatTime(elapsedTime)}
+              </div>
+            </div>
+
+            {/* Row 2: Exercise/set telemetry + compact action buttons */}
+            <div className="flex w-full items-center justify-between gap-2">
+              <p className="min-w-0 truncate font-mono text-[11px] font-semibold text-muted tabular-nums">
+                {exercises.length} {exercises.length === 1 ? 'exercise' : 'exercises'} · {completedSets}/{totalSets} sets
+              </p>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <VoiceLogButton
+                  defaultUnit={settings?.weightUnit === 'lbs' ? 'lbs' : 'kg'}
+                  allowEffort={ui.showEffortColumn}
+                  onCommand={handleVoiceCommand}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const activeEx = exercises.find((e) => expandedExercises[e.id]) ?? exercises[0];
+                    startRestTimer(activeEx?.restTimerConfig || 90, activeEx?.name || 'Rest Timer');
+                  }}
+                  className="liquid-btn-glass flex h-9 w-9 items-center justify-center rounded-xl text-muted hover:text-primary-400 transition-colors cursor-pointer"
+                  title="Start Rest Timer"
+                  aria-label="Start Rest Timer"
+                >
+                  <Timer size={16} />
+                </button>
+                <button
+                  onClick={() => setPlateCalcConfig({ isOpen: true, weight: 0 })}
+                  className="liquid-btn-glass flex h-9 w-9 items-center justify-center rounded-xl text-muted hover:text-primary-400 transition-colors cursor-pointer"
+                  title="Plate Calculator"
+                  aria-label="Plate Calculator"
+                >
+                  <Calculator size={16} />
+                </button>
+                <button
+                  onClick={() => setShowRestartConfirm(true)}
+                  className="liquid-btn-danger flex h-9 w-9 items-center justify-center rounded-xl transition-colors cursor-pointer"
+                  title="Restart Workout"
+                  aria-label="Restart Workout"
+                >
+                  <RotateCcw size={15} />
+                </button>
               </div>
             </div>
           </div>

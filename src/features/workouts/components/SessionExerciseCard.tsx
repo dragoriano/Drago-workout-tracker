@@ -36,6 +36,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../../../components/ui/DropdownMenu';
+import { getExerciseTutorialUrl } from '../../../utils/tutorialLinks';
 import type {
   AppSettings,
   EffortScale,
@@ -505,6 +506,17 @@ export function DraggableExerciseItem({
                   <AlignLeft size={16} />
                 </button>
 
+                <a
+                  href={getExerciseTutorialUrl(exercise.name)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Watch Tutorial on YouTube"
+                  aria-label={`Watch ${exercise.name} tutorial on YouTube`}
+                  className="rounded-lg p-1.5 text-red-600/75 dark:text-red-400/80 hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-300 transition-colors cursor-pointer"
+                >
+                  <Youtube size={16} />
+                </a>
+
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <button
@@ -535,12 +547,13 @@ export function DraggableExerciseItem({
                     <DropdownMenuItem
                       onClick={() =>
                         window.open(
-                          `https://www.youtube.com/results?search_query=how+to+do+${encodeURIComponent(exercise.name)}+exercise`,
+                          getExerciseTutorialUrl(exercise.name),
                           '_blank',
+                          'noopener,noreferrer',
                         )
                       }
                     >
-                      <Youtube size={14} className="text-red-400" />
+                      <Youtube size={14} className="text-red-600 dark:text-red-400" />
                       <span>Watch Tutorial</span>
                     </DropdownMenuItem>
                     {index > 0 && (ui.showSupersetControls || Boolean(supersetMeta)) && (

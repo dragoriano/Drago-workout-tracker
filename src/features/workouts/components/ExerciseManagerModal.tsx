@@ -10,6 +10,7 @@ import {
   inferTrackingModeFromName,
 } from '../../../utils/exerciseModes';
 import { computeSupersetMap, type SupersetMeta } from '../../../utils/supersets';
+import { getExerciseTutorialUrl } from '../../../utils/tutorialLinks';
 import { AutocompleteInput } from '../../../components/ui/AutocompleteInput';
 
 export interface ExerciseFormData {
@@ -227,14 +228,18 @@ export function DraggableExerciseCard({
                 </span>
               )}
               <button
+                type="button"
                 onClick={(e) => {
                   e.stopPropagation();
                   window.open(
-                    `https://www.youtube.com/results?search_query=how+to+do+${encodeURIComponent(ex.name)}+exercise`,
+                    getExerciseTutorialUrl(ex.name),
                     '_blank',
+                    'noopener,noreferrer',
                   );
                 }}
-                className="text-red-500/40 hover:text-red-500 transition-colors flex-shrink-0"
+                title="Watch Tutorial on YouTube"
+                aria-label={`Watch ${ex.name} tutorial on YouTube`}
+                className="text-red-600/75 dark:text-red-400/80 hover:text-red-600 dark:hover:text-red-300 transition-colors flex-shrink-0 cursor-pointer"
               >
                 <Youtube size={14} />
               </button>

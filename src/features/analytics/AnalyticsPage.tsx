@@ -613,7 +613,7 @@ export function AnalyticsPage() {
             <FilledIcon icon={Ruler} size={20} className="text-blue-400" /> Body Measurements
           </h2>
           <Card className="p-4 mb-8">
-            <div className="flex gap-2 overflow-x-auto pb-4 scrollbar-hide mb-2">
+            <div className="-mx-1 -mt-1.5 flex gap-2 overflow-x-auto px-1 pt-1.5 pb-4 scrollbar-hide">
               {['weight', 'chest', 'arms', 'waist', 'thighs', 'calves'].map(t => (
                 <button
                   key={t}

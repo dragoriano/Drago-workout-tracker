@@ -258,7 +258,7 @@ export function MilestonesGrid({
       )}
 
       {/* Category Filter Pills */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-hide">
+      <div className="-mx-1 -mt-1.5 -mb-2 flex items-center gap-2 overflow-x-auto px-1 pt-1.5 pb-4 scrollbar-hide">
         {CATEGORY_OPTIONS.map((cat) => {
           const isActive = filter === cat.id;
           return (

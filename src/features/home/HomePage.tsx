@@ -273,7 +273,7 @@ export function HomePage() {
         <section className="space-y-4">
           {/* Day Selector Pills */}
           {nextProgram && nextProgram.days.length > 0 && (
-            <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-hide">
+            <div className="-mx-4 -mt-3 -mb-4 flex items-center gap-2 overflow-x-auto px-4 pt-3 pb-7 scrollbar-hide">
               {nextProgram.days.map((day) => {
                 const isSelected = nextDay?.id === day.id;
                 const isSuggested = suggestedDayId === day.id;
@@ -531,7 +531,7 @@ export function HomePage() {
               Recovery →
             </button>
           </div>
-          <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
+          <div className="-mx-4 -mt-2 -mb-3 flex gap-2 overflow-x-auto px-4 pt-2 pb-4 scrollbar-hide">
             {muscleRecovery.map((item) => {
               const dotClass =
                 item.readiness === 'ready'
