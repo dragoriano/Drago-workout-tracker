@@ -5,6 +5,7 @@ import {
   ArrowRightLeft,
   BookOpen,
   Calculator,
+  Camera,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -157,6 +158,8 @@ interface ExerciseItemProps {
   onOpenSwap: (e: React.MouseEvent, ex: Exercise) => void;
   onOpenChart: (e: React.MouseEvent, ex: Exercise) => void;
   onOpenPlateCalc: (e: React.MouseEvent, ex: Exercise) => void;
+  onOpenFormCam?: (e: React.MouseEvent, ex: Exercise) => void;
+  onOpenFormReview?: (reviewId: string, ex: Exercise) => void;
   onToggleSuperset: (index: number) => void;
   isSupersettedWithNext: boolean;
   isSupersettedWithPrev: boolean;
@@ -189,6 +192,8 @@ export function DraggableExerciseItem({
   onOpenSwap,
   onOpenChart,
   onOpenPlateCalc,
+  onOpenFormCam,
+  onOpenFormReview,
   onToggleSuperset,
   isSupersettedWithNext,
   supersetMeta,
@@ -456,6 +461,18 @@ export function DraggableExerciseItem({
               </div>
 
               <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                {onOpenFormCam && (
+                  <button
+                    type="button"
+                    className="rounded-lg p-1.5 text-muted hover:bg-elevated hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors cursor-pointer"
+                    onClick={(e) => onOpenFormCam(e, exercise)}
+                    title="Camera Form Analysis"
+                    aria-label="Open Form Cam"
+                  >
+                    <Camera size={16} />
+                  </button>
+                )}
+
                 {showPlateAndWarmup && (
                   <button
                     type="button"
@@ -1375,16 +1392,37 @@ export function DraggableExerciseItem({
                           <Trash2 size={15} />
                         </button>
                         </div>
-                        {prHit && (
+                        {(prHit || (set.formReviewId && onOpenFormReview)) && (
                           <div className="mt-1 flex flex-wrap items-center gap-1.5 px-1">
-                            <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-400">
-                              <Trophy size={9} />
-                              <span>{prHit.shortTag}</span>
-                            </span>
-                            <span className="font-mono text-[10px] font-bold text-amber-700 dark:text-amber-300 tabular-nums">
-                              {prHit.valueLabel}
-                              {prHit.deltaLabel ? ` (${prHit.deltaLabel})` : ''}
-                            </span>
+                            {prHit && (
+                              <>
+                                <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                                  <Trophy size={9} />
+                                  <span>{prHit.shortTag}</span>
+                                </span>
+                                <span className="font-mono text-[10px] font-bold text-amber-700 dark:text-amber-300 tabular-nums">
+                                  {prHit.valueLabel}
+                                  {prHit.deltaLabel ? ` (${prHit.deltaLabel})` : ''}
+                                </span>
+                              </>
+                            )}
+                            {set.formReviewId && onOpenFormReview && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenFormReview(set.formReviewId!, exercise)}
+                                className={cn(
+                                  'inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider cursor-pointer transition-colors',
+                                  (set.formScore ?? 0) >= 85
+                                    ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+                                    : (set.formScore ?? 0) >= 70
+                                      ? 'border-amber-500/35 bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                                      : 'border-red-500/35 bg-red-500/15 text-red-700 dark:text-red-400',
+                                )}
+                              >
+                                <Camera size={9} />
+                                <span>Form {set.formScore ?? '--'}%</span>
+                              </button>
+                            )}
                           </div>
                         )}
                       </div>
@@ -1429,6 +1467,8 @@ interface WorkoutBlockProps {
   handleOpenTechnique?: (e: React.MouseEvent, ex: Exercise) => void;
   handleOpenSwap: (e: React.MouseEvent, ex: Exercise) => void;
   handleOpenPlateCalc: (e: React.MouseEvent, ex: Exercise) => void;
+  handleOpenFormCam?: (e: React.MouseEvent, ex: Exercise) => void;
+  handleOpenFormReview?: (reviewId: string, ex: Exercise) => void;
   setChartConfig: React.Dispatch<React.SetStateAction<{ isOpen: boolean; exercise: Exercise | null }>>;
   handleToggleSuperset: (index: number) => void;
   settings: AppSettings | null;
@@ -1460,6 +1500,8 @@ export function WorkoutBlock({
   handleOpenTechnique,
   handleOpenSwap,
   handleOpenPlateCalc,
+  handleOpenFormCam,
+  handleOpenFormReview,
   setChartConfig,
   handleToggleSuperset,
   settings,
@@ -1573,6 +1615,8 @@ export function WorkoutBlock({
             onOpenTechnique={handleOpenTechnique}
             onOpenSwap={handleOpenSwap}
             onOpenPlateCalc={handleOpenPlateCalc}
+            onOpenFormCam={handleOpenFormCam}
+            onOpenFormReview={handleOpenFormReview}
             onOpenChart={(e, ex) => {
               e.stopPropagation();
               setChartConfig({ isOpen: true, exercise: ex });

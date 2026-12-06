@@ -30,6 +30,36 @@ export default defineConfig(({mode}) => {
                 cleanupOutdatedCaches: true,
                 clientsClaim: true,
                 skipWaiting: true,
+                runtimeCaching: [
+                  {
+                    urlPattern: /^https:\/\/cdn\.jsdelivr\.net\/npm\/@mediapipe\/tasks-vision.*/i,
+                    handler: 'CacheFirst',
+                    options: {
+                      cacheName: 'mediapipe-pose-models',
+                      expiration: {
+                        maxEntries: 12,
+                        maxAgeSeconds: 60 * 60 * 24 * 365,
+                      },
+                      cacheableResponse: {
+                        statuses: [0, 200],
+                      },
+                    },
+                  },
+                  {
+                    urlPattern: /^https:\/\/storage\.googleapis\.com\/mediapipe-models\/.*/i,
+                    handler: 'CacheFirst',
+                    options: {
+                      cacheName: 'mediapipe-pose-models',
+                      expiration: {
+                        maxEntries: 6,
+                        maxAgeSeconds: 60 * 60 * 24 * 365,
+                      },
+                      cacheableResponse: {
+                        statuses: [0, 200],
+                      },
+                    },
+                  },
+                ],
               },
               manifest: {
                 name: 'Dragoriano Workout Tracker',
@@ -79,6 +109,7 @@ export default defineConfig(({mode}) => {
             if (/\/node_modules\/@supabase\//.test(normalizedId)) return 'supabase';
             if (/\/node_modules\/(html5-qrcode|qrcode\.react)\//.test(normalizedId)) return 'qr';
             if (/\/node_modules\/lucide-react\//.test(normalizedId)) return 'icons';
+            if (/\/node_modules\/@mediapipe\//.test(normalizedId)) return 'pose-vision';
             return undefined;
           }
         }

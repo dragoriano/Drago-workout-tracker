@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { 
   ArrowLeft, BellRing, Cloud, Moon, Palette, Sparkles, AlertTriangle, 
   TrendingDown, Download, RefreshCw, Trash2, ChevronRight, X, QrCode, Upload, Camera, ScanLine, Volume2, ShieldAlert, Activity,
-  CloudUpload, CloudDownload, Mic, Calculator, Gauge, FileSpreadsheet, Smartphone
+  CloudUpload, CloudDownload, Mic, Calculator, Gauge, FileSpreadsheet, Smartphone, Video
 } from 'lucide-react';
 import { requestRestNotificationPermission } from '../../utils/nativeHardware';
 import { PremiumIcon, FilledIcon } from '../../components/ui/PremiumIcon';
@@ -38,6 +38,8 @@ export function SettingsPage() {
   const settings = useAppStore((s) => s.settings) || DEFAULT_SETTINGS;
   const sessions = useAppStore((s) => s.sessions);
   const programs = useAppStore((s) => s.programs);
+  const formReviews = useAppStore((s) => s.formReviews);
+  const clearAllFormVideoClips = useAppStore((s) => s.clearAllFormVideoClips);
   const updateSettings = useAppStore((s) => s.updateSettings);
   const hydrate = useAppStore((s) => s.hydrate);
 
@@ -649,6 +651,32 @@ export function SettingsPage() {
                   onChange={(c) => updateSetting('autoDeload', c)} 
                 />
               </div>
+              <div className="flex items-center justify-between p-4">
+                <div className="flex items-center gap-3">
+                  <PremiumIcon icon={Mic} color="sky" variant="soft" size="sm" />
+                  <div>
+                    <h3 className="font-bold text-content">Form Coach Voice Cues</h3>
+                    <p className="text-xs text-muted">Speak rep counts & live form fixes</p>
+                  </div>
+                </div>
+                <Switch
+                  checked={settings.formCoachVoiceCues !== false}
+                  onChange={(c) => updateSetting('formCoachVoiceCues', c)}
+                />
+              </div>
+              <div className="flex items-center justify-between p-4">
+                <div className="flex items-center gap-3">
+                  <PremiumIcon icon={Video} color="primary" variant="soft" size="sm" />
+                  <div>
+                    <h3 className="font-bold text-content">Record Form Video Clips</h3>
+                    <p className="text-xs text-muted">Keep last 15 local clips + skeleton telemetry</p>
+                  </div>
+                </div>
+                <Switch
+                  checked={settings.formCoachRecordVideo !== false}
+                  onChange={(c) => updateSetting('formCoachRecordVideo', c)}
+                />
+              </div>
             </div>
           </section>
 
@@ -680,6 +708,42 @@ export function SettingsPage() {
                 </div>
                 <ChevronRight className="text-muted group-hover:translate-x-1 transition-transform" size={20}/>
               </button>
+              {(() => {
+                const videoClips = formReviews.filter((r) => Boolean(r.videoBlob));
+                const totalBytes = videoClips.reduce(
+                  (acc, r) => acc + (r.videoSizeBytes ?? r.videoBlob?.size ?? 0),
+                  0,
+                );
+                const totalMb = (totalBytes / (1024 * 1024)).toFixed(1);
+                return (
+                  <div className="w-full flex items-center justify-between gap-3 rounded-2xl bg-card p-4 text-left glow-card">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <PremiumIcon icon={Camera} color="emerald" variant="soft" size="sm" />
+                      <div className="min-w-0">
+                        <h3 className="font-bold text-content">Form Coach Storage</h3>
+                        <p className="text-xs text-muted truncate tabular-nums">
+                          {videoClips.length} / 15 local clips · {totalMb} MB ({formReviews.length} total reviews)
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={videoClips.length === 0}
+                      onClick={async () => {
+                        const cleared = await clearAllFormVideoClips();
+                        toast.success(
+                          cleared > 0
+                            ? `Cleared ${cleared} video clips (scores & skeleton replays kept)`
+                            : 'No local video clips to clear',
+                        );
+                      }}
+                      className="shrink-0 rounded-xl bg-surface border border-content/10 px-3 py-1.5 text-xs font-bold text-content hover:border-red-500/40 hover:text-red-500 disabled:opacity-40 cursor-pointer"
+                    >
+                      Clear Clips
+                    </button>
+                  </div>
+                );
+              })()}
               <button onClick={handleResetApp} className="w-full flex items-center gap-3 rounded-2xl bg-card p-4 text-left glow-card group border-transparent hover:border-red-500 shadow-none hover:shadow-red-500/10">
                 <PremiumIcon icon={Trash2} color="red" variant="soft" size="sm" className="group-hover:scale-110" />
                 <div>

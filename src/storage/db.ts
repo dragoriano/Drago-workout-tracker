@@ -3,6 +3,7 @@ import {
   Analytics,
   AppSettings,
   CustomExercise,
+  FormReview,
   Goal,
   Measurement,
   ProgressPhoto,
@@ -61,10 +62,31 @@ interface WorkoutDB extends DBSchema {
       'by-date': number;
     };
   };
+  formReviews: {
+    key: string;
+    value: FormReview;
+    indexes: {
+      'by-date': number;
+      'by-session': string;
+      'by-exercise': string;
+    };
+  };
 }
 
 const DB_NAME = 'dragoriano-workout-tracker';
-const DB_VERSION = 5;
+const DB_VERSION = 6;
+export const MAX_STORED_FORM_VIDEO_CLIPS = 15;
+
+export function getVideoClipIdsToPrune(
+  reviews: Pick<FormReview, 'id' | 'date' | 'videoBlob'>[],
+  maxClips = MAX_STORED_FORM_VIDEO_CLIPS,
+): string[] {
+  const withVideo = reviews
+    .filter((r) => Boolean(r.videoBlob))
+    .sort((a, b) => b.date - a.date);
+  if (withVideo.length <= maxClips) return [];
+  return withVideo.slice(maxClips).map((r) => r.id);
+}
 
 let dbPromise: Promise<IDBPDatabase<WorkoutDB>> | undefined;
 
@@ -124,6 +146,13 @@ export const initDB = () => {
         if (!db.objectStoreNames.contains('progressPhotos')) {
           const pStore = db.createObjectStore('progressPhotos', { keyPath: 'id' });
           pStore.createIndex('by-date', 'date');
+        }
+
+        if (!db.objectStoreNames.contains('formReviews')) {
+          const fStore = db.createObjectStore('formReviews', { keyPath: 'id' });
+          fStore.createIndex('by-date', 'date');
+          fStore.createIndex('by-session', 'sessionId');
+          fStore.createIndex('by-exercise', 'exerciseId');
         }
       },
     });
@@ -270,6 +299,70 @@ export const db = {
   async deleteProgressPhoto(id: string) {
     const db = await initDB();
     await db.delete('progressPhotos', id);
+  },
+
+  async getFormReviews(): Promise<FormReview[]> {
+    const db = await initDB();
+    const list = await db.getAll('formReviews');
+    return list.sort((a, b) => b.date - a.date);
+  },
+  async getFormReview(id: string): Promise<FormReview | undefined> {
+    const db = await initDB();
+    return db.get('formReviews', id);
+  },
+  async getFormReviewsBySession(sessionId: string): Promise<FormReview[]> {
+    const db = await initDB();
+    const list = await db.getAllFromIndex('formReviews', 'by-session', sessionId);
+    return list.sort((a, b) => b.date - a.date);
+  },
+  async saveFormReview(review: FormReview): Promise<string[]> {
+    const db = await initDB();
+    await db.put('formReviews', review);
+    const all = await db.getAll('formReviews');
+    const toPrune = getVideoClipIdsToPrune(all, MAX_STORED_FORM_VIDEO_CLIPS);
+    if (toPrune.length > 0) {
+      const tx = db.transaction('formReviews', 'readwrite');
+      for (const pruneId of toPrune) {
+        const existing = await tx.store.get(pruneId);
+        if (existing && existing.videoBlob) {
+          const { videoBlob: _vb, videoMimeType: _mt, videoSizeBytes: _sz, ...rest } = existing;
+          await tx.store.put(rest as FormReview);
+        }
+      }
+      await tx.done;
+    }
+    return toPrune;
+  },
+  async assignFormReviewsToSession(reviewIds: string[], sessionId: string) {
+    if (reviewIds.length === 0) return;
+    const db = await initDB();
+    const tx = db.transaction('formReviews', 'readwrite');
+    for (const id of reviewIds) {
+      const existing = await tx.store.get(id);
+      if (existing) {
+        await tx.store.put({ ...existing, sessionId });
+      }
+    }
+    await tx.done;
+  },
+  async clearAllFormVideoClips(): Promise<number> {
+    const db = await initDB();
+    const all = await db.getAll('formReviews');
+    let cleared = 0;
+    const tx = db.transaction('formReviews', 'readwrite');
+    for (const item of all) {
+      if (item.videoBlob) {
+        const { videoBlob: _vb, videoMimeType: _mt, videoSizeBytes: _sz, ...rest } = item;
+        await tx.store.put(rest as FormReview);
+        cleared++;
+      }
+    }
+    await tx.done;
+    return cleared;
+  },
+  async deleteFormReview(id: string) {
+    const db = await initDB();
+    await db.delete('formReviews', id);
   },
 
   async clearAll() {

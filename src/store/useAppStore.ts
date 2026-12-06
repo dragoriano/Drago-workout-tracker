@@ -3,6 +3,7 @@ import { db } from '../storage/db';
 import {
   AppSettings,
   CustomExercise,
+  FormReview,
   Goal,
   Measurement,
   ProgressPhoto,
@@ -28,6 +29,7 @@ interface AppState {
   customExercises: CustomExercise[];
   readinessCheckins: ReadinessCheckin[];
   progressPhotos: ProgressPhoto[];
+  formReviews: FormReview[];
   isLoading: boolean;
   isHydrated: boolean;
 
@@ -69,6 +71,12 @@ interface AppState {
   deleteReadinessCheckin: (id: string) => Promise<void>;
   saveProgressPhoto: (photo: ProgressPhoto) => Promise<void>;
   deleteProgressPhoto: (id: string) => Promise<void>;
+
+  // ── Form Review actions ──────────────────────────────────────────
+  saveFormReview: (review: FormReview) => Promise<void>;
+  assignFormReviewsToSession: (reviewIds: string[], sessionId: string) => Promise<void>;
+  clearAllFormVideoClips: () => Promise<number>;
+  deleteFormReview: (id: string) => Promise<void>;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -87,6 +95,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   weightUnit: 'kg',
   effortScale: 'rpe',
   barbellWeight: 20,
+  formCoachVoiceCues: true,
+  formCoachRecordVideo: true,
 };
 
 export const useAppStore = create<AppState>((set, get) => ({
@@ -99,6 +109,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   customExercises: [],
   readinessCheckins: [],
   progressPhotos: [],
+  formReviews: [],
   isLoading: false,
   isHydrated: false,
 
@@ -127,11 +138,12 @@ export const useAppStore = create<AppState>((set, get) => ({
           db.getCustomExercises().then(res => { console.debug('[Store] Custom exercises loaded'); return res; }).catch(() => [] as CustomExercise[]),
           db.getReadinessCheckins().then(res => { console.debug('[Store] Readiness loaded'); return res; }).catch(() => [] as ReadinessCheckin[]),
           db.getProgressPhotos().then(res => { console.debug('[Store] Progress photos loaded'); return res; }).catch(() => [] as ProgressPhoto[]),
+          db.getFormReviews().then(res => { console.debug('[Store] Form reviews loaded'); return res; }).catch(() => [] as FormReview[]),
         ]),
         timeoutPromise
-      ]) as [WorkoutProgram[], WorkoutSession[], AppSettings | null, Goal[], Measurement[], CustomExercise[], ReadinessCheckin[], ProgressPhoto[]];
+      ]) as [WorkoutProgram[], WorkoutSession[], AppSettings | null, Goal[], Measurement[], CustomExercise[], ReadinessCheckin[], ProgressPhoto[], FormReview[]];
 
-      const [programs, sessions, settings, goals, measurements, customExercises, readinessCheckins, progressPhotos] = result;
+      const [programs, sessions, settings, goals, measurements, customExercises, readinessCheckins, progressPhotos, formReviews] = result;
 
       set({
         programs,
@@ -142,6 +154,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         customExercises: [...customExercises].sort((a, b) => b.createdAt - a.createdAt),
         readinessCheckins: [...readinessCheckins].sort((a, b) => a.date - b.date),
         progressPhotos: [...progressPhotos].sort((a, b) => b.date - a.date),
+        formReviews: [...formReviews].sort((a, b) => b.date - a.date),
       });
       await get().syncAutoGoals();
       console.log('[Store] Hydration complete');
@@ -296,5 +309,49 @@ export const useAppStore = create<AppState>((set, get) => ({
   deleteProgressPhoto: async (id) => {
     await db.deleteProgressPhoto(id);
     set((s) => ({ progressPhotos: s.progressPhotos.filter((p) => p.id !== id) }));
+  },
+
+  // ── Form Reviews ─────────────────────────────────────────────────
+  saveFormReview: async (review) => {
+    const prunedIds = await db.saveFormReview(review);
+    const prunedSet = new Set(prunedIds);
+    set((s) => {
+      const updatedExisting = s.formReviews.map((item) => {
+        if (prunedSet.has(item.id) && item.videoBlob) {
+          const { videoBlob: _vb, videoMimeType: _mt, videoSizeBytes: _sz, ...rest } = item;
+          return rest as FormReview;
+        }
+        return item;
+      });
+      const next = updatedExisting.some((r) => r.id === review.id)
+        ? updatedExisting.map((r) => (r.id === review.id ? review : r))
+        : [review, ...updatedExisting];
+      return { formReviews: next.sort((a, b) => b.date - a.date) };
+    });
+  },
+  assignFormReviewsToSession: async (reviewIds, sessionId) => {
+    if (reviewIds.length === 0) return;
+    await db.assignFormReviewsToSession(reviewIds, sessionId);
+    const idSet = new Set(reviewIds);
+    set((s) => ({
+      formReviews: s.formReviews.map((r) => (idSet.has(r.id) ? { ...r, sessionId } : r)),
+    }));
+  },
+  clearAllFormVideoClips: async () => {
+    const cleared = await db.clearAllFormVideoClips();
+    if (cleared > 0) {
+      set((s) => ({
+        formReviews: s.formReviews.map((item) => {
+          if (!item.videoBlob) return item;
+          const { videoBlob: _vb, videoMimeType: _mt, videoSizeBytes: _sz, ...rest } = item;
+          return rest as FormReview;
+        }),
+      }));
+    }
+    return cleared;
+  },
+  deleteFormReview: async (id) => {
+    await db.deleteFormReview(id);
+    set((s) => ({ formReviews: s.formReviews.filter((r) => r.id !== id) }));
   },
 }));

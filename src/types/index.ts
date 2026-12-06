@@ -64,6 +64,8 @@ export type Set = {
  completed: boolean;
  setType?: SetType;
  rpe?: number;
+ formReviewId?: string;
+ formScore?: number;
 };
 
 export type ExerciseHistory = {
@@ -145,6 +147,8 @@ export type AppSettings = {
  barbellWeight?: number;
  availablePlates?: number[];
  hasSeenOnboarding?: boolean;
+ formCoachVoiceCues?: boolean;
+ formCoachRecordVideo?: boolean;
 };
 
 export type ReadinessCheckin = {
@@ -202,4 +206,81 @@ export type Measurement = {
   unit: string;
   date: number;
   note?: string;
+};
+
+export type MovementProfileId =
+  | 'squat'
+  | 'bench'
+  | 'deadlift'
+  | 'ohp'
+  | 'dip'
+  | 'pull'
+  | 'curl'
+  | 'raise'
+  | 'generic';
+
+export type PosePoint2D = {
+  x: number;
+  y: number;
+  v?: number;
+};
+
+export type PoseFrameSample = {
+  tMs: number;
+  points: Record<number, PosePoint2D>;
+  primaryAngleDeg: number | null;
+  status: 'good' | 'caution' | 'fault';
+  barPoint?: { x: number; y: number };
+};
+
+export type FormFaultFlag = {
+  code: string;
+  label: string;
+  severity: 'caution' | 'fault';
+  repNumber: number;
+  timestampMs: number;
+  cue: string;
+};
+
+export type FormRepBreakdown = {
+  repNumber: number;
+  startMs: number;
+  bottomMs: number;
+  endMs: number;
+  romPct: number;
+  minAngleDeg: number;
+  maxAngleDeg: number;
+  eccentricSec: number;
+  pauseSec: number;
+  concentricSec: number;
+  peakVelocity: number;
+  score: number;
+  faults: FormFaultFlag[];
+};
+
+export type FormReview = {
+  id: string;
+  sessionId: string;
+  exerciseId: string;
+  exerciseName: string;
+  setId?: string;
+  profileId: MovementProfileId;
+  date: number;
+  durationMs: number;
+  repCount: number;
+  overallScore: number;
+  avgRomPct: number;
+  avgEccentricSec: number;
+  avgConcentricSec: number;
+  velocityDropPct: number;
+  estimatedRpe: number | null;
+  topCues: string[];
+  reps: FormRepBreakdown[];
+  faults: FormFaultFlag[];
+  frames: PoseFrameSample[];
+  snapshotDataUrl?: string;
+  videoBlob?: Blob;
+  videoMimeType?: string;
+  videoSizeBytes?: number;
+  cameraFacing?: 'user' | 'environment';
 };

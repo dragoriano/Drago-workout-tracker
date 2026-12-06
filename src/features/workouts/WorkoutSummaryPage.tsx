@@ -34,6 +34,12 @@ import { getExerciseMuscleGroups } from '../../data/exercises';
 import { computeMuscleRecovery } from '../../utils/muscleRecovery';
 import { buildPostWorkoutCoachDebrief } from '../../utils/workoutCoach';
 import { WorkoutCoachDebriefCard } from '../../components/ui/WorkoutCoachDebriefCard';
+import type { FormReview } from '../../types';
+import { getMovementProfileMeta } from '../../utils/formAnalyzer';
+
+const FormReviewModal = React.lazy(() =>
+  import('./components/FormReviewModal').then((m) => ({ default: m.FormReviewModal })),
+);
 
 type CardRatio = 'story' | 'post' | 'square';
 type CardThemeId = 'obsidian' | 'ember' | 'emerald' | 'steel';
@@ -80,6 +86,7 @@ export function WorkoutSummaryPage() {
   const [copied, setCopied] = useState(false);
   const [savedAsProgram, setSavedAsProgram] = useState(false);
   const [isCompareOpen, setIsCompareOpen] = useState(false);
+  const [activeFormReview, setActiveFormReview] = useState<FormReview | null>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -87,6 +94,8 @@ export function WorkoutSummaryPage() {
   const sessions = useAppStore((s) => s.sessions);
   const programs = useAppStore((s) => s.programs);
   const customExercises = useAppStore((s) => s.customExercises);
+  const formReviews = useAppStore((s) => s.formReviews);
+  const deleteFormReview = useAppStore((s) => s.deleteFormReview);
   const settings = useAppStore((s) => s.settings);
   const isHydrated = useAppStore((s) => s.isHydrated);
 
@@ -226,6 +235,14 @@ export function WorkoutSummaryPage() {
     resolveFallbackMuscles: getExerciseMuscleGroups,
   });
   const coachDebrief = buildPostWorkoutCoachDebrief(session, settings, muscleRecovery);
+  const setLinkedReviewIds = new Set(
+    (session.exercisesSnapshot || []).flatMap((ex) =>
+      ex.sets.map((s) => s.formReviewId).filter((id): id is string => Boolean(id)),
+    ),
+  );
+  const sessionFormReviews = formReviews.filter(
+    (r) => r.sessionId === session.id || setLinkedReviewIds.has(r.id),
+  );
   const ratioSpec = CARD_RATIOS.find((r) => r.id === cardRatio) || CARD_RATIOS[0];
   const themeSpec = CARD_THEMES.find((t) => t.id === cardTheme) || CARD_THEMES[0];
   const maxVisibleExercises = session.PRs.length > 0 ? ratioSpec.maxExWithPR : ratioSpec.maxExNoPR;
@@ -513,6 +530,62 @@ export function WorkoutSummaryPage() {
             effortScale={settings?.effortScale || 'rpe'}
           />
 
+          {sessionFormReviews.length > 0 && (
+            <section
+              aria-label="Form Check Reviews"
+              className="rounded-2xl bg-card border border-content/10 p-4 space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-400">
+                    <Camera size={15} />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="text-xs font-black uppercase tracking-wider text-content">
+                      Form Check Reviews
+                    </h2>
+                    <p className="text-[11px] text-muted truncate">
+                      Tap to inspect slow-mo skeleton, ROM & bar path
+                    </p>
+                  </div>
+                </div>
+                <span className="shrink-0 rounded-full bg-surface border border-content/10 px-2.5 py-0.5 text-[10px] font-black text-content tabular-nums">
+                  {sessionFormReviews.length} {sessionFormReviews.length === 1 ? 'clip' : 'clips'}
+                </span>
+              </div>
+
+              <div className="space-y-2">
+                {sessionFormReviews.map((rev) => {
+                  const meta = getMovementProfileMeta(rev.profileId);
+                  const tone =
+                    rev.overallScore >= 85
+                      ? 'bg-emerald-500/12 border-emerald-500/25 text-emerald-700 dark:text-emerald-400'
+                      : rev.overallScore >= 70
+                        ? 'bg-amber-500/12 border-amber-500/25 text-amber-800 dark:text-amber-300'
+                        : 'bg-red-500/12 border-red-500/25 text-red-700 dark:text-red-400';
+                  return (
+                    <button
+                      key={rev.id}
+                      type="button"
+                      onClick={() => setActiveFormReview(rev)}
+                      className="w-full rounded-xl bg-surface border border-content/10 hover:border-primary-500/35 px-3 py-2.5 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-content truncate">{rev.exerciseName}</p>
+                        <p className="text-[11px] text-muted mt-0.5 tabular-nums">
+                          {meta.label} · {rev.repCount} reps · {rev.avgRomPct}% ROM · {rev.videoBlob ? 'Video + Skeleton' : 'Skeleton'}
+                        </p>
+                      </div>
+                      <span className={`shrink-0 rounded-full border px-2.5 py-1 text-xs font-black tabular-nums ${tone}`}>
+                        {rev.overallScore}%
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
           {isFreestyle && session.exercisesSnapshot?.length > 0 && (
             <button
               type="button"
@@ -608,6 +681,19 @@ export function WorkoutSummaryPage() {
         unit={unit}
         onClose={() => setIsCompareOpen(false)}
       />
+
+      <React.Suspense fallback={null}>
+        <FormReviewModal
+          isOpen={Boolean(activeFormReview)}
+          review={activeFormReview}
+          onClose={() => setActiveFormReview(null)}
+          onDeleteReview={async (id) => {
+            await deleteFormReview(id);
+            setActiveFormReview(null);
+            toast.success('Form review deleted');
+          }}
+        />
+      </React.Suspense>
     </div>
   );
 }

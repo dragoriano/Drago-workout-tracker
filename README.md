@@ -1,8 +1,10 @@
-# Dragoriano Workout Tracker (`v2.2.0`)
+# Dragoriano Workout Tracker (`v2.3.0`)
 
-Offline-first gym workout tracker built with React 19, TypeScript, Vite 6, Tailwind CSS v4, Three.js, Framer Motion, Zustand, and IndexedDB v5 (`idb`), with optional Supabase cloud backup, GitHub Pages PWA deployment, and Capacitor 8 Android packaging.
+Offline-first gym workout tracker built with React 19, TypeScript, Vite 6, Tailwind CSS v4, Three.js, Framer Motion, Zustand, and IndexedDB v6 (`idb`), with optional Supabase cloud backup, GitHub Pages PWA deployment, and Capacitor 8 Android packaging.
 
 ## Features
+
+- **Real-Time Camera Form Coach & Post-Exercise Review (`v2.3.0`)**: On-device **MediaPipe Pose Landmarker** (`@mediapipe/tasks-vision`, lazy-loaded & cached offline via Workbox) analyzing **Weighted Dips, Squat, Bench/Push-Up, Deadlift/RDL, OHP, Pull-Up/Row, Curl/Extension, Lateral Raise**, plus a generic rep/tempo tracker. Features live color-coded skeleton & bar-path overlays, hands-free voice cues, compressed local video + skeleton slow-motion replay (`0.25× / 0.5× / 1×`, auto-pruned to the latest 15 local clips), tap-to-seek rep timelines, velocity-loss RPE estimation, and post-workout review strips.
 
 - **Native Android & Hardware Upgrades**: Active-workout Screen Wake Lock (**Keep Screen Awake**), background rest timer **Local/Web Notifications**, Capacitor native **Haptics** + Web Audio cues, and CI support for signed Android Release APKs & `.aab` bundles alongside Debug APKs.
 - **Daily Readiness Check-In & Auto-Regulated Coaching**: 5-second Home readiness check-in (Sleep, Energy, Freshness, Calmness → `0–100` score + 7-day average) paired with 1-tap **Auto-Tune Sets** inside active sessions to scale working loads (`+2.5%` on peak days, `-5%/-10%` & set trimming on fatigue days).
@@ -56,7 +58,7 @@ Offline-first gym workout tracker built with React 19, TypeScript, Vite 6, Tailw
 | :--- | :--- |
 | `npm run dev` | Start Vite dev server on port `3000` |
 | `npm run lint` | Run TypeScript type check (`tsc --noEmit`) |
-| `npm test` | Run unit tests via `tsx --test` (155 tests across 69 suites) |
+| `npm test` | Run unit tests via `tsx --test` (161 tests across 71 suites) |
 | `npm run build` | Build production web PWA bundle into `dist/` |
 | `npm run build:android` | Build Android web assets (`--mode android`) and run `npx cap sync` |
 | `npm run preview` | Preview the built `dist/` bundle locally |

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { Calculator, ChevronLeft, RotateCcw, Dumbbell, CheckCircle2, Trophy, X, Edit2, Plus, Zap, Sparkles, Timer } from 'lucide-react';
-import type { Exercise, ExerciseTrackingMode, Set, WorkoutSession } from '../../types';
+import type { Exercise, ExerciseTrackingMode, FormReview, Set, WorkoutSession } from '../../types';
 import { motion, AnimatePresence, Reorder } from 'framer-motion';
 import confetti from 'canvas-confetti';
 import { toast } from 'sonner';
@@ -53,6 +53,17 @@ import {
   type LivePRHit,
 } from '../../utils/liveSessionPR';
 import { computeMesocycleProgress } from '../../utils/mesocycle';
+
+const CameraFormCoachModal = React.lazy(() =>
+  import('./components/CameraFormCoachModal').then((m) => ({
+    default: m.CameraFormCoachModal,
+  })),
+);
+const FormReviewModal = React.lazy(() =>
+  import('./components/FormReviewModal').then((m) => ({
+    default: m.FormReviewModal,
+  })),
+);
 import {
   evaluateReadinessPrescription,
   getTodayReadinessCheckin,
@@ -112,6 +123,7 @@ export function WorkoutSessionPage() {
   const sessions = useAppStore(s => s.sessions);
   const customExercises = useAppStore(s => s.customExercises);
   const readinessCheckins = useAppStore(s => s.readinessCheckins);
+  const formReviews = useAppStore(s => s.formReviews);
   const settings = useAppStore(s => s.settings);
   const isHydrated = useAppStore(s => s.isHydrated);
 
@@ -173,6 +185,12 @@ export function WorkoutSessionPage() {
   settingsRef.current = settings;
   const [showRestartConfirm, setShowRestartConfirm] = useState(false);
   const [readinessApplied, setReadinessApplied] = useState(false);
+  const [formCamExercise, setFormCamExercise] = useState<Exercise | null>(null);
+  const [activeFormReview, setActiveFormReview] = useState<{
+    review: FormReview;
+    exercise: Exercise;
+  } | null>(null);
+  const pendingFormReviewIdsRef = useRef<string[]>([]);
 
   useEffect(() => {
     if (settings?.keepAwakeDuringWorkout === false) {
@@ -481,17 +499,23 @@ export function WorkoutSessionPage() {
     );
   };
 
-  const handleToggleSet = (exerciseId: string, setId: string) => {
+  const handleToggleSet = (
+    exerciseId: string,
+    setId: string,
+    extraPatch?: Partial<Set>,
+  ) => {
     const targetEx = exercises.find((ex) => ex.id === exerciseId);
     const prevSet = targetEx?.sets.find((s) => s.id === setId);
     if (!targetEx || !prevSet) return;
 
-    const willComplete = !prevSet.completed;
+    const willComplete = extraPatch ? true : !prevSet.completed;
     const nextExercises = exercises.map((ex) => {
       if (ex.id !== exerciseId) return ex;
       return {
         ...ex,
-        sets: ex.sets.map((s) => (s.id === setId ? { ...s, completed: willComplete } : s)),
+        sets: ex.sets.map((s) =>
+          s.id === setId ? { ...s, ...(extraPatch ?? {}), completed: willComplete } : s,
+        ),
       };
     });
 
@@ -692,6 +716,44 @@ export function WorkoutSessionPage() {
     );
   };
 
+  const handleOpenFormCam = (e: React.MouseEvent, ex: Exercise) => {
+    e.stopPropagation();
+    setFormCamExercise(ex);
+  };
+
+  const handleOpenFormReview = (reviewId: string, ex: Exercise) => {
+    const found = formReviews.find((r) => r.id === reviewId);
+    if (!found) {
+      toast.error('Form review not found on this device');
+      return;
+    }
+    setActiveFormReview({ review: found, exercise: ex });
+  };
+
+  const handleApplyFormReviewToSet = async (review: FormReview, applyEstRpe: boolean) => {
+    const liveEx = exercises.find((e) => e.id === review.exerciseId);
+    if (!liveEx || liveEx.sets.length === 0) {
+      setActiveFormReview(null);
+      return;
+    }
+    const targetSet =
+      liveEx.sets.find((s) => !s.completed && s.setType !== 'warmup') ??
+      liveEx.sets.find((s) => !s.completed) ??
+      liveEx.sets[liveEx.sets.length - 1];
+
+    const patch: Partial<Set> = {
+      formReviewId: review.id,
+      formScore: review.overallScore,
+      ...(review.repCount > 0 ? { reps: review.repCount } : {}),
+      ...(applyEstRpe && review.estimatedRpe !== null ? { rpe: review.estimatedRpe } : {}),
+    };
+
+    handleToggleSet(liveEx.id, targetSet.id, patch);
+    await useAppStore.getState().saveFormReview({ ...review, setId: targetSet.id });
+    setActiveFormReview(null);
+    toast.success(`Logged Form ${review.overallScore}% (${review.repCount} reps)`);
+  };
+
   const handleOpenPlateCalc = (e: React.MouseEvent, ex: Exercise) => {
     e.stopPropagation();
     const nextWorking = ex.sets.find((s) => !s.completed && !isWarmupSet(s) && s.weight > 0);
@@ -788,6 +850,12 @@ export function WorkoutSessionPage() {
     };
 
     await useAppStore.getState().saveSession(session);
+    if (pendingFormReviewIdsRef.current.length > 0) {
+      await useAppStore
+        .getState()
+        .assignFormReviewsToSession(pendingFormReviewIdsRef.current, sessionId);
+      pendingFormReviewIdsRef.current = [];
+    }
 
     if (!isFreestyle && program && day) {
       const updatedProgram = {
@@ -1257,6 +1325,8 @@ export function WorkoutSessionPage() {
                   handleOpenTechnique={handleOpenTechnique}
                   handleOpenSwap={handleOpenSwap}
                   handleOpenPlateCalc={handleOpenPlateCalc}
+                  handleOpenFormCam={handleOpenFormCam}
+                  handleOpenFormReview={handleOpenFormReview}
                   setChartConfig={setChartConfig}
                   handleToggleSuperset={handleToggleSuperset}
                   settings={settings}
@@ -1614,6 +1684,53 @@ export function WorkoutSessionPage() {
         }}
       />
       {noteConfig && <PromptModal isOpen={noteConfig.isOpen} title="Exercise Notes" initialValue={noteConfig.initialValue} onConfirm={handleSaveNotes} onCancel={() => setNoteConfig(null)} placeholder="Enter any notes for this exercise..." />}
+      <React.Suspense fallback={null}>
+        <CameraFormCoachModal
+          isOpen={Boolean(formCamExercise)}
+          exercise={formCamExercise}
+          sessionId={`pending_${programId || 'freestyle'}_${dayId || 'now'}`}
+          onClose={() => setFormCamExercise(null)}
+          onReviewReady={(review) => {
+            const sourceEx = formCamExercise!;
+            pendingFormReviewIdsRef.current = [
+              ...pendingFormReviewIdsRef.current.filter((id) => id !== review.id),
+              review.id,
+            ];
+            setFormCamExercise(null);
+            setActiveFormReview({ review, exercise: sourceEx });
+          }}
+        />
+        <FormReviewModal
+          isOpen={Boolean(activeFormReview)}
+          review={activeFormReview?.review ?? null}
+          onClose={() => setActiveFormReview(null)}
+          onApplyToSet={handleApplyFormReviewToSet}
+          onPinCue={(cue) => {
+            if (!activeFormReview) return;
+            const targetEx = exercises.find((e) => e.id === activeFormReview.exercise.id);
+            const currentNotes = targetEx?.notes?.trim() || '';
+            const nextNotes = currentNotes ? `${currentNotes}\n• Form cue: ${cue}` : `• Form cue: ${cue}`;
+            handleSaveInlineNotes(activeFormReview.exercise.id, nextNotes);
+            toast.success('Coaching cue pinned to exercise notes');
+          }}
+          onDeleteReview={async (id) => {
+            await useAppStore.getState().deleteFormReview(id);
+            pendingFormReviewIdsRef.current = pendingFormReviewIdsRef.current.filter(
+              (pid) => pid !== id,
+            );
+            setExercises((prev) =>
+              prev.map((ex) => ({
+                ...ex,
+                sets: ex.sets.map((s) =>
+                  s.formReviewId === id ? { ...s, formReviewId: undefined, formScore: undefined } : s,
+                ),
+              })),
+            );
+            setActiveFormReview(null);
+            toast.success('Form review deleted');
+          }}
+        />
+      </React.Suspense>
       <QuickAddExerciseModal
         isOpen={isAddExerciseOpen}
         onClose={() => setIsAddExerciseOpen(false)}
