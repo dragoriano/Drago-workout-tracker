@@ -3,7 +3,6 @@ import { Toaster } from 'sonner';
 import { AppRouter } from './app/router';
 import { applyThemeColor, applyThemeMode } from './utils/theme';
 import { useAppStore } from './store/useAppStore';
-import { LiquidGlassLensFilter } from './components/ui/LiquidGlassLensFilter';
 
 const ThreeSplashScreen = lazy(() =>
   import('./components/ui/ThreeSplashScreen').then((m) => ({ default: m.ThreeSplashScreen })),
@@ -186,7 +185,6 @@ export default function App() {
 
   return (
     <div className="fixed inset-0 overflow-hidden bg-page">
-      <LiquidGlassLensFilter />
       {/* Blurred Atmospheric Liquid Mesh Backdrop */}
       <div
         aria-hidden="true"
@@ -202,9 +200,9 @@ export default function App() {
         theme={isLightMode ? 'light' : 'dark'}
         toastOptions={{
           style: {
-            background: 'var(--bg-elevated)',
-            backdropFilter: 'blur(24px) saturate(180%)',
-            WebkitBackdropFilter: 'blur(24px) saturate(180%)',
+            background: isLightMode ? 'rgba(255, 255, 255, 0.78)' : 'rgba(18, 25, 38, 0.72)',
+            backdropFilter: 'blur(8px) saturate(190%)',
+            WebkitBackdropFilter: 'blur(8px) saturate(190%)',
             color: 'var(--text-primary)',
             border: '1px solid var(--border-default)',
             borderRadius: '1rem',
@@ -221,7 +219,7 @@ export default function App() {
         {showSplash && (
           <Suspense
             fallback={
-              <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-page/80 px-6 text-center backdrop-blur-2xl">
+              <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-page/80 px-6 text-center backdrop-blur-[8px]">
                 <h1 className="text-3xl font-black uppercase tracking-[0.26em] text-primary-400">
                   DRAGORIANO
                 </h1>

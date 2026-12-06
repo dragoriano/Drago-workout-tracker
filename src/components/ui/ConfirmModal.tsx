@@ -27,7 +27,7 @@ export function ConfirmModal({
   return (
     <AlertDialog.Root open={isOpen} onOpenChange={(open) => { if (!open) onCancel(); }}>
       <AlertDialog.Portal>
-        <AlertDialog.Overlay className="fixed inset-0 z-[110] bg-black/45 backdrop-blur-md" />
+        <AlertDialog.Overlay className="fixed inset-0 z-[110] bg-black/45 backdrop-blur-[8px]" />
         <AlertDialog.Content className="liquid-glass-strong fixed left-1/2 top-1/2 z-[111] w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-3xl outline-none">
           <div className="flex items-center justify-between border-b border-content/10 px-6 py-4">
             <AlertDialog.Title className="text-lg font-bold text-content">

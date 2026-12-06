@@ -41,7 +41,7 @@ export function AddProgramModal({
   return (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/50 backdrop-blur-sm sm:items-center p-4">
+        <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/50 backdrop-blur-[8px] sm:items-center p-4">
           <motion.div
             initial={{ opacity: 0, y: '100%' }}
             animate={{ opacity: 1, y: 0 }}
@@ -134,7 +134,7 @@ export function ChooseGoalModal({ isOpen, onClose, onSelectGoal }: ChooseGoalMod
   return (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/50 backdrop-blur-sm sm:items-center">
+        <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/50 backdrop-blur-[8px] sm:items-center">
           <motion.div
             initial={{ opacity: 0, y: '100%' }}
             animate={{ opacity: 1, y: 0 }}
@@ -247,7 +247,7 @@ export function ChooseSplitModal({
   return (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/50 backdrop-blur-sm sm:items-center">
+        <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/50 backdrop-blur-[8px] sm:items-center">
           <motion.div
             initial={{ opacity: 0, y: '100%' }}
             animate={{ opacity: 1, y: 0 }}
@@ -255,7 +255,7 @@ export function ChooseSplitModal({
             transition={{ type: 'spring', damping: 25, stiffness: 300 }}
             className="liquid-glass-strong w-full max-w-[460px] rounded-t-[28px] p-6 pb-safe max-h-[86dvh] overflow-y-auto"
           >
-            <div className="mb-4 flex items-center justify-between sticky top-0 z-10 pb-3 bg-inherit backdrop-blur-md">
+            <div className="-mx-6 mb-4 flex items-center justify-between sticky top-0 z-10 border-b border-content/10 bg-page/80 px-6 pb-3 pt-1 backdrop-blur-[8px]">
               <button
                 onClick={onBack}
                 className="liquid-btn-glass flex h-10 w-10 items-center justify-center rounded-full text-content"

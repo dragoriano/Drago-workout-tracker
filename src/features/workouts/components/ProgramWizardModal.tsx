@@ -289,16 +289,16 @@ export function ProgramWizardModal({
   return (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/50 backdrop-blur-sm sm:items-center">
+        <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/50 backdrop-blur-[8px] sm:items-center">
           <motion.div
             key={wizardStep}
             initial={{ opacity: 0, x: 60 }}
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: -60 }}
             transition={{ type: 'spring', damping: 28, stiffness: 320 }}
-            className="w-full max-w-md rounded-t-3xl bg-card sm:rounded-3xl max-h-[90vh] overflow-y-auto"
+            className="liquid-glass-strong w-full max-w-md rounded-t-3xl sm:rounded-3xl max-h-[90vh] overflow-y-auto"
           >
-            <div className="sticky top-0 bg-card z-10 flex items-center justify-between p-5 pb-4 border-b border-content/5">
+            <div className="sticky top-0 bg-page/80 backdrop-blur-[8px] z-10 flex items-center justify-between p-5 pb-4 border-b border-content/5">
               <button
                 onClick={() => {
                   if (wizardStep === 'goal') onClose();

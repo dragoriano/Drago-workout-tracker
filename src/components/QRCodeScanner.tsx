@@ -52,7 +52,7 @@ export function QRCodeScanner({ isOpen, onClose, onScanSuccess }: QRCodeScannerP
  if (!isOpen) return null;
 
  return (
- <div className="fixed inset-0 z-[70] flex items-center justify-center bg-page/90 backdrop-blur-sm">
+ <div className="fixed inset-0 z-[70] flex items-center justify-center bg-page/90 backdrop-blur-[8px]">
  <div className="relative w-full max-w-md mx-4">
  {/* Header */}
  <div className="flex items-center justify-between mb-4">

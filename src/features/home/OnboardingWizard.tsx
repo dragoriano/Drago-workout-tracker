@@ -75,7 +75,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
   };
 
   return (
-    <div className="fixed inset-0 z-[100] overflow-y-auto bg-page/75 backdrop-blur-2xl text-content">
+    <div className="fixed inset-0 z-[100] overflow-y-auto bg-page/88 backdrop-blur-[8px] text-content">
       <div className="mx-auto flex min-h-full w-full max-w-[460px] flex-col justify-between p-6">
         {step > 1 && (
           <div className="mb-2">

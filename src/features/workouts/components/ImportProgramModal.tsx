@@ -82,7 +82,7 @@ export function ImportProgramModal({
     <>
       <AnimatePresence>
         {isOpen && (
-          <div className="fixed inset-0 z-[105] flex items-end justify-center bg-page/75 backdrop-blur-sm sm:items-center p-0 sm:p-4">
+          <div className="fixed inset-0 z-[105] flex items-end justify-center bg-page/75 backdrop-blur-[8px] sm:items-center p-0 sm:p-4">
             <motion.div
               initial={{ opacity: 0, y: '100%' }}
               animate={{ opacity: 1, y: 0 }}

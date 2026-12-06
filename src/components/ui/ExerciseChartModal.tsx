@@ -60,13 +60,13 @@ export function ExerciseChartModal({ isOpen, exercise, onClose }: ExerciseChartM
   return (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-[60] flex items-end justify-center bg-page/60 backdrop-blur-sm sm:items-center">
+        <div className="fixed inset-0 z-[60] flex items-end justify-center bg-page/60 backdrop-blur-[8px] sm:items-center">
           <motion.div
             initial={{ opacity: 0, y: '100%' }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: '100%' }}
             transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-            className="w-full max-w-md rounded-t-3xl bg-card p-6 sm:rounded-3xl max-h-[90dvh] overflow-y-auto"
+            className="liquid-glass-strong w-full max-w-md rounded-t-3xl p-6 sm:rounded-3xl max-h-[90dvh] overflow-y-auto"
           >
             <div className="mb-4 flex items-start justify-between">
               <div>

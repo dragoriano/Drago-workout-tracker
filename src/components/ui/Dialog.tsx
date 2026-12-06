@@ -29,7 +29,7 @@ export const DialogContent = React.forwardRef<
 >(({ className, children, layout = 'sheet', size = 'md', showCloseButton = false, onCloseClick, ...props }, ref) => (
   <RadixDialog.Portal>
     <RadixDialog.Overlay
-      className="fixed inset-0 z-[100] bg-black/45 backdrop-blur-md transition-opacity"
+      className="fixed inset-0 z-[100] bg-black/45 backdrop-blur-[8px] transition-opacity"
     />
     <RadixDialog.Content
       ref={ref}

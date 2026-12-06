@@ -320,7 +320,7 @@ export function ExerciseManagerModal({
   return (
     <AnimatePresence>
       {isOpen && day && (
-        <div className="fixed inset-0 z-[60] flex items-end justify-center bg-page/60 backdrop-blur-sm sm:items-center">
+        <div className="fixed inset-0 z-[60] flex items-end justify-center bg-page/60 backdrop-blur-[8px] sm:items-center">
           <motion.div
             initial={{ opacity: 0, y: '100%' }}
             animate={{ opacity: 1, y: 0 }}

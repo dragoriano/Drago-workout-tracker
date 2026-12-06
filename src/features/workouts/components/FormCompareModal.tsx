@@ -113,7 +113,7 @@ export const FormCompareModal: React.FC<FormCompareModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Compare Form Clips"
-      className="fixed inset-0 z-[95] flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-md p-0 sm:p-4"
+      className="fixed inset-0 z-[95] flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-[8px] p-0 sm:p-4"
     >
       <div className="liquid-glass-strong flex flex-col w-full max-w-[460px] max-h-[94dvh] rounded-t-3xl sm:rounded-3xl border border-content/15 overflow-hidden text-content">
         <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-content/10 shrink-0">

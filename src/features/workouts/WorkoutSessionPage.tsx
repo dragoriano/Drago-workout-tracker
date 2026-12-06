@@ -1798,7 +1798,7 @@ export function WorkoutSessionPage() {
       
       <AnimatePresence>
         {showFinishConfirm && (
-          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-page/80 p-4 backdrop-blur-sm">
+          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-page/80 p-4 backdrop-blur-[8px]">
             <motion.div 
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
@@ -1998,7 +1998,7 @@ export function WorkoutSessionPage() {
         }
         soundEnabled={Boolean(settings?.soundEnabled ?? true)}
       />
-      {showOverloadWarning && <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-4 backdrop-blur-md">
+      {showOverloadWarning && <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[8px]">
         <div className="liquid-glass-strong w-full max-w-sm rounded-3xl p-6 text-center border-amber-500/30">
           <div className="text-4xl mb-3">⚠️</div>
           <h3 className="text-xl font-bold mb-2">Volume Spike Detected</h3>
