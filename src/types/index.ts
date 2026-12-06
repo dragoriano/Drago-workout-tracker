@@ -10,6 +10,13 @@ export type MesocycleConfig = {
  completedAt?: number;
 };
 
+export type TrainingExperienceLevel = 'beginner' | 'intermediate' | 'pro';
+export type GymEquipmentProfile =
+  | 'full_gym'
+  | 'dumbbells_only'
+  | 'home_gym'
+  | 'calisthenics';
+
 export type WorkoutProgram = {
  id: string;
  name: string;
@@ -20,6 +27,8 @@ export type WorkoutProgram = {
  updatedAt: number;
  days: WorkoutDay[];
  mesocycle?: MesocycleConfig;
+ experienceLevel?: TrainingExperienceLevel;
+ equipmentProfile?: GymEquipmentProfile;
 };
 
 export type WorkoutDay = {
@@ -149,6 +158,8 @@ export type AppSettings = {
  hasSeenOnboarding?: boolean;
  formCoachVoiceCues?: boolean;
  formCoachRecordVideo?: boolean;
+ trainingExperience?: TrainingExperienceLevel;
+ gymEquipmentProfile?: GymEquipmentProfile;
 };
 
 export type ReadinessCheckin = {

@@ -97,6 +97,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   barbellWeight: 20,
   formCoachVoiceCues: true,
   formCoachRecordVideo: true,
+  trainingExperience: 'intermediate',
+  gymEquipmentProfile: 'full_gym',
 };
 
 export const useAppStore = create<AppState>((set, get) => ({

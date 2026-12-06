@@ -10,9 +10,18 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '../../components/ui/DropdownMenu';
-import { WorkoutProgram } from '../../types';
+import type {
+  GymEquipmentProfile,
+  TrainingExperienceLevel,
+  WorkoutProgram,
+} from '../../types';
 import { motion } from 'framer-motion';
 import { cn } from '../../utils/cn';
+import {
+  buildProgramFromBlueprint,
+  EQUIPMENT_PROFILE_META,
+  EXPERIENCE_LEVEL_META,
+} from '../../utils/programBlueprints';
 import { generateWorkoutDays } from '../../utils/workoutGenerator';
 import { PullToRefresh } from '../../components/ui/PullToRefresh';
 import { Button } from '../../components/ui/Button';
@@ -48,6 +57,7 @@ export function WorkoutsPage() {
   const settings = useAppStore((s) => s.settings);
   const customExercises = useAppStore((s) => s.customExercises);
   const storeSaveProgram = useAppStore((s) => s.saveProgram);
+  const updateSettings = useAppStore((s) => s.updateSettings);
   const hydrate = useAppStore((s) => s.hydrate);
 
   // ── Local UI state ─────────────────────────────────────────────
@@ -66,6 +76,8 @@ export function WorkoutsPage() {
   const [wizardStep, setWizardStep] = useState<WizardStep>('goal');
   const [wizardState, setWizardState] = useState<WizardState>({
     goal: '',
+    experienceLevel: settings?.trainingExperience || 'intermediate',
+    equipmentProfile: settings?.gymEquipmentProfile || 'full_gym',
     daysPerWeek: 3,
     hoursPerSession: 1,
   });
@@ -74,10 +86,20 @@ export function WorkoutsPage() {
   const navigate = useNavigate();
 
   // ─── Handlers ─────────────────────────────────────────────────
-  const handleCreateProgram = async (name: string = 'New Program', daysCount: number = 1, goal: string = '', splitKey?: string) => {
+  const handleCreateProgram = async (
+    name: string = 'New Program',
+    daysCount: number = 1,
+    goal: string = '',
+    splitKey?: string,
+    experienceLevel: TrainingExperienceLevel = settings?.trainingExperience || 'intermediate',
+    equipmentProfile: GymEquipmentProfile = settings?.gymEquipmentProfile || 'full_gym',
+  ) => {
     const generatorKey = splitKey || name.split(' - ')[1] || name;
     const days = goal
-      ? generateWorkoutDays(goal, generatorKey, daysCount)
+      ? generateWorkoutDays(goal, generatorKey, daysCount, {
+          experienceLevel,
+          equipmentProfile,
+        })
       : Array.from({ length: daysCount }).map((_, i) => ({
           id: generateId(),
           name: `Day ${i + 1}`,
@@ -93,9 +115,33 @@ export function WorkoutsPage() {
       status: 'active',
       createdAt: Date.now(),
       updatedAt: Date.now(),
+      experienceLevel,
+      equipmentProfile,
       days,
     };
     await storeSaveProgram(newProgram);
+    await updateSettings({
+      trainingExperience: experienceLevel,
+      gymEquipmentProfile: equipmentProfile,
+    });
+    closeAllModals();
+  };
+
+  const handlePickBlueprint = async (
+    blueprintId: string,
+    experienceLevel: TrainingExperienceLevel,
+    equipmentProfile: GymEquipmentProfile,
+  ) => {
+    const newProgram = buildProgramFromBlueprint(blueprintId, {
+      experienceLevel,
+      equipmentProfile,
+      status: 'active',
+    });
+    await storeSaveProgram(newProgram);
+    await updateSettings({
+      trainingExperience: experienceLevel,
+      gymEquipmentProfile: equipmentProfile,
+    });
     closeAllModals();
   };
 
@@ -154,14 +200,26 @@ export function WorkoutsPage() {
     setSelectedGoal(null);
     setIsWizardOpen(false);
     setWizardStep('goal');
-    setWizardState({ goal: '', daysPerWeek: 3, hoursPerSession: 1 });
+    setWizardState({
+      goal: '',
+      experienceLevel: settings?.trainingExperience || 'intermediate',
+      equipmentProfile: settings?.gymEquipmentProfile || 'full_gym',
+      daysPerWeek: 3,
+      hoursPerSession: 1,
+    });
     setRecommendations([]);
   };
 
   const openWizard = () => {
     setIsAddModalOpen(false);
     setWizardStep('goal');
-    setWizardState({ goal: '', daysPerWeek: 3, hoursPerSession: 1 });
+    setWizardState({
+      goal: '',
+      experienceLevel: settings?.trainingExperience || 'intermediate',
+      equipmentProfile: settings?.gymEquipmentProfile || 'full_gym',
+      daysPerWeek: 3,
+      hoursPerSession: 1,
+    });
     setIsWizardOpen(true);
   };
 
@@ -169,7 +227,9 @@ export function WorkoutsPage() {
     const next = { ...wizardState, ...updates };
     setWizardState(next);
 
-    if (wizardStep === 'goal') setWizardStep('days');
+    if (wizardStep === 'goal') setWizardStep('experience');
+    else if (wizardStep === 'experience') setWizardStep('equipment');
+    else if (wizardStep === 'equipment') setWizardStep('days');
     else if (wizardStep === 'days') setWizardStep('hours');
     else if (wizardStep === 'hours') {
       setRecommendations(getRecommendations(next));
@@ -182,7 +242,9 @@ export function WorkoutsPage() {
       `${wizardState.goal} - ${rec.name}`,
       rec.daysCount,
       wizardState.goal,
-      rec.splitKey
+      rec.splitKey,
+      wizardState.experienceLevel,
+      wizardState.equipmentProfile,
     );
   };
 
@@ -191,7 +253,9 @@ export function WorkoutsPage() {
       wizardState.goal ? `${wizardState.goal} - Custom` : 'Custom Program',
       wizardState.daysPerWeek,
       wizardState.goal,
-      'Custom'
+      'Custom',
+      wizardState.experienceLevel,
+      wizardState.equipmentProfile,
     );
   };
 
@@ -368,10 +432,20 @@ export function WorkoutsPage() {
                           </div>
                         )}
 
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-1.5 flex-wrap">
                           <Badge variant={program.status === 'active' ? 'success' : 'outline'}>
                             {program.status === 'active' ? 'Active' : 'Paused'}
                           </Badge>
+                          {program.experienceLevel && (
+                            <span className="rounded-full bg-surface border border-content/10 px-2 py-0.5 text-[10px] font-bold text-muted">
+                              {EXPERIENCE_LEVEL_META.find((l) => l.id === program.experienceLevel)?.label.split(' ')[0] || program.experienceLevel}
+                            </span>
+                          )}
+                          {program.equipmentProfile && program.equipmentProfile !== 'full_gym' && (
+                            <span className="rounded-full bg-sky-500/12 border border-sky-500/25 px-2 py-0.5 text-[10px] font-bold text-sky-700 dark:text-sky-300">
+                              {EQUIPMENT_PROFILE_META.find((e) => e.id === program.equipmentProfile)?.shortLabel || program.equipmentProfile}
+                            </span>
+                          )}
                         </div>
                       </div>
 
@@ -435,11 +509,16 @@ export function WorkoutsPage() {
       <ChooseSplitModal
         isOpen={isGoalModalOpen}
         selectedGoal={selectedGoal}
+        defaultExperience={settings?.trainingExperience || 'intermediate'}
+        defaultEquipment={settings?.gymEquipmentProfile || 'full_gym'}
         onBack={() => {
           setIsGoalModalOpen(false);
           setIsSplitModalOpen(true);
         }}
-        onSelectSplit={(name, days, goal) => handleCreateProgram(name, days, goal)}
+        onSelectSplit={(name, days, goal, exp, eq) =>
+          handleCreateProgram(name, days, goal, undefined, exp, eq)
+        }
+        onSelectBlueprint={handlePickBlueprint}
       />
       <ProgramWizardModal
         isOpen={isWizardOpen}

@@ -1,3 +1,4 @@
+import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowLeft,
@@ -8,9 +9,16 @@ import {
   Flame,
   LayoutGrid,
   Plus,
+  Sparkles,
   Weight,
   X,
 } from 'lucide-react';
+import type { GymEquipmentProfile, TrainingExperienceLevel } from '../../../types';
+import {
+  CURATED_BLUEPRINTS,
+  EQUIPMENT_PROFILE_META,
+  EXPERIENCE_LEVEL_META,
+} from '../../../utils/programBlueprints';
 import { cn } from '../../../utils/cn';
 
 interface AddProgramModalProps {
@@ -60,8 +68,8 @@ export function AddProgramModal({
                   <LayoutGrid size={24} />
                 </div>
                 <div>
-                  <h3 className="font-bold text-content">Preset Programs</h3>
-                  <p className="text-xs text-muted">Ready-made plans for specific goals</p>
+                  <h3 className="font-bold text-content">Preset Programs &amp; Blueprints</h3>
+                  <p className="text-xs text-muted">Curated templates scaled to your level &amp; gym</p>
                 </div>
               </button>
 
@@ -79,7 +87,7 @@ export function AddProgramModal({
                       Smart
                     </span>
                   </div>
-                  <p className="text-xs text-muted">Answer 3 questions, get personalized recommendations</p>
+                  <p className="text-xs text-muted">Goal, experience, gym gear &amp; schedule match</p>
                 </div>
               </button>
 
@@ -189,8 +197,21 @@ export function ChooseGoalModal({ isOpen, onClose, onSelectGoal }: ChooseGoalMod
 interface ChooseSplitModalProps {
   isOpen: boolean;
   selectedGoal: string | null;
+  defaultExperience?: TrainingExperienceLevel;
+  defaultEquipment?: GymEquipmentProfile;
   onBack: () => void;
-  onSelectSplit: (name: string, days: number, goal: string) => void;
+  onSelectSplit: (
+    name: string,
+    days: number,
+    goal: string,
+    experienceLevel: TrainingExperienceLevel,
+    equipmentProfile: GymEquipmentProfile,
+  ) => void;
+  onSelectBlueprint?: (
+    blueprintId: string,
+    experienceLevel: TrainingExperienceLevel,
+    equipmentProfile: GymEquipmentProfile,
+  ) => void;
 }
 
 const PRESET_SPLITS = [
@@ -206,9 +227,23 @@ const PRESET_SPLITS = [
 export function ChooseSplitModal({
   isOpen,
   selectedGoal,
+  defaultExperience = 'intermediate',
+  defaultEquipment = 'full_gym',
   onBack,
   onSelectSplit,
+  onSelectBlueprint,
 }: ChooseSplitModalProps) {
+  const [experienceLevel, setExperienceLevel] =
+    useState<TrainingExperienceLevel>(defaultExperience);
+  const [equipmentProfile, setEquipmentProfile] =
+    useState<GymEquipmentProfile>(defaultEquipment);
+
+  const sortedBlueprints = [...CURATED_BLUEPRINTS].sort((a, b) => {
+    const aGoal = a.goal === selectedGoal ? 1 : 0;
+    const bGoal = b.goal === selectedGoal ? 1 : 0;
+    return bGoal - aGoal;
+  });
+
   return (
     <AnimatePresence>
       {isOpen && (
@@ -218,26 +253,121 @@ export function ChooseSplitModal({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: '100%' }}
             transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-            className="liquid-glass-strong w-full max-w-[460px] rounded-t-[28px] p-6 pb-safe max-h-[84dvh] overflow-y-auto"
+            className="liquid-glass-strong w-full max-w-[460px] rounded-t-[28px] p-6 pb-safe max-h-[86dvh] overflow-y-auto"
           >
-            <div className="mb-6 flex items-center justify-between sticky top-0 z-10 pb-3">
+            <div className="mb-4 flex items-center justify-between sticky top-0 z-10 pb-3 bg-inherit backdrop-blur-md">
               <button
                 onClick={onBack}
                 className="liquid-btn-glass flex h-10 w-10 items-center justify-center rounded-full text-content"
               >
                 <ArrowLeft size={20} />
               </button>
-              <h2 className="text-xl font-bold text-content">Choose Split</h2>
+              <h2 className="text-xl font-bold text-content">Blueprints &amp; Splits</h2>
               <div className="w-10" />
             </div>
+
+            {/* Experience & Equipment Calibration Strip */}
+            <div className="mb-5 space-y-2.5 rounded-2xl bg-content/5 border border-content/10 p-3">
+              <div>
+                <p className="text-[10px] font-black uppercase tracking-wider text-muted mb-1.5">
+                  Experience Level
+                </p>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {EXPERIENCE_LEVEL_META.map((lvl) => {
+                    const active = experienceLevel === lvl.id;
+                    return (
+                      <button
+                        key={lvl.id}
+                        type="button"
+                        onClick={() => setExperienceLevel(lvl.id)}
+                        className={cn(
+                          'rounded-xl py-1.5 px-2 text-xs font-bold border transition-all cursor-pointer',
+                          active
+                            ? 'bg-emerald-500/20 border-emerald-500/45 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-surface border-content/10 text-muted hover:text-content',
+                        )}
+                      >
+                        {lvl.label.split(' ')[0]}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <p className="text-[10px] font-black uppercase tracking-wider text-muted mb-1.5">
+                  Gym Equipment
+                </p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {EQUIPMENT_PROFILE_META.map((eq) => {
+                    const active = equipmentProfile === eq.id;
+                    return (
+                      <button
+                        key={eq.id}
+                        type="button"
+                        onClick={() => setEquipmentProfile(eq.id)}
+                        className={cn(
+                          'rounded-xl py-1.5 px-2.5 text-[11px] font-bold border transition-all text-left truncate cursor-pointer',
+                          active
+                            ? 'bg-sky-500/20 border-sky-500/45 text-sky-700 dark:text-sky-300'
+                            : 'bg-surface border-content/10 text-muted hover:text-content',
+                        )}
+                      >
+                        {eq.shortLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {onSelectBlueprint && (
+              <div className="mb-5 space-y-2">
+                <div className="flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                  <Sparkles size={13} />
+                  <span>Curated Periodized Blueprints</span>
+                </div>
+                <div className="grid gap-2.5">
+                  {sortedBlueprints.map((bp) => (
+                    <button
+                      key={bp.id}
+                      type="button"
+                      onClick={() => onSelectBlueprint(bp.id, experienceLevel, equipmentProfile)}
+                      className="flex items-center justify-between rounded-2xl bg-emerald-500/8 border border-emerald-500/20 p-3.5 text-left transition-colors hover:bg-emerald-500/15 cursor-pointer"
+                    >
+                      <div className="min-w-0 flex-1 pr-2">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3 className="font-bold text-sm text-content">{bp.name}</h3>
+                          <span className="rounded-full bg-surface border border-content/10 px-2 py-0.5 text-[10px] font-bold text-muted tabular-nums">
+                            {bp.daysCount}d · {bp.mesocycleWeeks}w
+                          </span>
+                        </div>
+                        <p className="text-xs text-muted mt-1 leading-snug">{bp.summary}</p>
+                      </div>
+                      <ChevronRight size={18} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <p className="text-[11px] font-black uppercase tracking-wider text-muted mb-2">
+              Classic Goal Splits
+            </p>
             <div className="grid gap-3">
               {PRESET_SPLITS.map((split) => (
                 <button
                   key={split.name}
                   onClick={() =>
-                    onSelectSplit(`${selectedGoal} - ${split.name}`, split.days, selectedGoal || '')
+                    onSelectSplit(
+                      `${selectedGoal} - ${split.name}`,
+                      split.days,
+                      selectedGoal || '',
+                      experienceLevel,
+                      equipmentProfile,
+                    )
                   }
-                  className="flex items-center justify-between rounded-2xl bg-content/5 p-4 text-left transition-colors hover:bg-content/10"
+                  className="flex items-center justify-between rounded-2xl bg-content/5 p-4 text-left transition-colors hover:bg-content/10 cursor-pointer"
                 >
                   <div className="flex items-center gap-4">
                     <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-primary-500/20 text-primary-400">

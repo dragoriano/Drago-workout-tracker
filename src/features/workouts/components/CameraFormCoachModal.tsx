@@ -7,6 +7,7 @@ import {
   RefreshCw,
   Square,
   Timer,
+  Upload,
   Video,
   VideoOff,
   X,
@@ -30,6 +31,7 @@ interface CameraFormCoachModalProps {
   sessionId: string;
   onClose: () => void;
   onReviewReady: (review: FormReview) => void;
+  onOpenUpload?: () => void;
 }
 
 const COUNTDOWN_OPTIONS = [0, 3, 5] as const;
@@ -83,6 +85,7 @@ export const CameraFormCoachModal: React.FC<CameraFormCoachModalProps> = ({
   sessionId,
   onClose,
   onReviewReady,
+  onOpenUpload,
 }) => {
   const settings = useAppStore((s) => s.settings);
   const saveFormReview = useAppStore((s) => s.saveFormReview);
@@ -569,16 +572,30 @@ export const CameraFormCoachModal: React.FC<CameraFormCoachModalProps> = ({
                 {errorMessage || 'Allow camera permission in browser/app settings to analyze your set.'}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                stopMediaAndTimers();
-                onClose();
-              }}
-              className="rounded-2xl bg-white/10 border border-white/15 px-5 py-2.5 text-xs font-bold text-white hover:bg-white/15 cursor-pointer"
-            >
-              Return to Workout
-            </button>
+            <div className="flex items-center gap-2">
+              {onOpenUpload && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopMediaAndTimers();
+                    onOpenUpload();
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-2xl bg-sky-500/20 border border-sky-500/35 px-4 py-2.5 text-xs font-bold text-sky-300 hover:bg-sky-500/30 cursor-pointer"
+                >
+                  <Upload size={14} /> Analyze Clip
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  stopMediaAndTimers();
+                  onClose();
+                }}
+                className="rounded-2xl bg-white/10 border border-white/15 px-5 py-2.5 text-xs font-bold text-white hover:bg-white/15 cursor-pointer"
+              >
+                Return to Workout
+              </button>
+            </div>
           </div>
         )}
 
@@ -660,14 +677,30 @@ export const CameraFormCoachModal: React.FC<CameraFormCoachModalProps> = ({
               </div>
             </div>
             <p className="text-[11px] text-zinc-400 leading-snug">{profileMeta.setupTip}</p>
-            <button
-              type="button"
-              onClick={handleStart}
-              className="w-full flex items-center justify-center gap-2 rounded-2xl bg-emerald-500 py-3.5 text-sm font-black text-zinc-950 hover:bg-emerald-400 active:scale-[0.99] transition-all cursor-pointer"
-            >
-              <CheckCircle2 size={18} />
-              Start Set Analysis
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleStart}
+                className="flex-1 flex items-center justify-center gap-2 rounded-2xl bg-emerald-500 py-3.5 text-sm font-black text-zinc-950 hover:bg-emerald-400 active:scale-[0.99] transition-all cursor-pointer"
+              >
+                <CheckCircle2 size={18} />
+                Start Set Analysis
+              </button>
+              {onOpenUpload && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopMediaAndTimers();
+                    onOpenUpload();
+                  }}
+                  title="Analyze Gallery Video"
+                  aria-label="Analyze Gallery Video"
+                  className="flex h-12 px-3.5 items-center justify-center gap-1.5 rounded-2xl bg-sky-500/20 border border-sky-500/35 text-xs font-bold text-sky-300 hover:bg-sky-500/30 cursor-pointer shrink-0"
+                >
+                  <Upload size={15} /> Clip
+                </button>
+              )}
+            </div>
           </>
         )}
 

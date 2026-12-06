@@ -1,5 +1,6 @@
-import { Exercise, WorkoutDay } from '../types';
+import { Exercise, GymEquipmentProfile, TrainingExperienceLevel, WorkoutDay } from '../types';
 import { getExerciseMetadata } from '../data/exercises';
+import { adaptExerciseNameForEquipment, scaleSetsForExperience } from './programBlueprints';
 import { generateId } from './uuid';
 
 interface ExerciseTemplate {
@@ -16,16 +17,25 @@ const ex = (name: string, sets: number, reps: number, rest: number): ExerciseTem
   rest,
 });
 
-function buildExercise(tpl: ExerciseTemplate): Exercise {
-  const metadata = getExerciseMetadata(tpl.name);
+function buildExercise(
+  tpl: ExerciseTemplate,
+  options?: { experienceLevel?: TrainingExperienceLevel; equipmentProfile?: GymEquipmentProfile },
+): Exercise {
+  const adaptedName = options?.equipmentProfile
+    ? adaptExerciseNameForEquipment(tpl.name, options.equipmentProfile)
+    : tpl.name;
+  const setCount = options?.experienceLevel
+    ? scaleSetsForExperience(tpl.sets, options.experienceLevel)
+    : tpl.sets;
+  const metadata = getExerciseMetadata(adaptedName) ?? getExerciseMetadata(tpl.name);
   return {
     id: generateId(),
-    name: tpl.name,
+    name: adaptedName,
     muscleGroup: metadata?.muscleGroups || [],
     primaryMuscle: metadata?.primaryMuscle || '',
     secondaryMuscles: metadata?.secondaryMuscles || [],
     notes: '',
-    sets: Array.from({ length: tpl.sets }).map(() => ({
+    sets: Array.from({ length: setCount }).map(() => ({
       id: generateId(),
       weight: 0,
       reps: tpl.reps,
@@ -612,7 +622,12 @@ const BODYWEIGHT: Record<string, ExerciseTemplate[][]> = {
 // ─────────────────────────────────────────────────────────────────────────────
 // MAIN GENERATOR
 // ─────────────────────────────────────────────────────────────────────────────
-export const generateWorkoutDays = (goal: string, splitName: string, daysCount: number): WorkoutDay[] => {
+export const generateWorkoutDays = (
+  goal: string,
+  splitName: string,
+  daysCount: number,
+  options?: { experienceLevel?: TrainingExperienceLevel; equipmentProfile?: GymEquipmentProfile },
+): WorkoutDay[] => {
   const days: WorkoutDay[] = [];
   const g = goal || 'Muscle Building';
 
@@ -664,7 +679,12 @@ export const generateWorkoutDays = (goal: string, splitName: string, daysCount: 
       templates = variants[i % variants.length];
     }
 
-    days.push({ id: generateId(), name: dayName, order: i, exercises: templates.map(buildExercise) });
+    days.push({
+      id: generateId(),
+      name: dayName,
+      order: i,
+      exercises: templates.map((t) => buildExercise(t, options)),
+    });
   }
 
   return days;

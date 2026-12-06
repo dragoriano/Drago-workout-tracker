@@ -27,6 +27,7 @@ import {
   prepareImportedProgram,
 } from '../../utils/programShare';
 import { BARBELL_PRESETS, DEFAULT_BARBELL_WEIGHT, resolveBarbellWeight, WeightUnit } from '../../utils/strength';
+import { EXPERIENCE_LEVEL_META } from '../../utils/programBlueprints';
 import type { User } from '@supabase/supabase-js';
 
 const QRCodeScanner = React.lazy(() =>
@@ -612,6 +613,33 @@ export function SettingsPage() {
           <section>
             <h2 className="mb-2 text-xs font-bold uppercase tracking-wider text-muted">Smart Coach</h2>
             <div className="liquid-glass rounded-3xl divide-y divide-content/10">
+              <div className="p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="font-bold text-content">Training Experience</h3>
+                    <p className="text-xs text-muted">Calibrates MEV/MAV/MRV volume landmarks &amp; splits</p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {EXPERIENCE_LEVEL_META.map((lvl) => {
+                    const active = (settings.trainingExperience || 'intermediate') === lvl.id;
+                    return (
+                      <button
+                        key={lvl.id}
+                        type="button"
+                        onClick={() => updateSetting('trainingExperience', lvl.id)}
+                        className={`rounded-xl border py-2 text-xs font-bold transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-emerald-500/20 border-emerald-500/45 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-surface border-content/10 text-muted hover:text-content'
+                        }`}
+                      >
+                        {lvl.label.split(' ')[0]}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
               <div className="flex items-center justify-between p-4">
                 <div className="flex items-center gap-3">
                   <PremiumIcon icon={Sparkles} color="amber" variant="soft" size="sm" />

@@ -16,6 +16,8 @@ import {
 } from '../../utils/bodyComposition';
 import { computeMesocycleProgress } from '../../utils/mesocycle';
 import { computeMuscleRecovery, evaluateDayReadiness } from '../../utils/muscleRecovery';
+import { computeWeeklyVolumeLandmarks } from '../../utils/volumeLandmarks';
+import { getExerciseMuscleGroups } from '../../data/exercises';
 import {
   computeReadiness7dAverage,
   getTodayReadinessCheckin,
@@ -140,6 +142,15 @@ export function HomePage() {
   const muscleRecovery = React.useMemo(
     () => computeMuscleRecovery(sessions, { customExercises }),
     [sessions, customExercises],
+  );
+  const volumeLandmarks = React.useMemo(
+    () =>
+      computeWeeklyVolumeLandmarks(sessions, {
+        experienceLevel: nextProgram?.experienceLevel || settings?.trainingExperience || 'intermediate',
+        customExercises,
+        resolveFallbackMuscles: getExerciseMuscleGroups,
+      }),
+    [sessions, nextProgram?.experienceLevel, settings?.trainingExperience, customExercises],
   );
   const nextDayReadiness = React.useMemo(
     () => (nextDay ? evaluateDayReadiness(nextDay.exercises, muscleRecovery, customExercises) : null),
@@ -493,6 +504,35 @@ export function HomePage() {
               );
             })}
           </div>
+          {(volumeLandmarks.underTrainedMuscles.length > 0 || volumeLandmarks.overreachingMuscles.length > 0) && (
+            <div className="mt-3 pt-3 border-t border-content/10 flex items-center justify-between gap-2 flex-wrap">
+              <div className="min-w-0 text-[11px]">
+                {volumeLandmarks.overreachingMuscles.length > 0 ? (
+                  <span className="font-bold text-red-700 dark:text-red-400">
+                    Over MRV: {volumeLandmarks.overreachingMuscles.join(', ')}
+                  </span>
+                ) : (
+                  <span className="font-semibold text-sky-700 dark:text-sky-300">
+                    Under MEV ({volumeLandmarks.experienceLevel}):{' '}
+                    <strong>{volumeLandmarks.underTrainedMuscles.slice(0, 3).join(', ')}</strong>
+                  </span>
+                )}
+              </div>
+              {volumeLandmarks.underTrainedMuscles.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigate(
+                      `/quick-workout?muscles=${encodeURIComponent(volumeLandmarks.underTrainedMuscles.slice(0, 3).join(','))}`,
+                    )
+                  }
+                  className="shrink-0 rounded-lg bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25 cursor-pointer"
+                >
+                  + Hit MEV
+                </button>
+              )}
+            </div>
+          )}
         </Card>
 
         {/* Body Progress & Active Goal — Single Column */}

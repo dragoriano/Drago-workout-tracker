@@ -11,6 +11,8 @@ import { PremiumIcon, FilledIcon } from '../../components/ui/PremiumIcon';
 import { WorkoutHeatmap } from '../../components/ui/WorkoutHeatmap';
 import { MuscleGroupChart, mapToMuscleGroup, getMuscleColor } from '../../components/ui/MuscleGroupChart';
 import { MuscleRecoveryCard } from '../../components/ui/MuscleRecoveryCard';
+import { VolumeLandmarksCard } from '../../components/ui/VolumeLandmarksCard';
+import { FormTrendsCard } from '../../components/ui/FormTrendsCard';
 import { CoachingInsightsCard } from '../../components/ui/CoachingInsightsCard';
 import { StrengthStandardsCard } from '../../components/ui/StrengthStandardsCard';
 import { getExerciseMuscleGroups } from '../../data/exercises';
@@ -27,6 +29,7 @@ import {
   isTrackedMuscleGroup,
   type BroadMuscleGroup,
 } from '../../utils/muscleRecovery';
+import { computeWeeklyVolumeLandmarks } from '../../utils/volumeLandmarks';
 import {
   computeStrengthStandards,
   computeSymmetryBalance,
@@ -40,7 +43,7 @@ import {
 import { downloadCSV, formatSessionsToCSV } from '../../utils/sessionExport';
 import { isWarmupSet, rpeToRir } from '../../utils/strength';
 import { generateId } from '../../utils/uuid';
-import type { WorkoutSession } from '../../types';
+import type { FormReview, WorkoutSession } from '../../types';
 import { SessionCompareModal } from './SessionCompareModal';
 import { SessionEditorModal } from './SessionEditorModal';
 import { SessionHistoryCard } from './SessionHistoryCard';
@@ -50,6 +53,15 @@ const WeeklyDigestModal = React.lazy(() =>
 );
 const BodyCompositionCard = React.lazy(() =>
   import('../../components/ui/BodyCompositionCard').then((m) => ({ default: m.BodyCompositionCard })),
+);
+const FormReviewModal = React.lazy(() =>
+  import('../workouts/components/FormReviewModal').then((m) => ({ default: m.FormReviewModal })),
+);
+const FormCompareModal = React.lazy(() =>
+  import('../workouts/components/FormCompareModal').then((m) => ({ default: m.FormCompareModal })),
+);
+const VideoUploadFormModal = React.lazy(() =>
+  import('../workouts/components/VideoUploadFormModal').then((m) => ({ default: m.VideoUploadFormModal })),
 );
 
 export { computeStreaks, flattenPRs };
@@ -62,6 +74,9 @@ export function AnalyticsPage() {
   const customExercises = useAppStore((s) => s.customExercises);
   const goals = useAppStore((s) => s.goals);
   const progressPhotos = useAppStore((s) => s.progressPhotos);
+  const formReviews = useAppStore((s) => s.formReviews);
+  const deleteFormReview = useAppStore((s) => s.deleteFormReview);
+  const updateSettings = useAppStore((s) => s.updateSettings);
   const settings = useAppStore((s) => s.settings);
   const hydrate = useAppStore((s) => s.hydrate);
   const isHydrated = useAppStore((s) => s.isHydrated);
@@ -89,6 +104,9 @@ export function AnalyticsPage() {
   }>({ isOpen: false, session: null, baseline: null });
   const [editingSession, setEditingSession] = useState<WorkoutSession | null>(null);
   const [isWeeklyDigestOpen, setIsWeeklyDigestOpen] = useState(false);
+  const [activeFormReview, setActiveFormReview] = useState<FormReview | null>(null);
+  const [isFormCompareOpen, setIsFormCompareOpen] = useState(false);
+  const [isVideoUploadOpen, setIsVideoUploadOpen] = useState(false);
 
   useEffect(() => { if (!isHydrated) hydrate(); }, [hydrate, isHydrated]);
 
@@ -132,6 +150,16 @@ export function AnalyticsPage() {
     customExercises,
     resolveFallbackMuscles: getExerciseMuscleGroups,
   });
+  const activeProgExp = programs.find((p) => p.status === 'active')?.experienceLevel;
+  const volumeLandmarks = useMemo(
+    () =>
+      computeWeeklyVolumeLandmarks(sessions, {
+        experienceLevel: settings?.trainingExperience || activeProgExp || 'intermediate',
+        customExercises,
+        resolveFallbackMuscles: getExerciseMuscleGroups,
+      }),
+    [sessions, settings?.trainingExperience, activeProgExp, customExercises],
+  );
 
   const strengthStandards = useMemo(
     () => computeStrengthStandards(sessions, measurements, unit),
@@ -354,9 +382,28 @@ export function AnalyticsPage() {
           <h2 className="text-xl font-bold mb-4 mt-8 flex items-center gap-2">
             <FilledIcon icon={Dumbbell} size={20} className="text-primary-400" /> Muscle Groups (7 days)
           </h2>
-          <Card className="p-4 mb-8">
+          <Card className="p-4 mb-6">
             <MuscleGroupChart data={muscleGroupData} unit={unit} />
           </Card>
+
+          <div className="mb-8">
+            <VolumeLandmarksCard
+              summary={volumeLandmarks}
+              onChangeExperience={(level) => updateSettings({ trainingExperience: level })}
+              onStartFreestyle={(muscles) =>
+                navigate(`/quick-workout?muscles=${encodeURIComponent(muscles.join(','))}`)
+              }
+            />
+          </div>
+
+          <div className="mb-8">
+            <FormTrendsCard
+              reviews={formReviews}
+              onOpenReview={(rev) => setActiveFormReview(rev)}
+              onOpenCompare={() => setIsFormCompareOpen(true)}
+              onOpenUploadVideo={() => setIsVideoUploadOpen(true)}
+            />
+          </div>
 
           {/* Training Effort (7 days) */}
           <h2 className="text-xl font-bold mb-4 mt-8 flex items-center gap-2">
@@ -817,6 +864,32 @@ export function AnalyticsPage() {
           />
         </React.Suspense>
       )}
+
+      <React.Suspense fallback={null}>
+        <FormReviewModal
+          isOpen={Boolean(activeFormReview)}
+          review={activeFormReview}
+          onClose={() => setActiveFormReview(null)}
+          onDeleteReview={async (id) => {
+            await deleteFormReview(id);
+            setActiveFormReview(null);
+            toast.success('Form review deleted');
+          }}
+        />
+        <FormCompareModal
+          isOpen={isFormCompareOpen}
+          reviews={formReviews}
+          onClose={() => setIsFormCompareOpen(false)}
+        />
+        <VideoUploadFormModal
+          isOpen={isVideoUploadOpen}
+          onClose={() => setIsVideoUploadOpen(false)}
+          onComplete={(rev) => {
+            setIsVideoUploadOpen(false);
+            setActiveFormReview(rev);
+          }}
+        />
+      </React.Suspense>
     </PullToRefresh>
   );
 }

@@ -64,6 +64,11 @@ const FormReviewModal = React.lazy(() =>
     default: m.FormReviewModal,
   })),
 );
+const VideoUploadFormModal = React.lazy(() =>
+  import('./components/VideoUploadFormModal').then((m) => ({
+    default: m.VideoUploadFormModal,
+  })),
+);
 import {
   evaluateReadinessPrescription,
   getTodayReadinessCheckin,
@@ -186,6 +191,7 @@ export function WorkoutSessionPage() {
   const [showRestartConfirm, setShowRestartConfirm] = useState(false);
   const [readinessApplied, setReadinessApplied] = useState(false);
   const [formCamExercise, setFormCamExercise] = useState<Exercise | null>(null);
+  const [uploadFormExercise, setUploadFormExercise] = useState<Exercise | null>(null);
   const [activeFormReview, setActiveFormReview] = useState<{
     review: FormReview;
     exercise: Exercise;
@@ -1690,6 +1696,11 @@ export function WorkoutSessionPage() {
           exercise={formCamExercise}
           sessionId={`pending_${programId || 'freestyle'}_${dayId || 'now'}`}
           onClose={() => setFormCamExercise(null)}
+          onOpenUpload={() => {
+            const targetEx = formCamExercise;
+            setFormCamExercise(null);
+            setUploadFormExercise(targetEx);
+          }}
           onReviewReady={(review) => {
             const sourceEx = formCamExercise!;
             pendingFormReviewIdsRef.current = [
@@ -1697,6 +1708,22 @@ export function WorkoutSessionPage() {
               review.id,
             ];
             setFormCamExercise(null);
+            setActiveFormReview({ review, exercise: sourceEx });
+          }}
+        />
+        <VideoUploadFormModal
+          isOpen={Boolean(uploadFormExercise)}
+          defaultExerciseName={uploadFormExercise?.name || ''}
+          defaultExerciseId={uploadFormExercise?.id}
+          sessionId={`pending_${programId || 'freestyle'}_${dayId || 'now'}`}
+          onClose={() => setUploadFormExercise(null)}
+          onComplete={(review) => {
+            const sourceEx = uploadFormExercise!;
+            pendingFormReviewIdsRef.current = [
+              ...pendingFormReviewIdsRef.current.filter((id) => id !== review.id),
+              review.id,
+            ];
+            setUploadFormExercise(null);
             setActiveFormReview({ review, exercise: sourceEx });
           }}
         />

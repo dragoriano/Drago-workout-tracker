@@ -16,12 +16,22 @@ import {
   Zap,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
+import type { GymEquipmentProfile, TrainingExperienceLevel } from '../../../types';
+import { EQUIPMENT_PROFILE_META, EXPERIENCE_LEVEL_META } from '../../../utils/programBlueprints';
 import { cn } from '../../../utils/cn';
 
-export type WizardStep = 'goal' | 'days' | 'hours' | 'recommendation';
+export type WizardStep =
+  | 'goal'
+  | 'experience'
+  | 'equipment'
+  | 'days'
+  | 'hours'
+  | 'recommendation';
 
 export interface WizardState {
   goal: string;
+  experienceLevel: TrainingExperienceLevel;
+  equipmentProfile: GymEquipmentProfile;
   daysPerWeek: number;
   hoursPerSession: number;
 }
@@ -39,7 +49,7 @@ export interface SplitRecommendation {
 }
 
 export function getRecommendations(state: WizardState): SplitRecommendation[] {
-  const { goal, daysPerWeek, hoursPerSession } = state;
+  const { goal, experienceLevel, equipmentProfile, daysPerWeek, hoursPerSession } = state;
 
   const allSplits: SplitRecommendation[] = [
     {
@@ -187,6 +197,43 @@ export function getRecommendations(state: WizardState): SplitRecommendation[] {
       reasons.push('allows thorough volume');
     }
 
+    // Factor in experience level & gym equipment profile
+    if (experienceLevel === 'beginner') {
+      if (['Full Body', 'Upper/Lower'].includes(split.splitKey)) {
+        score += 14;
+        reasons.push('ideal structure for beginners');
+      } else if (['HIT (Mike Mentzer)', 'Bro Split', 'Powerbuilding'].includes(split.splitKey)) {
+        score -= 12;
+      }
+    } else if (experienceLevel === 'intermediate') {
+      if (['Upper/Lower', 'Push/Pull/Legs (PPL)', 'Powerbuilding'].includes(split.splitKey)) {
+        score += 10;
+      }
+    } else if (experienceLevel === 'pro') {
+      if (['Push/Pull/Legs (PPL)', 'Powerbuilding', 'Bro Split'].includes(split.splitKey)) {
+        score += 14;
+        reasons.push('handles high-volume recovery');
+      } else if (split.splitKey === 'Full Body') {
+        score -= 6;
+      }
+    }
+
+    if (equipmentProfile === 'calisthenics') {
+      if (['Bodyweight Only', 'Upper/Lower', 'Full Body'].includes(split.splitKey)) {
+        score += 16;
+        reasons.push('fits calisthenics & dips setup');
+      }
+    } else if (equipmentProfile === 'dumbbells_only') {
+      if (['Upper/Lower', 'Full Body', 'Push/Pull/Legs (PPL)'].includes(split.splitKey)) {
+        score += 8;
+        reasons.push('adapts cleanly to dumbbells');
+      }
+    } else if (equipmentProfile === 'home_gym') {
+      if (['Upper/Lower', 'Full Body', 'Bodyweight Only'].includes(split.splitKey)) {
+        score += 8;
+      }
+    }
+
     const clampedScore = Math.max(10, Math.min(99, score));
     const reasoning =
       reasons.length > 0 ? reasons.slice(0, 2).join(', ') : 'Compatible with your schedule';
@@ -216,7 +263,14 @@ interface ProgramWizardModalProps {
   onBuildCustom: () => void;
 }
 
-const STEPS: WizardStep[] = ['goal', 'days', 'hours', 'recommendation'];
+const STEPS: WizardStep[] = [
+  'goal',
+  'experience',
+  'equipment',
+  'days',
+  'hours',
+  'recommendation',
+];
 
 export function ProgramWizardModal({
   isOpen,
@@ -248,7 +302,9 @@ export function ProgramWizardModal({
               <button
                 onClick={() => {
                   if (wizardStep === 'goal') onClose();
-                  else if (wizardStep === 'days') onStepChange('goal');
+                  else if (wizardStep === 'experience') onStepChange('goal');
+                  else if (wizardStep === 'equipment') onStepChange('experience');
+                  else if (wizardStep === 'days') onStepChange('equipment');
                   else if (wizardStep === 'hours') onStepChange('days');
                   else if (wizardStep === 'recommendation') onStepChange('hours');
                 }}
@@ -340,6 +396,91 @@ export function ProgramWizardModal({
                       )}
                     </button>
                   ))}
+                </div>
+              </div>
+            )}
+
+            {wizardStep === 'experience' && (
+              <div className="p-5 space-y-4">
+                <div>
+                  <h2 className="text-xl font-bold text-content">What's your training level?</h2>
+                  <p className="text-sm text-muted mt-1">
+                    Calibrates weekly set volume, split intensity, and MEV/MRV targets.
+                  </p>
+                </div>
+
+                <div className="grid gap-3">
+                  {EXPERIENCE_LEVEL_META.map((lvl) => {
+                    const active = wizardState.experienceLevel === lvl.id;
+                    return (
+                      <button
+                        key={lvl.id}
+                        type="button"
+                        onClick={() => onAdvance({ experienceLevel: lvl.id })}
+                        className={cn(
+                          'w-full flex items-center gap-3.5 rounded-2xl border p-4 text-left transition-all active:scale-95 cursor-pointer',
+                          active
+                            ? 'bg-emerald-500/15 border-emerald-500/45'
+                            : 'bg-content/5 border-content/10 hover:border-emerald-500/30',
+                        )}
+                      >
+                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 font-black text-sm uppercase">
+                          {lvl.label.slice(0, 3)}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <h3 className="font-bold text-content">{lvl.label}</h3>
+                          <p className="text-xs text-muted mt-0.5 leading-snug">{lvl.subtitle}</p>
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 mt-1">
+                            {lvl.weeklyNote}
+                          </p>
+                        </div>
+                        {active && (
+                          <CheckCircle2 size={20} className="shrink-0 text-emerald-600 dark:text-emerald-400" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {wizardStep === 'equipment' && (
+              <div className="p-5 space-y-4">
+                <div>
+                  <h2 className="text-xl font-bold text-content">What equipment do you have?</h2>
+                  <p className="text-sm text-muted mt-1">
+                    Automatically swaps exercises to match your gym or home setup.
+                  </p>
+                </div>
+
+                <div className="grid gap-2.5">
+                  {EQUIPMENT_PROFILE_META.map((eq) => {
+                    const active = wizardState.equipmentProfile === eq.id;
+                    return (
+                      <button
+                        key={eq.id}
+                        type="button"
+                        onClick={() => onAdvance({ equipmentProfile: eq.id })}
+                        className={cn(
+                          'w-full flex items-center gap-3.5 rounded-2xl border p-3.5 text-left transition-all active:scale-95 cursor-pointer',
+                          active
+                            ? 'bg-sky-500/15 border-sky-500/45'
+                            : 'bg-content/5 border-content/10 hover:border-sky-500/30',
+                        )}
+                      >
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-500/15 text-sky-700 dark:text-sky-400">
+                          <Dumbbell size={18} />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <h3 className="font-bold text-sm text-content">{eq.label}</h3>
+                          <p className="text-xs text-muted mt-0.5 leading-snug">{eq.desc}</p>
+                        </div>
+                        {active && (
+                          <CheckCircle2 size={18} className="shrink-0 text-sky-600 dark:text-sky-400" />
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -468,16 +609,17 @@ export function ProgramWizardModal({
                     </span>
                   </div>
                   <p className="text-sm text-content leading-relaxed">
-                    Based on your <span className="font-semibold text-emerald-300">{wizardState.goal}</span>{' '}
-                    goal, <span className="font-semibold text-emerald-300">{wizardState.daysPerWeek} days/week</span>,
+                    Based on your <span className="font-semibold text-emerald-700 dark:text-emerald-300">{wizardState.experienceLevel}</span>{' '}
+                    level, <span className="font-semibold text-emerald-700 dark:text-emerald-300">{wizardState.goal}</span>{' '}
+                    goal, <span className="font-semibold text-emerald-700 dark:text-emerald-300">{wizardState.daysPerWeek} days/week</span>,
                     and{' '}
-                    <span className="font-semibold text-emerald-300">
+                    <span className="font-semibold text-emerald-700 dark:text-emerald-300">
                       {wizardState.hoursPerSession >= 1
                         ? `${wizardState.hoursPerSession}hr`
                         : `${wizardState.hoursPerSession * 60}min`}{' '}
                       sessions
-                    </span>
-                    , here are your personalized program recommendations:
+                    </span>{' '}
+                    ({EQUIPMENT_PROFILE_META.find((e) => e.id === wizardState.equipmentProfile)?.shortLabel || 'Full Gym'}), here are your personalized recommendations:
                   </p>
                 </div>
 

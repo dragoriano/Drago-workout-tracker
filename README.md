@@ -1,8 +1,12 @@
-# Dragoriano Workout Tracker (`v2.3.0`)
+# Dragoriano Workout Tracker (`v2.4.0`)
 
 Offline-first gym workout tracker built with React 19, TypeScript, Vite 6, Tailwind CSS v4, Three.js, Framer Motion, Zustand, and IndexedDB v6 (`idb`), with optional Supabase cloud backup, GitHub Pages PWA deployment, and Capacitor 8 Android packaging.
 
 ## Features
+
+- **Experience-Calibrated Programs, Curated Blueprints & Equipment Profiles (`v2.4.0`)**: New **Beginner | Intermediate | Pro** training-level calibration & **Gym Equipment Filter** (`Full Gym`, `Dumbbells + Bench`, `Home Gym`, `Calisthenics`) across both the AI-Guided Setup Wizard and 8 periodized **Curated Blueprints** (`PPL 6-Day`, `Upper/Lower 4-Day`, `Full Body 3-Day`, `5/3/1 Strength Wave`, `GZCLP Tiered Linear`, `Powerbuilding 5-Day`, `Dumbbell-Only Hypertrophy`, `Weighted Calisthenics & Dips`).
+- **Weekly Volume Landmarks (`MEV / MAV / MRV`) (`v2.4.0`)**: Track 7-day effective hard working sets (`+1.0` primary, `+0.5` secondary) calibrated to your experience level in Analytics & Home, with 1-tap **Train Under-MEV** Quick Freestyle launches and MRV overreach alerts.
+- **Form Coach Pro — Gallery Video Analyzer & Side-by-Side Compare (`v2.4.0`)**: Upload saved `.mp4`/`.webm`/`.mov` gym videos for offline on-device MediaPipe analysis, chart Form Score & ROM % trends over time, and scrub two clips side-by-side (`Clip A` vs `Clip B`) with synchronized dual-skeleton replay.
 
 - **Real-Time Camera Form Coach & Post-Exercise Review (`v2.3.0`)**: On-device **MediaPipe Pose Landmarker** (`@mediapipe/tasks-vision`, lazy-loaded & cached offline via Workbox) analyzing **Weighted Dips, Squat, Bench/Push-Up, Deadlift/RDL, OHP, Pull-Up/Row, Curl/Extension, Lateral Raise**, plus a generic rep/tempo tracker. Features live color-coded skeleton & bar-path overlays, hands-free voice cues, compressed local video + skeleton slow-motion replay (`0.25× / 0.5× / 1×`, auto-pruned to the latest 15 local clips), tap-to-seek rep timelines, velocity-loss RPE estimation, and post-workout review strips.
 
@@ -58,7 +62,7 @@ Offline-first gym workout tracker built with React 19, TypeScript, Vite 6, Tailw
 | :--- | :--- |
 | `npm run dev` | Start Vite dev server on port `3000` |
 | `npm run lint` | Run TypeScript type check (`tsc --noEmit`) |
-| `npm test` | Run unit tests via `tsx --test` (161 tests across 71 suites) |
+| `npm test` | Run unit tests via `tsx --test` (169 tests across 74 suites) |
 | `npm run build` | Build production web PWA bundle into `dist/` |
 | `npm run build:android` | Build Android web assets (`--mode android`) and run `npx cap sync` |
 | `npm run preview` | Preview the built `dist/` bundle locally |
