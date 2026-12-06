@@ -17,6 +17,8 @@ export type GymEquipmentProfile =
   | 'home_gym'
   | 'calisthenics';
 
+export type WeekdayIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+
 export type WorkoutProgram = {
  id: string;
  name: string;
@@ -29,6 +31,7 @@ export type WorkoutProgram = {
  mesocycle?: MesocycleConfig;
  experienceLevel?: TrainingExperienceLevel;
  equipmentProfile?: GymEquipmentProfile;
+ weekdaySchedule?: Partial<Record<WeekdayIndex, string>>;
 };
 
 export type WorkoutDay = {
@@ -163,6 +166,42 @@ export type AppSettings = {
  trainingExperience?: TrainingExperienceLevel;
  gymEquipmentProfile?: GymEquipmentProfile;
  uiMode?: UiMode;
+ workoutReminderEnabled?: boolean;
+ workoutReminderTime?: string;
+ hydrationGoalMl?: number;
+};
+
+export type DailyFuelLog = {
+  dateKey: string; // YYYY-MM-DD local
+  date: number;
+  waterMl: number;
+  proteinGrams: number;
+  calories: number;
+  creatineTaken: boolean;
+  updatedAt: number;
+};
+
+export type CardioActivityType =
+  | 'run'
+  | 'walk'
+  | 'cycle'
+  | 'row'
+  | 'hiit'
+  | 'stairmaster'
+  | 'mobility'
+  | 'other';
+
+export type CardioIntensity = 'zone2' | 'moderate' | 'hiit';
+
+export type CardioLog = {
+  id: string;
+  date: number;
+  activity: CardioActivityType;
+  durationMinutes: number;
+  distanceKm?: number;
+  caloriesBurned?: number;
+  intensity: CardioIntensity;
+  note?: string;
 };
 
 export type ReadinessCheckin = {

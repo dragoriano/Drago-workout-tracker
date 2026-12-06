@@ -2,7 +2,9 @@ import { create } from 'zustand';
 import { db } from '../storage/db';
 import {
   AppSettings,
+  CardioLog,
   CustomExercise,
+  DailyFuelLog,
   FormReview,
   Goal,
   Measurement,
@@ -30,6 +32,8 @@ interface AppState {
   readinessCheckins: ReadinessCheckin[];
   progressPhotos: ProgressPhoto[];
   formReviews: FormReview[];
+  dailyFuelLogs: DailyFuelLog[];
+  cardioLogs: CardioLog[];
   isLoading: boolean;
   isHydrated: boolean;
 
@@ -77,6 +81,11 @@ interface AppState {
   assignFormReviewsToSession: (reviewIds: string[], sessionId: string) => Promise<void>;
   clearAllFormVideoClips: () => Promise<number>;
   deleteFormReview: (id: string) => Promise<void>;
+
+  // ── Fuel & Cardio actions ────────────────────────────────────────
+  saveDailyFuelLog: (log: DailyFuelLog) => Promise<void>;
+  saveCardioLog: (log: CardioLog) => Promise<void>;
+  deleteCardioLog: (id: string) => Promise<void>;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -100,6 +109,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   trainingExperience: 'intermediate',
   gymEquipmentProfile: 'full_gym',
   uiMode: 'pro',
+  workoutReminderEnabled: false,
+  workoutReminderTime: '18:00',
+  hydrationGoalMl: 3000,
 };
 
 export const useAppStore = create<AppState>((set, get) => ({
@@ -113,6 +125,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   readinessCheckins: [],
   progressPhotos: [],
   formReviews: [],
+  dailyFuelLogs: [],
+  cardioLogs: [],
   isLoading: false,
   isHydrated: false,
 
@@ -142,11 +156,13 @@ export const useAppStore = create<AppState>((set, get) => ({
           db.getReadinessCheckins().then(res => { console.debug('[Store] Readiness loaded'); return res; }).catch(() => [] as ReadinessCheckin[]),
           db.getProgressPhotos().then(res => { console.debug('[Store] Progress photos loaded'); return res; }).catch(() => [] as ProgressPhoto[]),
           db.getFormReviews().then(res => { console.debug('[Store] Form reviews loaded'); return res; }).catch(() => [] as FormReview[]),
+          db.getDailyFuelLogs().then(res => { console.debug('[Store] Fuel logs loaded'); return res; }).catch(() => [] as DailyFuelLog[]),
+          db.getCardioLogs().then(res => { console.debug('[Store] Cardio logs loaded'); return res; }).catch(() => [] as CardioLog[]),
         ]),
         timeoutPromise
-      ]) as [WorkoutProgram[], WorkoutSession[], AppSettings | null, Goal[], Measurement[], CustomExercise[], ReadinessCheckin[], ProgressPhoto[], FormReview[]];
+      ]) as [WorkoutProgram[], WorkoutSession[], AppSettings | null, Goal[], Measurement[], CustomExercise[], ReadinessCheckin[], ProgressPhoto[], FormReview[], DailyFuelLog[], CardioLog[]];
 
-      const [programs, sessions, settings, goals, measurements, customExercises, readinessCheckins, progressPhotos, formReviews] = result;
+      const [programs, sessions, settings, goals, measurements, customExercises, readinessCheckins, progressPhotos, formReviews, dailyFuelLogs, cardioLogs] = result;
 
       set({
         programs,
@@ -158,6 +174,8 @@ export const useAppStore = create<AppState>((set, get) => ({
         readinessCheckins: [...readinessCheckins].sort((a, b) => a.date - b.date),
         progressPhotos: [...progressPhotos].sort((a, b) => b.date - a.date),
         formReviews: [...formReviews].sort((a, b) => b.date - a.date),
+        dailyFuelLogs: [...dailyFuelLogs].sort((a, b) => b.date - a.date),
+        cardioLogs: [...cardioLogs].sort((a, b) => b.date - a.date),
       });
       await get().syncAutoGoals();
       console.log('[Store] Hydration complete');
@@ -215,8 +233,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   updateSettings: async (patch) => {
     const current = get().settings || DEFAULT_SETTINGS;
     const updated = { ...current, ...patch };
-    await db.saveSettings(updated);
     set({ settings: updated });
+    await db.saveSettings(updated);
   },
 
   // ── Goals ────────────────────────────────────────────────────────
@@ -356,5 +374,27 @@ export const useAppStore = create<AppState>((set, get) => ({
   deleteFormReview: async (id) => {
     await db.deleteFormReview(id);
     set((s) => ({ formReviews: s.formReviews.filter((r) => r.id !== id) }));
+  },
+
+  // ── Fuel & Cardio ────────────────────────────────────────────────
+  saveDailyFuelLog: async (log) => {
+    set((s) => ({
+      dailyFuelLogs: s.dailyFuelLogs.some((f) => f.dateKey === log.dateKey)
+        ? s.dailyFuelLogs.map((f) => (f.dateKey === log.dateKey ? log : f))
+        : [log, ...s.dailyFuelLogs].sort((a, b) => b.date - a.date),
+    }));
+    await db.saveDailyFuelLog(log);
+  },
+  saveCardioLog: async (log) => {
+    await db.saveCardioLog(log);
+    set((s) => ({
+      cardioLogs: s.cardioLogs.some((c) => c.id === log.id)
+        ? s.cardioLogs.map((c) => (c.id === log.id ? log : c))
+        : [log, ...s.cardioLogs].sort((a, b) => b.date - a.date),
+    }));
+  },
+  deleteCardioLog: async (id) => {
+    await db.deleteCardioLog(id);
+    set((s) => ({ cardioLogs: s.cardioLogs.filter((c) => c.id !== id) }));
   },
 }));

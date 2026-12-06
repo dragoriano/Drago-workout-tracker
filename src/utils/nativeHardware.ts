@@ -161,6 +161,79 @@ export async function scheduleBackgroundRestAlert(
   return true;
 }
 
+let pendingWorkoutReminderTimeout: ReturnType<typeof setTimeout> | null = null;
+const WORKOUT_REMINDER_ID = 9002;
+
+export async function cancelWorkoutReminder(): Promise<void> {
+  if (pendingWorkoutReminderTimeout !== null) {
+    clearTimeout(pendingWorkoutReminderTimeout);
+    pendingWorkoutReminderTimeout = null;
+  }
+
+  const plugins = getCapacitorPlugins();
+  if (plugins?.LocalNotifications?.cancel) {
+    try {
+      await plugins.LocalNotifications.cancel({
+        notifications: [{ id: WORKOUT_REMINDER_ID }],
+      });
+    } catch {
+      // ignore cancel errors
+    }
+  }
+}
+
+export async function scheduleWorkoutReminder(
+  timestampMs: number,
+  title = 'Time to Train',
+  body = 'Your scheduled Dragoriano workout is waiting.',
+): Promise<boolean> {
+  await cancelWorkoutReminder();
+  if (typeof window === 'undefined') return false;
+
+  const delayMs = timestampMs - Date.now();
+  if (!Number.isFinite(delayMs) || delayMs <= 500) return false;
+
+  const plugins = getCapacitorPlugins();
+  if (plugins?.LocalNotifications?.schedule) {
+    try {
+      await plugins.LocalNotifications.schedule({
+        notifications: [
+          {
+            id: WORKOUT_REMINDER_ID,
+            title,
+            body,
+            schedule: { at: new Date(timestampMs), allowWhileIdle: true },
+          },
+        ],
+      });
+      return true;
+    } catch {
+      // fall through to Web Notification API
+    }
+  }
+
+  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') {
+    return false;
+  }
+
+  // Cap setTimeout to 24h to stay within JS 32-bit timer limits
+  if (delayMs <= 24 * 60 * 60 * 1000) {
+    pendingWorkoutReminderTimeout = setTimeout(() => {
+      pendingWorkoutReminderTimeout = null;
+      try {
+        new Notification(title, {
+          body,
+          tag: 'dragoriano-workout-reminder',
+        });
+      } catch {
+        // ignore restricted notifications
+      }
+    }, delayMs);
+  }
+
+  return true;
+}
+
 export async function triggerNativeHaptic(pattern: 'tap' | 'pr' | 'rest_done'): Promise<boolean> {
   const plugins = getCapacitorPlugins();
   if (plugins?.Haptics) {

@@ -6,9 +6,10 @@ import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Tabs, TabsList, TabsTrigger } from '../../components/ui/Tabs';
 import { format, subDays, startOfDay, formatISO } from 'date-fns';
-import { Flame, TrendingUp, Activity, Trophy, ArrowUp, Zap, Ruler, Calendar, Dumbbell, Gauge, Download, Share2 } from 'lucide-react';
+import { Flame, TrendingUp, Activity, Trophy, ArrowUp, Zap, Ruler, Calendar, Dumbbell, Gauge, Download, Share2, Droplets, Plus, Trash2 } from 'lucide-react';
 import { PremiumIcon, FilledIcon } from '../../components/ui/PremiumIcon';
 import { WorkoutHeatmap } from '../../components/ui/WorkoutHeatmap';
+import { CardioLogModal } from '../../components/ui/CardioLogModal';
 import { MuscleGroupChart, mapToMuscleGroup, getMuscleColor } from '../../components/ui/MuscleGroupChart';
 import { MuscleRecoveryCard } from '../../components/ui/MuscleRecoveryCard';
 import { VolumeLandmarksCard } from '../../components/ui/VolumeLandmarksCard';
@@ -42,6 +43,8 @@ import {
 } from '../../utils/sessionComparison';
 import { downloadCSV, formatSessionsToCSV } from '../../utils/sessionExport';
 import { isWarmupSet, rpeToRir } from '../../utils/strength';
+import { CARDIO_ACTIVITY_META, computeWeeklyCardioSummary } from '../../utils/conditioning';
+import { computeFuelStreaks } from '../../utils/fuelTracker';
 import { getUiVisibility } from '../../utils/uiMode';
 import { generateId } from '../../utils/uuid';
 import type { FormReview, WorkoutSession } from '../../types';
@@ -76,6 +79,9 @@ export function AnalyticsPage() {
   const goals = useAppStore((s) => s.goals);
   const progressPhotos = useAppStore((s) => s.progressPhotos);
   const formReviews = useAppStore((s) => s.formReviews);
+  const cardioLogs = useAppStore((s) => s.cardioLogs);
+  const dailyFuelLogs = useAppStore((s) => s.dailyFuelLogs);
+  const deleteCardioLog = useAppStore((s) => s.deleteCardioLog);
   const deleteFormReview = useAppStore((s) => s.deleteFormReview);
   const updateSettings = useAppStore((s) => s.updateSettings);
   const settings = useAppStore((s) => s.settings);
@@ -108,6 +114,7 @@ export function AnalyticsPage() {
   const [activeFormReview, setActiveFormReview] = useState<FormReview | null>(null);
   const [isFormCompareOpen, setIsFormCompareOpen] = useState(false);
   const [isVideoUploadOpen, setIsVideoUploadOpen] = useState(false);
+  const [isCardioModalOpen, setIsCardioModalOpen] = useState(false);
 
   useEffect(() => { if (!isHydrated) hydrate(); }, [hydrate, isHydrated]);
 
@@ -187,6 +194,14 @@ export function AnalyticsPage() {
   const strengthForecasts = useMemo(
     () => forecastStrengthGoals(sessions, goals, strengthStandards, { unit }),
     [sessions, goals, strengthStandards, unit],
+  );
+  const weeklyCardio = useMemo(
+    () => computeWeeklyCardioSummary(cardioLogs),
+    [cardioLogs],
+  );
+  const fuelStreaks = useMemo(
+    () => computeFuelStreaks(dailyFuelLogs, settings?.hydrationGoalMl || 3000),
+    [dailyFuelLogs, settings?.hydrationGoalMl],
   );
 
   const handleQuickSaveBodyweight = async (value: number) => {
@@ -478,6 +493,121 @@ export function AnalyticsPage() {
             </>
           )}
           
+          {/* Cardio & Conditioning (7 days) */}
+          <div className="mb-4 mt-8 flex items-center justify-between gap-2">
+            <h2 className="text-xl font-bold flex items-center gap-2">
+              <FilledIcon icon={Activity} size={20} className="text-sky-400" /> Cardio &amp; Conditioning (7d)
+            </h2>
+            <button
+              type="button"
+              onClick={() => setIsCardioModalOpen(true)}
+              className="inline-flex items-center gap-1 rounded-xl border border-sky-500/35 bg-sky-500/15 px-3 py-1.5 text-xs font-bold text-sky-700 dark:text-sky-300 hover:bg-sky-500/25 cursor-pointer"
+            >
+              <Plus size={13} /> Log Cardio
+            </button>
+          </div>
+          <Card className="p-4 mb-6 space-y-3">
+            <div className="grid grid-cols-3 gap-2">
+              <div className="rounded-xl border border-content/8 bg-page/25 p-2.5 text-center">
+                <span className="block text-[9px] font-bold uppercase tracking-wider text-muted">
+                  Weekly Mins
+                </span>
+                <p className="mt-0.5 font-mono text-lg font-black text-sky-700 dark:text-sky-300 tabular-nums">
+                  {weeklyCardio.totalMinutes}m
+                </p>
+                <span className="text-[10px] text-muted">{weeklyCardio.sessionCount} sessions</span>
+              </div>
+              <div className="rounded-xl border border-content/8 bg-page/25 p-2.5 text-center">
+                <span className="block text-[9px] font-bold uppercase tracking-wider text-muted">
+                  Zone 2 / HIIT
+                </span>
+                <p className="mt-0.5 font-mono text-sm font-black text-emerald-700 dark:text-emerald-300 tabular-nums">
+                  {weeklyCardio.zone2Minutes}m / {weeklyCardio.hiitMinutes}m
+                </p>
+                <span className="text-[10px] text-muted">Intensity split</span>
+              </div>
+              <div className="rounded-xl border border-content/8 bg-page/25 p-2.5 text-center">
+                <span className="block text-[9px] font-bold uppercase tracking-wider text-muted">
+                  Est. Burn
+                </span>
+                <p className="mt-0.5 font-mono text-lg font-black text-orange-700 dark:text-orange-300 tabular-nums">
+                  {weeklyCardio.totalCalories}
+                </p>
+                <span className="text-[10px] text-muted">
+                  {weeklyCardio.totalDistanceKm > 0 ? `${weeklyCardio.totalDistanceKm} km` : 'kcal'}
+                </span>
+              </div>
+            </div>
+
+            {cardioLogs.length > 0 && (
+              <div className="divide-y divide-content/5 border-t border-content/10 pt-2">
+                {[...cardioLogs]
+                  .sort((a, b) => b.date - a.date)
+                  .slice(0, 4)
+                  .map((c) => {
+                    const label = CARDIO_ACTIVITY_META.find((m) => m.id === c.activity)?.label || c.activity;
+                    return (
+                      <div key={c.id} className="flex items-center justify-between gap-2 py-2 first:pt-1 last:pb-0 text-xs">
+                        <div className="min-w-0">
+                          <p className="font-bold text-content truncate">
+                            {label} · {c.durationMinutes} min
+                            {c.distanceKm ? ` · ${c.distanceKm} km` : ''}
+                          </p>
+                          <p className="text-[11px] text-muted">
+                            {format(c.date, 'MMM d')} · {c.intensity.toUpperCase()}
+                            {c.note ? ` · ${c.note}` : ''}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await deleteCardioLog(c.id);
+                            toast.success('Cardio entry deleted');
+                          }}
+                          aria-label="Delete cardio entry"
+                          className="shrink-0 p-1.5 text-muted hover:text-red-500 cursor-pointer"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    );
+                  })}
+              </div>
+            )}
+          </Card>
+
+          {/* Daily Hydration & Fuel Streak Summary */}
+          <Card className="p-4 mb-8">
+            <div className="flex items-center gap-2 mb-3">
+              <Droplets size={16} className="text-sky-500" />
+              <h3 className="text-sm font-extrabold text-content">
+                {ui.showFuelMacroAndSupplements ? 'Hydration & Fuel Streaks (7d)' : 'Hydration Consistency (7d)'}
+              </h3>
+            </div>
+            <div className={`grid gap-2 ${ui.showFuelMacroAndSupplements ? 'grid-cols-3' : 'grid-cols-2'}`}>
+              <div className="rounded-xl border border-content/8 bg-page/25 p-2.5 text-center">
+                <span className="block text-[9px] font-bold uppercase tracking-wider text-muted">Avg Water</span>
+                <p className="mt-0.5 font-mono text-base font-black text-sky-700 dark:text-sky-300 tabular-nums">
+                  {(fuelStreaks.avgWater7dMl / 1000).toFixed(1)}L
+                </p>
+              </div>
+              <div className="rounded-xl border border-content/8 bg-page/25 p-2.5 text-center">
+                <span className="block text-[9px] font-bold uppercase tracking-wider text-muted">Water Streak</span>
+                <p className="mt-0.5 font-mono text-base font-black text-emerald-700 dark:text-emerald-300 tabular-nums">
+                  {fuelStreaks.hydrationStreakDays}d
+                </p>
+              </div>
+              {ui.showFuelMacroAndSupplements && (
+                <div className="rounded-xl border border-content/8 bg-page/25 p-2.5 text-center">
+                  <span className="block text-[9px] font-bold uppercase tracking-wider text-muted">Creatine / Pro</span>
+                  <p className="mt-0.5 font-mono text-base font-black text-amber-800 dark:text-amber-300 tabular-nums">
+                    {fuelStreaks.creatineStreakDays}d · {fuelStreaks.avgProtein7dGrams}g
+                  </p>
+                </div>
+              )}
+            </div>
+          </Card>
+
           {/* Body Measurements Chart */}
           <h2 className="text-xl font-bold mb-4 mt-8 flex items-center gap-2">
             <FilledIcon icon={Ruler} size={20} className="text-blue-400" /> Body Measurements
@@ -935,6 +1065,10 @@ export function AnalyticsPage() {
           }}
         />
       </React.Suspense>
+      <CardioLogModal
+        isOpen={isCardioModalOpen}
+        onClose={() => setIsCardioModalOpen(false)}
+      />
     </PullToRefresh>
   );
 }

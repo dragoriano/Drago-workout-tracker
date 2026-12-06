@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Dumbbell, Flame, Trophy, ArrowRight, Clock, BarChart3, Ruler, Zap, Target, Share2 } from 'lucide-react';
+import { Activity, Dumbbell, Flame, Trophy, ArrowRight, Clock, BarChart3, Ruler, Zap, Target, Share2 } from 'lucide-react';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
@@ -7,7 +7,11 @@ import { Progress } from '../../components/ui/Progress';
 import { useNavigate } from 'react-router-dom';
 import { WORKOUT_QUOTES } from '../../data/quotes';
 import { MeasurementModal } from '../../components/ui/MeasurementModal';
+import { CardioLogModal } from '../../components/ui/CardioLogModal';
+import { WeeklyScheduleCard } from '../../components/ui/WeeklyScheduleCard';
 import { computeStreaks, flattenPRs } from '../../utils/analytics';
+import { applyFuelPatch, computeFuelStreaks, getTodayFuelLog } from '../../utils/fuelTracker';
+import { resolveScheduledDayForDate, toLocalDateKey } from '../../utils/weeklySchedule';
 import { computeMeasurementTrend } from '../../utils/bodyTrends';
 import { computeGoalProgressPercent } from '../../utils/goalsSync';
 import {
@@ -49,6 +53,10 @@ export function HomePage() {
   const goals = useAppStore((s) => s.goals);
   const customExercises = useAppStore((s) => s.customExercises);
   const readinessCheckins = useAppStore((s) => s.readinessCheckins);
+  const dailyFuelLogs = useAppStore((s) => s.dailyFuelLogs);
+  const cardioLogs = useAppStore((s) => s.cardioLogs);
+  const saveDailyFuelLog = useAppStore((s) => s.saveDailyFuelLog);
+  const saveProgram = useAppStore((s) => s.saveProgram);
   const isHydrated = useAppStore((s) => s.isHydrated);
   const hydrate = useAppStore((s) => s.hydrate);
 
@@ -56,6 +64,7 @@ export function HomePage() {
   const [quote, setQuote] = useState('');
   const [selectedDayId, setSelectedDayId] = useState<string | null>(null);
   const [isMeasurementModalOpen, setIsMeasurementModalOpen] = useState(false);
+  const [isCardioModalOpen, setIsCardioModalOpen] = useState(false);
   const [isWeeklyDigestOpen, setIsWeeklyDigestOpen] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
 
@@ -67,8 +76,23 @@ export function HomePage() {
         ? programs[0]
         : null;
 
+  const todayScheduledDay = React.useMemo(
+    () => resolveScheduledDayForDate(nextProgram),
+    [nextProgram],
+  );
+
   const suggestedDayId = React.useMemo(() => {
     if (!nextProgram || !nextProgram.days || nextProgram.days.length === 0) return null;
+
+    if (todayScheduledDay) {
+      const todayKey = toLocalDateKey();
+      const completedToday = sessions.some(
+        (s) => s.programId === nextProgram.id && s.date && toLocalDateKey(s.date) === todayKey,
+      );
+      if (!completedToday) {
+        return todayScheduledDay.id;
+      }
+    }
 
     const programSessions = sessions
       .filter((s) => s.programId === nextProgram.id && s.date)
@@ -84,7 +108,7 @@ export function HomePage() {
     }
 
     return nextProgram.days[0].id;
-  }, [nextProgram, sessions]);
+  }, [nextProgram, sessions, todayScheduledDay]);
 
   useEffect(() => {
     setQuote(WORKOUT_QUOTES[Math.floor(Math.random() * WORKOUT_QUOTES.length)]);
@@ -185,6 +209,12 @@ export function HomePage() {
     [bwKg, mesocycleProgress?.config.goalFocus, weeklySessions.length],
   );
 
+  const hydrationGoalMl = settings?.hydrationGoalMl || 3000;
+  const todayFuel = React.useMemo(() => getTodayFuelLog(dailyFuelLogs), [dailyFuelLogs]);
+  const fuelStreaks = React.useMemo(
+    () => computeFuelStreaks(dailyFuelLogs, hydrationGoalMl),
+    [dailyFuelLogs, hydrationGoalMl],
+  );
   const unit = settings?.weightUnit || 'kg';
   const ui = getUiVisibility(settings);
 
@@ -291,9 +321,11 @@ export function HomePage() {
               <div className="min-w-0 space-y-2.5">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <Badge variant="primary">{nextProgram ? nextProgram.name : 'No Program'}</Badge>
-                  {suggestedDayId === nextDay?.id && (
+                  {todayScheduledDay && nextDay?.id === todayScheduledDay.id ? (
+                    <Badge variant="success">Scheduled Today</Badge>
+                  ) : suggestedDayId === nextDay?.id ? (
                     <Badge variant="success">Suggested Next</Badge>
-                  )}
+                  ) : null}
                   {nextDayReadiness &&
                     nextDayReadiness.targetMuscles.length > 0 &&
                     (nextDayReadiness.fatiguedMuscles.length > 0 ? (
@@ -341,26 +373,54 @@ export function HomePage() {
             </div>
           </Card>
 
-          {/* Quick Freestyle Launcher */}
-          <button
-            type="button"
-            onClick={() => navigate('/quick-workout')}
-            className="liquid-glass liquid-glass-interactive flex min-h-[56px] w-full items-center justify-between gap-3 rounded-2xl px-4 py-3 text-left active:scale-[0.99] cursor-pointer"
-          >
-            <div className="flex min-w-0 items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-400">
-                <Zap size={18} />
+          {/* Quick Freestyle + Cardio / Mobility Launchers */}
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={() => navigate('/quick-workout')}
+              className="liquid-glass liquid-glass-interactive flex min-h-[58px] items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-left active:scale-[0.98] cursor-pointer"
+            >
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-600 dark:text-emerald-400">
+                <Zap size={17} />
               </div>
               <div className="min-w-0">
-                <p className="text-sm font-bold text-content">Quick Freestyle Workout</p>
-                <p className="truncate text-xs text-muted">
-                  Train ad-hoc without a program or pick recovered muscles
-                </p>
+                <p className="text-xs font-extrabold text-content leading-tight">Quick Workout</p>
+                <p className="truncate text-[10px] text-muted">Ad-hoc lifts</p>
               </div>
-            </div>
-            <ArrowRight size={16} className="shrink-0 text-muted" />
-          </button>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsCardioModalOpen(true)}
+              className="liquid-glass liquid-glass-interactive flex min-h-[58px] items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-left active:scale-[0.98] cursor-pointer"
+            >
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-500/20 text-sky-700 dark:text-sky-400">
+                <Activity size={17} />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-extrabold text-content leading-tight">Cardio / HIIT</p>
+                <p className="truncate text-[10px] text-muted">Zone 2 &amp; runs</p>
+              </div>
+            </button>
+          </div>
         </section>
+
+        {/* Weekly Schedule Strip */}
+        {nextProgram && (
+          <WeeklyScheduleCard
+            program={nextProgram}
+            sessions={sessions}
+            cardioLogs={cardioLogs}
+            onSaveSchedule={async (weekdaySchedule) => {
+              await saveProgram({
+                ...nextProgram,
+                weekdaySchedule,
+                updatedAt: Date.now(),
+              });
+            }}
+            onStartDay={(dayId) => navigate(`/workout/${nextProgram.id}/${dayId}`)}
+          />
+        )}
 
         {/* Active Mesocycle Progress Banner */}
         {ui.showMesocycleBanner && nextProgram && mesocycleProgress && (
@@ -574,13 +634,20 @@ export function HomePage() {
             </Button>
           </Card>
 
-          {ui.showNutritionTargets && (
-            <NutritionTargetsCard
-              targets={nutritionTargets}
-              bodyweightLabel={bwKg ? `${bwKg.rawValue} ${bwKg.rawUnit}` : null}
-              onLogWeight={() => setIsMeasurementModalOpen(true)}
-            />
-          )}
+          <NutritionTargetsCard
+            targets={nutritionTargets}
+            bodyweightLabel={bwKg ? `${bwKg.rawValue} ${bwKg.rawUnit}` : null}
+            onLogWeight={() => setIsMeasurementModalOpen(true)}
+            todayLog={todayFuel}
+            hydrationGoalMl={hydrationGoalMl}
+            streaks={fuelStreaks}
+            showMacrosAndSupplements={ui.showFuelMacroAndSupplements}
+            onUpdateFuel={async (delta) => {
+              const latestToday = getTodayFuelLog(useAppStore.getState().dailyFuelLogs);
+              const updated = applyFuelPatch(latestToday, delta);
+              await saveDailyFuelLog(updated);
+            }}
+          />
 
           {topGoal ? (
             <Card
@@ -637,6 +704,11 @@ export function HomePage() {
           setIsMeasurementModalOpen(false);
           hydrate();
         }}
+      />
+
+      <CardioLogModal
+        isOpen={isCardioModalOpen}
+        onClose={() => setIsCardioModalOpen(false)}
       />
 
       {isWeeklyDigestOpen && (

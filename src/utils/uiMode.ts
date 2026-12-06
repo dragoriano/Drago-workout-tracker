@@ -32,6 +32,7 @@ export interface UiVisibility {
   showMesocycleBanner: boolean;
   showReadinessCheckin: boolean;
   showNutritionTargets: boolean;
+  showFuelMacroAndSupplements: boolean;
   showVolumeLandmarksPulse: boolean;
   // Active Session
   showMesocycleHeaderBanner: boolean;
@@ -80,6 +81,7 @@ export function getUiVisibility(settings?: Pick<AppSettings, 'uiMode'> | null): 
     showMesocycleBanner: isPro,
     showReadinessCheckin: isPro,
     showNutritionTargets: isPro,
+    showFuelMacroAndSupplements: isPro,
     showVolumeLandmarksPulse: isPro,
     // Active Session
     showMesocycleHeaderBanner: isPro,

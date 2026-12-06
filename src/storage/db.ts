@@ -2,7 +2,9 @@ import { openDB, DBSchema, IDBPDatabase } from 'idb';
 import {
   Analytics,
   AppSettings,
+  CardioLog,
   CustomExercise,
+  DailyFuelLog,
   FormReview,
   Goal,
   Measurement,
@@ -71,10 +73,24 @@ interface WorkoutDB extends DBSchema {
       'by-exercise': string;
     };
   };
+  dailyFuelLogs: {
+    key: string;
+    value: DailyFuelLog;
+    indexes: {
+      'by-date': number;
+    };
+  };
+  cardioLogs: {
+    key: string;
+    value: CardioLog;
+    indexes: {
+      'by-date': number;
+    };
+  };
 }
 
 const DB_NAME = 'dragoriano-workout-tracker';
-const DB_VERSION = 6;
+const DB_VERSION = 7;
 export const MAX_STORED_FORM_VIDEO_CLIPS = 15;
 
 export function getVideoClipIdsToPrune(
@@ -153,6 +169,16 @@ export const initDB = () => {
           fStore.createIndex('by-date', 'date');
           fStore.createIndex('by-session', 'sessionId');
           fStore.createIndex('by-exercise', 'exerciseId');
+        }
+
+        if (!db.objectStoreNames.contains('dailyFuelLogs')) {
+          const fuelStore = db.createObjectStore('dailyFuelLogs', { keyPath: 'dateKey' });
+          fuelStore.createIndex('by-date', 'date');
+        }
+
+        if (!db.objectStoreNames.contains('cardioLogs')) {
+          const cardioStore = db.createObjectStore('cardioLogs', { keyPath: 'id' });
+          cardioStore.createIndex('by-date', 'date');
         }
       },
     });
@@ -363,6 +389,34 @@ export const db = {
   async deleteFormReview(id: string) {
     const db = await initDB();
     await db.delete('formReviews', id);
+  },
+
+  async getDailyFuelLogs(): Promise<DailyFuelLog[]> {
+    const db = await initDB();
+    const list = await db.getAll('dailyFuelLogs');
+    return list.sort((a, b) => b.date - a.date);
+  },
+  async saveDailyFuelLog(log: DailyFuelLog) {
+    const db = await initDB();
+    await db.put('dailyFuelLogs', log);
+  },
+  async deleteDailyFuelLog(dateKey: string) {
+    const db = await initDB();
+    await db.delete('dailyFuelLogs', dateKey);
+  },
+
+  async getCardioLogs(): Promise<CardioLog[]> {
+    const db = await initDB();
+    const list = await db.getAll('cardioLogs');
+    return list.sort((a, b) => b.date - a.date);
+  },
+  async saveCardioLog(log: CardioLog) {
+    const db = await initDB();
+    await db.put('cardioLogs', log);
+  },
+  async deleteCardioLog(id: string) {
+    const db = await initDB();
+    await db.delete('cardioLogs', id);
   },
 
   async clearAll() {

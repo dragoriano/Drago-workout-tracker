@@ -1,10 +1,14 @@
-# Dragoriano Workout Tracker (`v2.5.2`)
+# Dragoriano Workout Tracker (`v2.6.0`)
 
 Offline-first gym workout tracker built with React 19, TypeScript, Vite 6, Tailwind CSS v4, Three.js, Framer Motion, Zustand, and IndexedDB v6 (`idb`), with optional Supabase cloud backup, GitHub Pages PWA deployment, and Capacitor 8 Android packaging.
 
 ## Features
 
-- **Crystal Refractive Liquid Glass UI (`v2.5.1`)**: High-saturation (`220–240%`) refractive glass cards, floating capsule bottom dock with spring-animated active frosted pill (`layoutId`), SVG `<feDisplacementMap>` liquid-lens curved edge refraction on Chromium/Android WebView (with CSS GPU blur fallback on Safari), and crisp Dark & Light mode contrast.
+- **Weekly Schedule Planner & Smart Reminders (`v2.6.0`)**: Pin program days to Monday–Sunday weekdays, track adherence (`completed / planned`), auto-queue **Scheduled Today** workouts on Home, and enable local **Workout Reminders** at your chosen time.
+- **Interactive Fuel, Hydration & Supplement Tracker (`v2.6.0`)**: 1-tap `+250ml / +500ml` hydration logging with daily goal progress & streaks in both UI modes, plus Protein/Calories progress bars and 1-tap **Creatine 5g** streak logging in Pro UI.
+- **Hands-Free Gym Companion (`v2.6.0`)**: On-device Web Speech **Voice Set Logging** (*"80 kg for 8 reps, RPE 8"*, *"rest 90"*, *"done"*) with Beginner/Pro effort awareness, paired with a collapsible **Mini-Pill Rest Timer** overlay.
+- **Cardio, Conditioning & 5-Min Guided Mobility Warm-Up (`v2.6.0`)**: Dedicated **Cardio / HIIT** session logging (`Run`, `Walk`, `Cycle`, `Row`, `HIIT`, `Stair Climber`, `Mobility`) with 7-day Analytics summaries, plus an interactive **5-Min Mobility Warm-Up** countdown modal inside active workouts.
+- **Crystal Refractive Liquid Glass UI (`v2.5.2`)**: High-saturation (`220–240%`) refractive glass cards, floating capsule bottom dock with spring-animated active frosted pill (`layoutId`), SVG `<feDisplacementMap>` liquid-lens curved edge refraction on Chromium/Android WebView (with CSS GPU blur fallback on Safari), and crisp Dark & Light mode contrast.
 - **Beginner UI vs. Pro UI Mode (`v2.5.0`)**: Instant interface selector in **Settings** and **Onboarding** letting lifters toggle between a clean, guided **Beginner UI** (3-column Weight/Reps/✓ logger, core streaks, recovery body map, and Form Cam/Plate Calc access) and full-power **Pro UI** (RPE/RIR, W/D/F sets, MEV/MAV/MRV landmarks, mesocycle planning, Readiness Auto-Tune, and pro telemetry) — zero data loss and independent of Training Experience.
 - **Experience-Calibrated Programs, Curated Blueprints & Equipment Profiles (`v2.4.0`)**: New **Beginner | Intermediate | Pro** training-level calibration & **Gym Equipment Filter** (`Full Gym`, `Dumbbells + Bench`, `Home Gym`, `Calisthenics`) across both the AI-Guided Setup Wizard and 8 periodized **Curated Blueprints** (`PPL 6-Day`, `Upper/Lower 4-Day`, `Full Body 3-Day`, `5/3/1 Strength Wave`, `GZCLP Tiered Linear`, `Powerbuilding 5-Day`, `Dumbbell-Only Hypertrophy`, `Weighted Calisthenics & Dips`).
 - **Weekly Volume Landmarks (`MEV / MAV / MRV`) (`v2.4.0`)**: Track 7-day effective hard working sets (`+1.0` primary, `+0.5` secondary) calibrated to your experience level in Analytics & Home, with 1-tap **Train Under-MEV** Quick Freestyle launches and MRV overreach alerts.
@@ -64,7 +68,7 @@ Offline-first gym workout tracker built with React 19, TypeScript, Vite 6, Tailw
 | :--- | :--- |
 | `npm run dev` | Start Vite dev server on port `3000` |
 | `npm run lint` | Run TypeScript type check (`tsc --noEmit`) |
-| `npm test` | Run unit tests via `tsx --test` (179 tests across 76 suites) |
+| `npm test` | Run unit tests via `tsx --test` (192 tests across 80 suites) |
 | `npm run build` | Build production web PWA bundle into `dist/` |
 | `npm run build:android` | Build Android web assets (`--mode android`) and run `npx cap sync` |
 | `npm run preview` | Preview the built `dist/` bundle locally |

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
-import { Calculator, ChevronLeft, RotateCcw, Dumbbell, CheckCircle2, Trophy, X, Edit2, Plus, Zap, Sparkles, Timer } from 'lucide-react';
+import { Calculator, ChevronLeft, RotateCcw, Dumbbell, CheckCircle2, Trophy, X, Edit2, Plus, Zap, Sparkles, Timer, Flame } from 'lucide-react';
 import type { Exercise, ExerciseTrackingMode, FormReview, Set, WorkoutSession } from '../../types';
 import { motion, AnimatePresence, Reorder } from 'framer-motion';
 import confetti from 'canvas-confetti';
@@ -95,9 +95,13 @@ import {
 } from '../../utils/strength';
 import { applyWarmupSets, generateWarmupSets } from '../../utils/warmupGenerator';
 import { getUiVisibility } from '../../utils/uiMode';
+import { suggestWarmupRoutine } from '../../utils/conditioning';
+import type { ParsedVoiceCommand } from '../../utils/voiceSetParser';
 import { WorkoutBlock } from './components/SessionExerciseCard';
 import { RestTimerOverlay } from './components/RestTimerOverlay';
 import { QuickAddExerciseModal } from './components/QuickAddExerciseModal';
+import { VoiceLogButton } from './components/VoiceLogButton';
+import { WarmupMobilityModal } from './components/WarmupMobilityModal';
 
 export { computeSmartSets };
 
@@ -161,6 +165,7 @@ export function WorkoutSessionPage() {
   const [expandedExercises, setExpandedExercises] = useState<Record<string, boolean>>({});
 
   const [noteConfig, setNoteConfig] = useState<{isOpen: boolean, exerciseId: string, initialValue: string} | null>(null);
+  const [isWarmupModalOpen, setIsWarmupModalOpen] = useState(false);
   const [techniqueExerciseId, setTechniqueExerciseId] = useState<string | null>(null);
   const [swapConfig, setSwapConfig] = useState<{isOpen: boolean, exercise: Exercise} | null>(null);
   const [chartConfig, setChartConfig] = useState<{isOpen: boolean, exercise: Exercise | null}>({isOpen: false, exercise: null});
@@ -762,6 +767,43 @@ export function WorkoutSessionPage() {
     toast.success(`Logged Form ${review.overallScore}% (${review.repCount} reps)`);
   };
 
+  const handleVoiceCommand = (cmd: ParsedVoiceCommand) => {
+    if (cmd.kind === 'start_rest') {
+      const activeEx = exercises.find((e) => expandedExercises[e.id]) ?? exercises[0];
+      startRestTimer(cmd.seconds, activeEx?.name || 'Recovery');
+      toast.success(cmd.summary);
+      return;
+    }
+
+    const activeEx =
+      exercises.find((e) => expandedExercises[e.id] && e.sets.some((s) => !s.completed)) ??
+      exercises.find((e) => e.sets.some((s) => !s.completed)) ??
+      exercises[0];
+
+    if (!activeEx) {
+      toast.info('Add an exercise first before logging a set.');
+      return;
+    }
+
+    const targetSet = activeEx.sets.find((s) => !s.completed) ?? activeEx.sets[activeEx.sets.length - 1];
+    if (!targetSet) return;
+
+    if (cmd.kind === 'complete_set') {
+      handleToggleSet(activeEx.id, targetSet.id);
+      toast.success(`${activeEx.name}: ${cmd.summary}`);
+      return;
+    }
+
+    if (cmd.kind === 'log_set') {
+      const patch: Partial<Set> = {};
+      if (cmd.weight !== undefined) patch.weight = cmd.weight;
+      if (cmd.reps !== undefined) patch.reps = cmd.reps;
+      if (cmd.rpe !== undefined && ui.showEffortColumn) patch.rpe = cmd.rpe;
+      handleToggleSet(activeEx.id, targetSet.id, patch);
+      toast.success(`${activeEx.name}: Logged ${cmd.summary}`);
+    }
+  };
+
   const handleOpenPlateCalc = (e: React.MouseEvent, ex: Exercise) => {
     e.stopPropagation();
     const nextWorking = ex.sets.find((s) => !s.completed && !isWarmupSet(s) && s.weight > 0);
@@ -1118,6 +1160,11 @@ export function WorkoutSessionPage() {
               </p>
             </div>
             <div className="flex shrink-0 items-center justify-end gap-1">
+              <VoiceLogButton
+                defaultUnit={settings?.weightUnit === 'lbs' ? 'lbs' : 'kg'}
+                allowEffort={ui.showEffortColumn}
+                onCommand={handleVoiceCommand}
+              />
               <button
                 type="button"
                 onClick={() => {
@@ -1208,6 +1255,18 @@ export function WorkoutSessionPage() {
         )}
 
         <main className="w-full flex-1 overflow-y-auto overscroll-y-contain overflow-x-hidden p-4 pb-44">
+        {exercises.length > 0 && (
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setIsWarmupModalOpen(true)}
+              className="liquid-glass liquid-glass-interactive inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold text-amber-700 dark:text-amber-300 cursor-pointer"
+            >
+              <Flame size={13} className="text-amber-500" />
+              <span>5-Min Mobility Warm-Up</span>
+            </button>
+          </div>
+        )}
         {isFreestyle && exercises.length === 0 ? (
           targetMuscles.length > 0 ? (
             <div className="liquid-glass-strong rounded-3xl border border-primary-500/25 p-6 text-center space-y-4 mt-4">
@@ -1766,6 +1825,17 @@ export function WorkoutSessionPage() {
         readyMuscles={muscleRecovery}
         initialFilterMuscle={targetMuscles[0] || ''}
         onAddExercise={handleAddSessionExercise}
+      />
+      <WarmupMobilityModal
+        isOpen={isWarmupModalOpen}
+        onClose={() => setIsWarmupModalOpen(false)}
+        initialRoutineId={
+          suggestWarmupRoutine(
+            day?.name || freestyleName,
+            exercises.map((e) => e.primaryMuscle || '').filter(Boolean),
+          ).id
+        }
+        soundEnabled={Boolean(settings?.soundEnabled ?? true)}
       />
       {showOverloadWarning && <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-4 backdrop-blur-md">
         <div className="liquid-glass-strong w-full max-w-sm rounded-3xl p-6 text-center border-amber-500/30">

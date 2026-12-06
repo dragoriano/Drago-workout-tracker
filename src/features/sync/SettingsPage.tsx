@@ -4,7 +4,12 @@ import {
   TrendingDown, Download, RefreshCw, Trash2, ChevronRight, X, QrCode, Upload, Camera, ScanLine, Volume2, ShieldAlert, Activity,
   CloudUpload, CloudDownload, Mic, Calculator, Gauge, FileSpreadsheet, Smartphone, Video, SlidersHorizontal, CheckCircle2
 } from 'lucide-react';
-import { requestRestNotificationPermission } from '../../utils/nativeHardware';
+import {
+  cancelWorkoutReminder,
+  requestRestNotificationPermission,
+  scheduleWorkoutReminder,
+} from '../../utils/nativeHardware';
+import { getNextReminderTimestamp } from '../../utils/weeklySchedule';
 import { PremiumIcon, FilledIcon } from '../../components/ui/PremiumIcon';
 import { QRCodeSVG } from 'qrcode.react';
 import { useNavigate } from 'react-router-dom';
@@ -154,6 +159,8 @@ export function SettingsPage() {
     const customExercises = await db.getCustomExercises();
     const analytics = await db.getAnalytics();
     const settings = await db.getSettings();
+    const dailyFuelLogs = await db.getDailyFuelLogs();
+    const cardioLogs = await db.getCardioLogs();
     
     const data = {
       programs,
@@ -163,6 +170,8 @@ export function SettingsPage() {
       customExercises,
       analytics,
       settings,
+      dailyFuelLogs,
+      cardioLogs,
       exportDate: new Date().toISOString()
     };
     
@@ -226,6 +235,16 @@ export function SettingsPage() {
         if (Array.isArray(data.customExercises)) {
           for (const ce of data.customExercises) {
             await db.saveCustomExercise(ce);
+          }
+        }
+        if (Array.isArray(data.dailyFuelLogs)) {
+          for (const fl of data.dailyFuelLogs) {
+            await db.saveDailyFuelLog(fl);
+          }
+        }
+        if (Array.isArray(data.cardioLogs)) {
+          for (const cl of data.cardioLogs) {
+            await db.saveCardioLog(cl);
           }
         }
         if (data.analytics) await db.saveAnalytics(data.analytics);
@@ -684,6 +703,76 @@ export function SettingsPage() {
                   />
                 </div>
               )}
+              <div className="p-4 space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <PremiumIcon icon={BellRing} color="emerald" variant="soft" size="sm" />
+                    <div>
+                      <h3 className="font-bold text-content">Workout Reminders</h3>
+                      <p className="text-xs text-muted">Notify on scheduled training days</p>
+                    </div>
+                  </div>
+                  <Switch
+                    checked={!!settings.workoutReminderEnabled}
+                    onChange={async (c) => {
+                      const activeProg =
+                        programs.find((p) => p.status === 'active') || programs[0] || null;
+                      if (c) {
+                        const granted = await requestRestNotificationPermission();
+                        if (!granted) {
+                          toast.error('Notification permission denied in browser/device settings');
+                          await updateSetting('workoutReminderEnabled', false);
+                          return;
+                        }
+                        const ts = getNextReminderTimestamp(
+                          settings.workoutReminderTime || '18:00',
+                          activeProg,
+                        );
+                        if (ts) {
+                          await scheduleWorkoutReminder(
+                            ts,
+                            'Time to Train',
+                            activeProg
+                              ? `${activeProg.name} session is ready.`
+                              : 'Keep your training streak alive!',
+                          );
+                        }
+                        toast.success(`Workout reminders set for ${settings.workoutReminderTime || '18:00'}`);
+                      } else {
+                        await cancelWorkoutReminder();
+                      }
+                      await updateSetting('workoutReminderEnabled', c);
+                    }}
+                  />
+                </div>
+                {settings.workoutReminderEnabled && (
+                  <div className="flex items-center justify-between rounded-xl border border-content/10 bg-page/30 px-3 py-2">
+                    <span className="text-xs font-bold text-muted">Reminder Time</span>
+                    <input
+                      type="time"
+                      aria-label="Workout reminder time"
+                      value={settings.workoutReminderTime || '18:00'}
+                      onChange={async (e) => {
+                        const nextTime = e.target.value || '18:00';
+                        await updateSetting('workoutReminderTime', nextTime);
+                        const activeProg =
+                          programs.find((p) => p.status === 'active') || programs[0] || null;
+                        const ts = getNextReminderTimestamp(nextTime, activeProg);
+                        if (ts) {
+                          await scheduleWorkoutReminder(
+                            ts,
+                            'Time to Train',
+                            activeProg
+                              ? `${activeProg.name} session is ready.`
+                              : 'Keep your training streak alive!',
+                          );
+                        }
+                      }}
+                      className="rounded-lg border border-content/15 bg-card px-2.5 py-1 font-mono text-xs font-bold text-content outline-none"
+                    />
+                  </div>
+                )}
+              </div>
             </div>
           </section>
 

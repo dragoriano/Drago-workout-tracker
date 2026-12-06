@@ -1,5 +1,6 @@
+import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { FastForward, Pause, Play, Volume2, VolumeX } from 'lucide-react';
+import { FastForward, Maximize2, Minimize2, Pause, Play, Volume2, VolumeX } from 'lucide-react';
 import { Button } from '../../../components/ui/Button';
 import { Progress } from '../../../components/ui/Progress';
 import { cn } from '../../../utils/cn';
@@ -33,7 +34,15 @@ export function RestTimerOverlay({
   onSelectPreset,
   onSkip,
 }: RestTimerOverlayProps) {
+  const [isMinimized, setIsMinimized] = useState(false);
   const isVisible = restTimer !== null && (restTimer > 0 || isPaused);
+
+  useEffect(() => {
+    if (!isVisible) {
+      setIsMinimized(false);
+    }
+  }, [isVisible]);
+
   const total = Math.max(initialRestTimer || restTimer || 1, 1);
   const remaining = Math.max(0, restTimer ?? 0);
   const pct = Math.max(0, Math.min(100, Math.round((remaining / total) * 100)));
@@ -56,7 +65,76 @@ export function RestTimerOverlay({
   return (
     <AnimatePresence>
       {isVisible && (
+        isMinimized ? (
+          <motion.div
+            key="rest-mini-pill"
+            initial={{ y: 50, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: 50, opacity: 0 }}
+            transition={{ type: 'spring', damping: 24, stiffness: 320 }}
+            className={cn(
+              'liquid-glass-dock fixed bottom-[122px] left-1/2 z-50 flex w-[calc(100%-2rem)] max-w-[428px] -translate-x-1/2 items-center justify-between gap-2 rounded-full px-3 py-2',
+              isFinalTen && 'border-amber-500/45',
+            )}
+          >
+            <button
+              type="button"
+              onClick={() => setIsMinimized(false)}
+              className="flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer"
+              title="Expand rest timer"
+            >
+              <span
+                className={cn(
+                  'shrink-0 rounded-full px-2.5 py-1 font-mono text-xs font-black tabular-nums',
+                  isPaused
+                    ? 'bg-sky-500/20 text-sky-400'
+                    : isFinalTen
+                      ? 'bg-amber-500/20 text-amber-400'
+                      : 'bg-primary-500/20 text-primary-400',
+                )}
+              >
+                {minutes}:{seconds}
+              </span>
+              <span className="truncate text-xs font-bold text-content">
+                {subtitle || 'Rest Timer'}
+              </span>
+            </button>
+            <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                onClick={onSubtract15}
+                className="rounded-full border border-content/15 bg-surface/60 px-2 py-1 font-mono text-[10px] font-bold text-content cursor-pointer"
+              >
+                -15s
+              </button>
+              <button
+                type="button"
+                onClick={onAdd15}
+                className="rounded-full border border-content/15 bg-surface/60 px-2 py-1 font-mono text-[10px] font-bold text-content cursor-pointer"
+              >
+                +15s
+              </button>
+              <button
+                type="button"
+                onClick={onSkip}
+                aria-label="Skip rest timer"
+                className="rounded-full bg-primary-500 px-2.5 py-1 text-[10px] font-black text-white cursor-pointer"
+              >
+                Skip
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsMinimized(false)}
+                aria-label="Expand rest timer"
+                className="flex h-7 w-7 items-center justify-center rounded-full text-muted hover:text-content cursor-pointer"
+              >
+                <Maximize2 size={14} />
+              </button>
+            </div>
+          </motion.div>
+        ) : (
         <motion.div
+          key="rest-full-overlay"
           initial={{ y: 80, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
           exit={{ y: 80, opacity: 0 }}
@@ -159,6 +237,15 @@ export function RestTimerOverlay({
               >
                 {isPaused ? <Play size={17} /> : <Pause size={17} />}
               </button>
+              <button
+                type="button"
+                onClick={() => setIsMinimized(true)}
+                aria-label="Minimize rest timer"
+                title="Minimize to mini pill"
+                className="liquid-btn-glass flex h-10 w-10 items-center justify-center rounded-xl text-muted hover:text-content transition-colors cursor-pointer"
+              >
+                <Minimize2 size={16} />
+              </button>
             </div>
           </div>
 
@@ -217,6 +304,7 @@ export function RestTimerOverlay({
 
           <Progress value={pct} className="mt-2.5 h-1.5" />
         </motion.div>
+        )
       )}
     </AnimatePresence>
   );

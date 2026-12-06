@@ -8,6 +8,7 @@ import { PromptModal } from '../../components/ui/PromptModal';
 import { ConfirmModal } from '../../components/ui/ConfirmModal';
 import { useAppStore } from '../../store/useAppStore';
 import { MesocycleCard } from '../../components/ui/MesocycleCard';
+import { WeeklyScheduleCard } from '../../components/ui/WeeklyScheduleCard';
 import { getExerciseTrackingMode } from '../../utils/exerciseModes';
 import { computeMesocycleProgress } from '../../utils/mesocycle';
 import { cleanupOrphanSupersets, toggleSupersetLink } from '../../utils/supersets';
@@ -470,6 +471,22 @@ export function ProgramDetailsPage() {
               );
             })}
           </div>
+        </div>
+
+        {/* Weekly Schedule Pinning */}
+        <div className="px-4 mb-5">
+          <WeeklyScheduleCard
+            program={program}
+            sessions={sessions}
+            onSaveSchedule={async (weekdaySchedule) => {
+              await saveProgram({
+                ...program,
+                weekdaySchedule,
+                updatedAt: Date.now(),
+              });
+            }}
+            onStartDay={(dayId) => navigate(`/workout/${program.id}/${dayId}`)}
+          />
         </div>
 
         {/* Mesocycle Periodization Planner */}

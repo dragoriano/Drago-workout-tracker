@@ -1,0 +1,83 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import type { WorkoutProgram } from '../types/index.ts';
+import {
+  buildWeekScheduleOverview,
+  getNextReminderTimestamp,
+  resolveScheduledDayForDate,
+  toLocalDateKey,
+} from './weeklySchedule.ts';
+
+const MOCK_PROGRAM: WorkoutProgram = {
+  id: 'prog-1',
+  name: 'PPL Split',
+  theme: 'emerald',
+  status: 'active',
+  createdAt: 1000,
+  updatedAt: 1000,
+  days: [
+    { id: 'd-push', name: 'Push', order: 0, exercises: [] },
+    { id: 'd-pull', name: 'Pull', order: 1, exercises: [] },
+    { id: 'd-legs', name: 'Legs', order: 2, exercises: [] },
+  ],
+  weekdaySchedule: {
+    1: 'd-push', // Monday
+    3: 'd-pull', // Wednesday
+    5: 'd-legs', // Friday
+  },
+};
+
+describe('weeklySchedule helper', () => {
+  it('resolves pinned workout day for a matching weekday and null for rest day', () => {
+    const monday = new Date(2026, 11, 7, 10, 0, 0); // Monday Dec 7 2026
+    const tuesday = new Date(2026, 11, 8, 10, 0, 0); // Tuesday
+
+    assert.equal(resolveScheduledDayForDate(MOCK_PROGRAM, monday)?.id, 'd-push');
+    assert.equal(resolveScheduledDayForDate(MOCK_PROGRAM, tuesday), null);
+  });
+
+  it('builds 7-day Mon-Sun overview with completed, today_due, missed, upcoming, and rest statuses', () => {
+    const wednesday = new Date(2026, 11, 9, 14, 0, 0); // Wednesday Dec 9 2026
+    const mondaySessionDate = new Date(2026, 11, 7, 18, 0, 0).getTime();
+
+    const overview = buildWeekScheduleOverview(
+      MOCK_PROGRAM,
+      [{ date: mondaySessionDate }],
+      [],
+      wednesday,
+    );
+
+    assert.equal(overview.days.length, 7);
+    assert.equal(overview.plannedCount, 3);
+    assert.equal(overview.completedPlannedCount, 1);
+    assert.equal(overview.adherencePct, 33);
+    assert.equal(overview.todayScheduledDay?.id, 'd-pull');
+    assert.equal(overview.todayCompleted, false);
+
+    assert.equal(overview.days[0].status, 'completed'); // Mon
+    assert.equal(overview.days[1].status, 'rest'); // Tue
+    assert.equal(overview.days[2].status, 'today_due'); // Wed
+    assert.equal(overview.days[2].isToday, true);
+    assert.equal(overview.days[4].status, 'upcoming'); // Fri
+  });
+
+  it('marks earlier skipped pinned day as missed', () => {
+    const thursday = new Date(2026, 11, 10, 12, 0, 0);
+    const overview = buildWeekScheduleOverview(MOCK_PROGRAM, [], [], thursday);
+    assert.equal(overview.days[0].status, 'missed'); // Mon
+    assert.equal(overview.days[2].status, 'missed'); // Wed
+  });
+
+  it('computes next scheduled reminder timestamp respecting pinned weekdays and HH:MM', () => {
+    const mondayMorning = new Date(2026, 11, 7, 9, 0, 0); // Mon 09:00
+    const tsSameDay = getNextReminderTimestamp('18:30', MOCK_PROGRAM, mondayMorning);
+    assert.ok(tsSameDay !== null);
+    assert.equal(toLocalDateKey(tsSameDay!), toLocalDateKey(mondayMorning));
+
+    const mondayNight = new Date(2026, 11, 7, 21, 0, 0); // Mon 21:00 -> next pinned is Wed
+    const tsNext = getNextReminderTimestamp('18:30', MOCK_PROGRAM, mondayNight);
+    assert.ok(tsNext !== null);
+    const wednesday = new Date(2026, 11, 9, 18, 30, 0);
+    assert.equal(toLocalDateKey(tsNext!), toLocalDateKey(wednesday));
+  });
+});
