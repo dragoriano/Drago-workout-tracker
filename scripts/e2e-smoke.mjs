@@ -5,7 +5,7 @@ import path from 'node:path';
 
 const PORT = Number(process.env.E2E_PORT || 4210);
 const CDP_PORT = Number(process.env.E2E_CDP_PORT || 9240);
-const RAW_BASE = (process.env.VITE_BASE_PATH || '/dragotracker').replace(/\/+$/, '');
+const RAW_BASE = (process.env.VITE_BASE_PATH || '/').replace(/\/+$/, '');
 const BASE_URL = `http://127.0.0.1:${PORT}${RAW_BASE}`;
 
 const shotsArgIdx = process.argv.indexOf('--shots');
@@ -143,6 +143,10 @@ try {
   await client.connect();
   await client.send('Page.enable');
   await client.send('Runtime.enable');
+  // Exercise the app, not the GPU-dependent 3D launch animation, in headless CI.
+  await client.send('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
+  });
   await client.send('Emulation.setDeviceMetricsOverride', {
     width: 390,
     height: 844,
@@ -150,21 +154,24 @@ try {
     mobile: true,
   });
 
-  const dismissSplash = async () => {
-    for (let i = 0; i < 12; i++) {
-      const hasSplash = await client.eval(
-        `(() => document.body.innerText.includes('TAP ANYWHERE TO SKIP'))()`,
-      );
-      if (!hasSplash) return;
-      await client.clickMouse(195, 760);
-      await new Promise((r) => setTimeout(r, 400));
+  const waitForUI = async (expression, label) => {
+    const end = Date.now() + 20000;
+    while (Date.now() < end) {
+      if (await client.eval(expression)) return;
+      await new Promise((r) => setTimeout(r, 150));
     }
+    throw new Error(`Timed out waiting for ${label}: ${await client.eval('document.body?.innerText?.slice(0, 650)')}`);
   };
 
   const navigateAndWait = async (subpath) => {
     await client.send('Page.navigate', { url: `${BASE_URL}${subpath}` });
-    await new Promise((r) => setTimeout(r, 950));
-    await dismissSplash();
+    await waitForUI(`(() => {
+      const splash = document.querySelector('[aria-label*="Tap anywhere to skip"]');
+      if (splash) { splash.click(); return false; }
+      const text = document.body?.innerText?.trim();
+      return location.pathname === ${JSON.stringify(RAW_BASE + subpath)} &&
+        document.readyState === 'complete' && Boolean(text) && !text.includes('Loading your data...');
+    })()`, 'route ' + subpath);
     await new Promise((r) => setTimeout(r, 350));
   };
 
@@ -184,35 +191,27 @@ try {
 
   // 1. Complete Onboarding
   await navigateAndWait('/');
+  await waitForUI(`/Get Started|Ready to Train/.test(document.body.innerText)`, 'home hydration');
   const hasOnboarding = await client.eval(`(() => document.body.innerText.includes('Get Started'))()`);
+  const clickWhenReady = async (query, label) => {
+    await waitForUI(`(() => {
+      const element = ${query};
+      if (!element || element.disabled) return false;
+      element.click();
+      return true;
+    })()`, label);
+  };
+  const button = (label) => `[...document.querySelectorAll('button')].find(b => b.textContent?.trim() === ${JSON.stringify(label)})`;
+  const card = (label) => `[...document.querySelectorAll('h3')].find(h => h.textContent?.trim() === ${JSON.stringify(label)})?.closest('.liquid-glass')`;
   if (hasOnboarding) {
-    await client.eval(`(() => {
-      [...document.querySelectorAll('button')].find(b => b.textContent?.includes('Get Started'))?.click();
-    })()`);
-    await new Promise((r) => setTimeout(r, 450));
-    await client.eval(`(() => {
-      const card = [...document.querySelectorAll('h3')].find(h => h.textContent?.includes('Build Muscle'));
-      card?.closest('[class*="liquid-glass"]')?.click();
-    })()`);
-    await new Promise((r) => setTimeout(r, 350));
-    await client.eval(`(() => {
-      [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === 'Continue')?.click();
-    })()`);
-    await new Promise((r) => setTimeout(r, 450));
-    await client.eval(`(() => {
-      const exp = [...document.querySelectorAll('h3')].find(h => h.textContent?.trim() === 'Intermediate');
-      exp?.closest('[class*="liquid-glass"]')?.click();
-    })()`);
-    await new Promise((r) => setTimeout(r, 350));
-    await client.eval(`(() => {
-      [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === 'Continue')?.click();
-    })()`);
-    await new Promise((r) => setTimeout(r, 550));
-    await client.eval(`(() => {
-      [...document.querySelectorAll('button')].find(b => b.textContent?.includes('Start this Program'))?.click();
-    })()`);
-    await new Promise((r) => setTimeout(r, 1100));
+    await clickWhenReady(button('Get Started'), 'onboarding start');
+    await clickWhenReady(card('Build Muscle'), 'goal choice');
+    await clickWhenReady(button('Continue'), 'goal continue');
+    await clickWhenReady(card('Intermediate'), 'experience choice');
+    await clickWhenReady(button('Continue'), 'experience continue');
+    await clickWhenReady(button('Start this Program'), 'program choice');
   }
+  await waitForUI(`[...document.querySelectorAll('button')].some(b => b.innerText.includes('Start Workout'))`, 'onboarding to complete');
 
   // Flag Shoulder Joint Guard on Home Readiness Card
   await client.eval(`(() => {
@@ -224,6 +223,7 @@ try {
   // 2. Exercise Library + 1RM & % Calculator Tab
   await navigateAndWait('/exercises');
   await assertNoOverflow('exercises');
+  await waitForUI(`document.body.innerText.includes('Exercise Library') && document.body.innerText.includes('560')`, 'Exercise Library hydration');
   const libOk = await client.eval(`(() => {
     const t = document.body.innerText.toLowerCase();
     return t.includes('suggested for you') && t.includes('560');
@@ -240,6 +240,7 @@ try {
     if (tab) tab.click();
   })()`);
   await new Promise((r) => setTimeout(r, 350));
+  await waitForUI(`document.body.innerText.includes('Epley')`, 'calculator tab');
   const rmTabOk = await client.eval(`(() => {
     const t = document.body.innerText;
     return t.includes('Epley') && t.includes('Brzycki') && t.includes('95%');
@@ -254,6 +255,7 @@ try {
     if (btn) btn.click();
   })()`);
   await new Promise((r) => setTimeout(r, 900));
+  await waitForUI(`[...document.querySelectorAll('button')].some(b => b.innerText.includes('Tempo Cue'))`, 'tempo control');
   await assertNoOverflow('session');
 
   // Toggle Tempo Cue + switch Gear to Dumbbells + Adapt All
@@ -325,7 +327,7 @@ try {
     (e) => e.method === 'Runtime.consoleAPICalled' && e.params?.type === 'error',
   );
   const pageErrors = client.events.filter((e) => e.method === 'Runtime.exceptionThrown');
-  assertTrue(consoleErrors.length === 0, `Console errors detected: ${consoleErrors.length}`);
+  assertTrue(consoleErrors.length === 0, `Console errors detected: ${JSON.stringify(consoleErrors.map((e) => e.params?.args?.map((a) => a.value ?? a.description)))}`);
   assertTrue(pageErrors.length === 0, `Uncaught page errors detected: ${pageErrors.length}`);
 
   console.log(
