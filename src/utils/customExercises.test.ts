@@ -151,7 +151,7 @@ describe('buildFreestyleExercise & buildProgramFromFreestyle', () => {
     assert.equal(built.history.length, 2);
     assert.equal(built.restTimerConfig, 120);
     assert.equal(built.notes, 'Deep stance');
-    assert.deepEqual(built.sets.map((s) => s.weight), [102.5, 102.5]);
+    assert.deepEqual(built.sets.map((s) => s.weight), [105, 105]);
     assert.deepEqual(built.sets.map((s) => s.reps), [10, 10]);
     assert.ok(built.sets.every((s) => !s.completed && s.rpe === undefined));
 

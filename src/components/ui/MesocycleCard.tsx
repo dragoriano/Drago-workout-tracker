@@ -13,9 +13,10 @@ import {
 import { Card } from './Card';
 import { Button } from './Button';
 import { Progress } from './Progress';
-import type { MesocycleConfig, MesocycleFocus, MesocyclePhase } from '../../types';
+import type { EffortScale, MesocycleConfig, MesocycleFocus, MesocyclePhase } from '../../types';
 import {
   createDefaultMesocycle,
+  formatMesocycleTargetEffort,
   MESOCYCLE_FOCUS_LABELS,
   type MesocycleProgressSummary,
   type MesocycleWeekProgress,
@@ -27,6 +28,7 @@ interface MesocycleCardProps {
   programName: string;
   progress: MesocycleProgressSummary | null;
   weightUnit?: 'kg' | 'lbs';
+  effortScale?: EffortScale;
   onOpenProgram?: () => void;
   onSaveMesocycle?: (config: MesocycleConfig | undefined) => Promise<void> | void;
 }
@@ -65,6 +67,7 @@ export const MesocycleCard: React.FC<MesocycleCardProps> = ({
   programName,
   progress,
   weightUnit = 'kg',
+  effortScale = 'rpe' as EffortScale,
   onOpenProgram,
   onSaveMesocycle,
 }) => {
@@ -140,7 +143,7 @@ export const MesocycleCard: React.FC<MesocycleCardProps> = ({
                 </span>
               </div>
               <p className="text-[11px] font-semibold text-muted mt-0.5 tabular-nums">
-                Week {progress.currentWeek}/{progress.config.totalWeeks} · {progress.currentWeekSpec.targetRpeRange}
+                Week {progress.currentWeek}/{progress.config.totalWeeks} · {formatMesocycleTargetEffort(progress.currentWeekSpec.targetRpeRange, effortScale)}
               </p>
             </div>
           </div>
@@ -386,7 +389,7 @@ export const MesocycleCard: React.FC<MesocycleCardProps> = ({
                 inspectedStyle.badge,
               )}
             >
-              {inspectedWeek.targetRpeRange}
+              {formatMesocycleTargetEffort(inspectedWeek.targetRpeRange, effortScale)}
             </span>
           </div>
           <span className="text-[11px] font-semibold text-muted tabular-nums whitespace-nowrap">

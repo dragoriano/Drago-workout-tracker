@@ -29,6 +29,46 @@ export interface ExerciseBenchmarks {
   bestWeightSetLabel: string | null;
 }
 
+export interface RepsToPRTarget {
+  weight: number;
+  repsNeeded: number;
+  targetE1rm: number;
+  currentBestE1rm: number;
+}
+
+/**
+ * Computes the minimum integer reps required at `weight` to beat `historicalBestE1rm`.
+ * Returns null if already beaten this session or if >25 reps would be required.
+ */
+export function computeRepsToBeatPR(
+  weight: number,
+  historicalBestE1rm: number,
+  sessionBestE1rm = 0,
+): RepsToPRTarget | null {
+  if (
+    !Number.isFinite(weight) ||
+    !Number.isFinite(historicalBestE1rm) ||
+    weight <= 0 ||
+    historicalBestE1rm <= 0
+  ) {
+    return null;
+  }
+  if (sessionBestE1rm > historicalBestE1rm) return null;
+
+  for (let r = 1; r <= 25; r++) {
+    const est = calculateEstimated1RM(weight, r);
+    if (est > historicalBestE1rm) {
+      return {
+        weight,
+        repsNeeded: r,
+        targetE1rm: est,
+        currentBestE1rm: historicalBestE1rm,
+      };
+    }
+  }
+  return null;
+}
+
 export interface RecentExerciseSessionSummary {
   sessionId: string;
   date: number;

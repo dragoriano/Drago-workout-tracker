@@ -2,6 +2,7 @@ import type {
   AppSettings,
   Exercise,
   ExerciseTrackingMode,
+  MesocycleFocus,
   PR,
   Set,
   WorkoutDay,
@@ -11,16 +12,28 @@ import {
   calculateSetWorkingVolume,
   getExerciseTrackingMode,
 } from './exerciseModes';
-import type { MesocycleProgressSummary } from './mesocycle';
+import {
+  formatMesocycleTargetEffort,
+  type MesocycleProgressSummary,
+} from './mesocycle';
 import { getEstimatedReadyLabel } from './anatomicalRecovery';
 import {
   resolveExerciseBroadMuscles,
   type BroadMuscleGroup,
   type MuscleRecoveryStatus,
 } from './muscleRecovery';
-import { calculateEstimated1RM, formatEffortLabel, isWarmupSet, isWorkingSet } from './strength';
+import {
+  calculateEstimated1RM,
+  DEFAULT_PLATES,
+  formatEffortLabel,
+  isWarmupSet,
+  isWorkingSet,
+  resolveBarbellWeight,
+  type WeightUnit,
+} from './strength';
 import { computeSupersetMap } from './supersets';
 import { generateId } from './uuid';
+import { getSmallestWeightIncrement, roundToIncrement } from './warmupGenerator';
 
 export type CoachStatus =
   | 'deload_day'
@@ -71,13 +84,16 @@ export interface CoachEvaluation {
   avgRecentRpe: number | null;
   fastTracked: boolean;
   daysSinceLastSession: number | null;
+  resetTargetReps?: number;
   rationale: string;
 }
 
 export interface LiveSetAutoregulation {
+  kind?: 'autoregulate' | 'backoff';
   direction: 'drop' | 'bump';
   nextSetId: string;
   nextSetIndex: number;
+  remainingPendingSetIds: string[];
   currentWeight: number;
   suggestedWeight: number;
   deltaWeight: number;
@@ -100,23 +116,59 @@ export interface PostWorkoutCoachDebrief {
   recoveryNote: string | null;
 }
 
+export function isDumbbellLift(exerciseName: string): boolean {
+  return /\b(dumbbell|dumbbells|db|goblet)\b/i.test(exerciseName);
+}
+
+export function isBarbellLift(exerciseName: string): boolean {
+  const lower = exerciseName.toLowerCase();
+  if (isDumbbellLift(lower)) return false;
+  if (/\b(cable|machine|smith|band|assisted|pec\s*deck|crossover|leg\s*press|hack\s*squat|leg\s*curl|leg\s*extension|pulldown|pushdown|bodyweight)\b/.test(lower)) {
+    return false;
+  }
+  return /\b(barbell|bb|bench\s*press|back\s*squat|front\s*squat|squat|deadlift|trap\s*bar|overhead\s*press|ohp|military\s*press|incline\s*press|decline\s*press|larsen\s*press|pendlay|meadows|bent[\s-]over\s*row|barbell\s*row|hip\s*thrust|good\s*morning|rdl|romanian\s*deadlift|ez[\s-]*bar)\b/.test(
+    lower,
+  );
+}
+
 export function classifyLiftForProgression(exerciseName: string): LiftProgressionClass {
   const lower = exerciseName.toLowerCase();
+  // Classify explicit lower-body compounds BEFORE generic dumbbell/cable checks.
   if (
-    /\b(dumbbell|db|cable|curl|raise|fly|flies|pushdown|extension|kickback|face\s*pull|shrug|calf|calves|pec\s*deck|crossover|preacher|hammer)\b/.test(
-      lower,
-    )
-  ) {
-    return 'dumbbell_isolation';
-  }
-  if (
-    /\b(barbell.*squat|back\s*squat|front\s*squat|deadlift|sumo\s*deadlift|trap\s*bar\s*deadlift|hack\s*squat|leg\s*press)\b/.test(
+    /\b(squat|deadlift|rdl|lunge|split\s*squat|leg\s*press|hack\s*squat|hip\s*thrust|step[\s-]*up|good\s*morning)\b/.test(
       lower,
     )
   ) {
     return 'compound_lower';
   }
+  // Explicit isolation movements always use double progression (8-12 rep range).
+  if (
+    /\b(curl|raise|fly|flies|pushdown|extension|kickback|face\s*pull|shrug|calf|calves|pec\s*deck|crossover|preacher|hammer|adductor|abductor|wrist|reverse\s*curl)\b/.test(
+      lower,
+    )
+  ) {
+    return 'dumbbell_isolation';
+  }
+  // Upper-body compounds (including Dumbbell Bench Press, Dumbbell Row, Cable Row, Lat Pulldown).
+  if (/\b(press|row|pulldown|pull[\s-]*down|pull[\s-]*up|chin[\s-]*up|dip|pullover)\b/.test(lower)) {
+    return 'compound_upper';
+  }
+  if (/\b(dumbbell|dumbbells|db|cable)\b/.test(lower)) {
+    return 'dumbbell_isolation';
+  }
   return 'compound_upper';
+}
+
+export function getTargetRepRange(
+  liftClass: LiftProgressionClass,
+  mesocycleFocus?: MesocycleFocus | null,
+): { min: number; max: number } {
+  if (liftClass === 'dumbbell_isolation') {
+    return { min: 8, max: 12 };
+  }
+  if (mesocycleFocus === 'strength') return { min: 4, max: 6 };
+  if (mesocycleFocus === 'recomp') return { min: 5, max: 8 };
+  return { min: 6, max: 10 };
 }
 
 export function computeSmartWeightIncrement(
@@ -124,9 +176,15 @@ export function computeSmartWeightIncrement(
   settings: AppSettings | null,
   currentWeight = 0,
 ): number {
-  const unit = settings?.weightUnit === 'lbs' ? 'lbs' : 'kg';
+  const unit: WeightUnit = settings?.weightUnit === 'lbs' ? 'lbs' : 'kg';
   const liftClass = classifyLiftForProgression(exerciseName);
 
+  if (isDumbbellLift(exerciseName)) {
+    if (unit === 'lbs') {
+      return currentWeight > 0 && currentWeight < 25 ? 2.5 : 5;
+    }
+    return currentWeight > 0 && currentWeight < 15 ? 1 : 2;
+  }
   if (liftClass === 'compound_lower') {
     return unit === 'lbs' ? 10 : 5;
   }
@@ -137,6 +195,116 @@ export function computeSmartWeightIncrement(
     return currentWeight > 0 && currentWeight < 15 ? 1 : 2;
   }
   return unit === 'lbs' ? 5 : 2.5;
+}
+
+/**
+ * Rounds weights to equipment-loadable steps (barbell plates / dumbbell steps)
+ * when plate or barbell config is present; otherwise falls back to nearest 0.5.
+ */
+export function roundSmartLoad(
+  weight: number,
+  exerciseName: string,
+  settings: AppSettings | null,
+): number {
+  if (!Number.isFinite(weight) || weight <= 0) return 0;
+
+  const hasEquipmentConfig = Boolean(
+    (settings?.availablePlates && settings.availablePlates.length > 0) ||
+      (typeof settings?.barbellWeight === 'number' && settings.barbellWeight > 0),
+  );
+  if (!hasEquipmentConfig) {
+    return roundToHalf(weight);
+  }
+
+  const unit: WeightUnit = settings?.weightUnit === 'lbs' ? 'lbs' : 'kg';
+  if (isDumbbellLift(exerciseName)) {
+    const step = unit === 'lbs' ? (weight < 25 ? 2.5 : 5) : weight < 15 ? 1 : 2;
+    return roundToIncrement(weight, step, 0);
+  }
+
+  if (isBarbellLift(exerciseName)) {
+    const plates =
+      settings?.availablePlates && settings.availablePlates.length > 0
+        ? settings.availablePlates
+        : DEFAULT_PLATES[unit];
+    const step = getSmallestWeightIncrement(plates, unit);
+    const bar = resolveBarbellWeight(settings?.barbellWeight, unit);
+    if (weight >= bar && step > 0) {
+      const snapped = bar + Math.round((weight - bar) / step) * step;
+      return Math.max(0, Math.round(snapped * 100) / 100);
+    }
+    return roundToIncrement(weight, step, 0);
+  }
+
+  return roundToHalf(weight);
+}
+
+/**
+ * Detects whether a session met target completion & reps while ignoring trailing
+ * unchecked bonus sets beyond the planned set count.
+ */
+function didSessionMeetTargets(
+  sessionSets: Set[],
+  plannedWorkingSets: Set[],
+  trackingMode: ExerciseTrackingMode,
+): boolean {
+  const working = getRelevantSetsForCoach(sessionSets);
+  if (working.length === 0) return false;
+
+  const requiredCount =
+    plannedWorkingSets.length > 0 && working.length > plannedWorkingSets.length
+      ? plannedWorkingSets.length
+      : working.length;
+
+  for (let i = 0; i < requiredCount; i++) {
+    const set = working[i];
+    if (!set.completed) return false;
+
+    const planned = plannedWorkingSets[i];
+    if (!planned) continue;
+
+    if (trackingMode === 'timed') {
+      const plannedDur = planned.duration ?? 0;
+      if (plannedDur > 0 && (set.duration ?? 0) < plannedDur) {
+        return false;
+      }
+      continue;
+    }
+
+    const plannedReps = planned.reps || 0;
+    const plannedWeight = planned.weight || 0;
+    // Skip rep-miss check on unconfigured placeholder sets (e.g. freestyle default reps with weight 0)
+    // and allow heavier low-rep top sets to pass without triggering a false rep miss.
+    const hasConfiguredTarget = trackingMode !== 'weight_reps' || plannedWeight > 0;
+    const isSignificantlyHeavier = plannedWeight > 0 && set.weight > plannedWeight * 1.05;
+    if (
+      hasConfiguredTarget &&
+      plannedReps > 0 &&
+      !isSignificantlyHeavier &&
+      set.reps > 0 &&
+      set.reps < plannedReps
+    ) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+/**
+ * Detects a heavy top-set + lighter higher-rep back-off pattern.
+ */
+export function detectTopSetBackoffPattern(workingSets: Set[]): boolean {
+  if (workingSets.length < 2) return false;
+  const s0 = workingSets[0];
+  const s1 = workingSets[1];
+  return (
+    s0.weight > 0 &&
+    s1.weight > 0 &&
+    s0.weight >= s1.weight * 1.08 &&
+    s0.reps > 0 &&
+    s1.reps >= s0.reps + 2
+  );
 }
 
 function getRelevantSetsForCoach(sets: Set[]): Set[] {
@@ -182,14 +350,20 @@ export function evaluateExerciseCoach(
 ): CoachEvaluation {
   const trackingMode = getExerciseTrackingMode(ex);
   const liftClass = classifyLiftForProgression(ex.name);
-  const unitLabel = settings?.weightUnit === 'lbs' ? 'lbs' : 'kg';
-  const targetSet = ex.sets.find(isWorkingSet) ?? ex.sets[0];
-  const targetWeight = targetSet?.weight || 0;
-  const targetReps = targetSet?.reps || 8;
-  const targetDuration = targetSet?.duration ?? 45;
+  const unit: WeightUnit = settings?.weightUnit === 'lbs' ? 'lbs' : 'kg';
+  const unitLabel = unit;
+  const effortScale = settings?.effortScale || 'rpe';
+  const plannedWorkingSets = ex.sets.filter(isWorkingSet);
+  const fallbackSet = ex.sets.find(isWorkingSet) ?? ex.sets[0];
   const history = ex.history;
   const lastSession = history[history.length - 1];
   const secondLastSession = history[history.length - 2];
+
+  const lastWorkingSets = lastSession ? getRelevantSetsForCoach(lastSession.sets) : [];
+  const refSet = lastWorkingSets[0] ?? fallbackSet;
+  const targetWeight = refSet?.weight || 0;
+  const targetReps = fallbackSet?.reps || refSet?.reps || 8;
+  const targetDuration = refSet?.duration ?? fallbackSet?.duration ?? 45;
 
   const mesocycleDeload = Boolean(
     context?.mesocycle &&
@@ -216,8 +390,39 @@ export function evaluateExerciseCoach(
     daysSinceLastSession,
   };
 
-  if (effectiveDeload) {
+  const withComputedTargets = (ev: CoachEvaluation): CoachEvaluation => {
+    if (ev.status === 'first_session') return ev;
+    const computedWeight =
+      trackingMode === 'timed'
+        ? Math.max(0, roundSmartLoad((refSet?.weight || 0) * (ev.status === 'deload_day' ? 0.6 : 1), ex.name, settings))
+        : Math.max(
+            0,
+            roundSmartLoad(targetWeight * ev.weightMultiplier, ex.name, settings) + ev.weightModifier,
+          );
+    const computedReps =
+      ev.resetTargetReps !== undefined
+        ? ev.resetTargetReps
+        : ev.repsModifier !== 0
+          ? Math.max(1, (refSet?.reps || targetReps) + ev.repsModifier)
+          : targetReps;
+    const computedDuration =
+      trackingMode === 'timed'
+        ? ev.status === 'deload_day'
+          ? roundDurationSeconds(targetDuration * 0.6)
+          : ev.status === 'auto_deload'
+            ? roundDurationSeconds(targetDuration * (ev.deloadReductionPct >= 15 ? 0.85 : 0.9))
+            : Math.max(5, Math.round(targetDuration + ev.durationModifier))
+        : targetDuration;
     return {
+      ...ev,
+      targetWeight: computedWeight,
+      targetReps: computedReps,
+      targetDuration: computedDuration,
+    };
+  };
+
+  if (effectiveDeload) {
+    return withComputedTargets({
       ...baseFields,
       status: 'deload_day',
       progressionKind: 'deload',
@@ -229,7 +434,7 @@ export function evaluateExerciseCoach(
       rationale: mesocycleDeload
         ? `Week ${context!.mesocycle!.currentWeek} Deload — submaximal recovery loads.`
         : 'Scheduled deload day — 60% load to clear accumulated fatigue.',
-    };
+    });
   }
 
   if (!lastSession || lastSession.sets.length === 0) {
@@ -254,7 +459,7 @@ export function evaluateExerciseCoach(
   ) {
     const pct = daysSinceLastSession >= 42 ? 15 : 10;
     const multiplier = daysSinceLastSession >= 42 ? 0.85 : 0.9;
-    return {
+    return withComputedTargets({
       ...baseFields,
       status: 'layoff_ramp',
       progressionKind: 'ramp_in',
@@ -264,22 +469,24 @@ export function evaluateExerciseCoach(
       deloadReductionPct: pct,
       avgRecentRpe: getAverageWorkingRpe(lastSession.sets),
       rationale: `${daysSinceLastSession}d since last logged — -${pct}% welcome-back ramp to guard joints & DOMS.`,
-    };
+    });
   }
 
   let consecutiveFails = 0;
   for (let i = history.length - 1; i >= 0; i--) {
-    const relevant = getRelevantSetsForCoach(history[i].sets);
-    const allCompleted = relevant.length > 0 && relevant.every((s) => s.completed);
-    if (!allCompleted) consecutiveFails++;
+    // Only compare history against planned working rep targets when not inside a live-edited session check.
+    const met = didSessionMeetTargets(history[i].sets, plannedWorkingSets, trackingMode);
+    if (!met) consecutiveFails++;
     else break;
   }
 
-  const lastRelevant = getRelevantSetsForCoach(lastSession.sets);
-  const lastAllCompleted = lastRelevant.length > 0 && lastRelevant.every((s) => s.completed);
-  const prevRelevant = secondLastSession ? getRelevantSetsForCoach(secondLastSession.sets) : [];
-  const prevAllCompleted = prevRelevant.length > 0 && prevRelevant.every((s) => s.completed);
+  const lastAllCompleted = didSessionMeetTargets(lastSession.sets, plannedWorkingSets, trackingMode);
+  const prevAllCompleted = secondLastSession
+    ? didSessionMeetTargets(secondLastSession.sets, plannedWorkingSets, trackingMode)
+    : false;
   const avgRecentRpe = getAverageWorkingRpe(lastSession.sets);
+  const avgEffortLabel = avgRecentRpe !== null ? formatEffortLabel(avgRecentRpe, effortScale) : '';
+  const easyThresholdLabel = effortScale === 'rir' ? 'RIR ≥ 3' : 'RPE ≤ 7.0';
 
   if (consecutiveFails >= 2) {
     if (settings?.autoDeload) {
@@ -292,7 +499,7 @@ export function evaluateExerciseCoach(
           : consecutiveFails >= 3
             ? 0.85
             : 0.9;
-      return {
+      return withComputedTargets({
         ...baseFields,
         status: 'auto_deload',
         progressionKind: 'deload',
@@ -302,10 +509,10 @@ export function evaluateExerciseCoach(
         deloadReductionPct: reductionPct,
         avgRecentRpe,
         rationale: `${consecutiveFails} consecutive misses — Auto-Deload ${reductionPct}% to rebuild momentum.`,
-      };
+      });
     }
 
-    return {
+    return withComputedTargets({
       ...baseFields,
       status: 'retry',
       progressionKind: 'hold',
@@ -315,11 +522,11 @@ export function evaluateExerciseCoach(
       deloadReductionPct: 0,
       avgRecentRpe,
       rationale: `${consecutiveFails} consecutive misses — hold target until every working set lands.`,
-    };
+    });
   }
 
   if (!lastAllCompleted) {
-    return {
+    return withComputedTargets({
       ...baseFields,
       status: 'retry',
       progressionKind: 'hold',
@@ -328,11 +535,11 @@ export function evaluateExerciseCoach(
       consecutiveFails,
       deloadReductionPct: 0,
       avgRecentRpe,
-      rationale: 'Missed reps last session — repeat load & finish every working set cleanly.',
-    };
+      rationale: 'Missed target reps last session — repeat load & finish every working set cleanly.',
+    });
   }
 
-  // Easy-Session Fast-Track: RPE <= 7.0 unlocks progression after 1 clean session
+  // Easy-Session Fast-Track: RPE <= 7.0 (RIR >= 3) unlocks progression after 1 clean session
   const fastTracked = Boolean(
     lastAllCompleted &&
       !prevAllCompleted &&
@@ -345,7 +552,7 @@ export function evaluateExerciseCoach(
 
   if (eligibleToOverload) {
     if (avgRecentRpe !== null && avgRecentRpe >= 9.5) {
-      return {
+      return withComputedTargets({
         ...baseFields,
         status: 'rpe_hold',
         progressionKind: 'hold',
@@ -354,8 +561,8 @@ export function evaluateExerciseCoach(
         consecutiveFails: 0,
         deloadReductionPct: 0,
         avgRecentRpe,
-        rationale: `Last session averaged RPE ${avgRecentRpe} — consolidate load before jumping weight.`,
-      };
+        rationale: `Last session averaged ${avgEffortLabel} — consolidate load before jumping weight.`,
+      });
     }
 
     if (
@@ -365,7 +572,11 @@ export function evaluateExerciseCoach(
       avgRecentRpe !== null &&
       avgRecentRpe >= 9.0
     ) {
-      return {
+      const capLabel = formatMesocycleTargetEffort(
+        context.mesocycle.currentWeekSpec.targetRpeRange,
+        effortScale,
+      );
+      return withComputedTargets({
         ...baseFields,
         status: 'rpe_hold',
         progressionKind: 'hold',
@@ -374,12 +585,12 @@ export function evaluateExerciseCoach(
         consecutiveFails: 0,
         deloadReductionPct: 0,
         avgRecentRpe,
-        rationale: `Accumulation cap (${context.mesocycle.currentWeekSpec.targetRpeRange}) reached at RPE ${avgRecentRpe} — hold load.`,
-      };
+        rationale: `Accumulation cap (${capLabel}) reached at ${avgEffortLabel} — hold load.`,
+      });
     }
 
     if (context?.muscleReadiness?.readiness === 'fatigued') {
-      return {
+      return withComputedTargets({
         ...baseFields,
         status: 'fatigue_hold',
         progressionKind: 'hold',
@@ -389,11 +600,25 @@ export function evaluateExerciseCoach(
         deloadReductionPct: 0,
         avgRecentRpe,
         rationale: `${context.muscleReadiness.muscle} still fatigued (${context.muscleReadiness.recoveryPercent}% ready) — holding target to protect recovery.`,
-      };
+      });
+    }
+
+    if (typeof context?.todayReadinessScore === 'number' && context.todayReadinessScore < 40) {
+      return withComputedTargets({
+        ...baseFields,
+        status: 'fatigue_hold',
+        progressionKind: 'hold',
+        weightMultiplier: 1,
+        weightModifier: 0,
+        consecutiveFails: 0,
+        deloadReductionPct: 0,
+        avgRecentRpe,
+        rationale: `Low daily readiness (${context.todayReadinessScore}/100) — holding load today to protect recovery.`,
+      });
     }
 
     if (trackingMode === 'timed') {
-      return {
+      return withComputedTargets({
         ...baseFields,
         status: 'overload',
         progressionKind: 'duration',
@@ -405,58 +630,62 @@ export function evaluateExerciseCoach(
         avgRecentRpe,
         fastTracked,
         rationale: fastTracked
-          ? 'Easy timed hold (low RPE) — fast-tracked +5s target.'
+          ? `Easy timed hold (${avgEffortLabel}) — fast-tracked +5s target.`
           : '2 clean hold sessions — adding +5s duration overload.',
-      };
+      });
     }
 
     if (trackingMode === 'assisted_reps') {
-      return {
+      const assistStep = unit === 'lbs' ? 5 : 2.5;
+      return withComputedTargets({
         ...baseFields,
         status: 'overload',
         progressionKind: 'load',
         weightMultiplier: 1,
-        weightModifier: -2.5,
+        weightModifier: -assistStep,
         consecutiveFails: 0,
         deloadReductionPct: 0,
         avgRecentRpe,
         fastTracked,
         rationale: fastTracked
-          ? `Low RPE ${avgRecentRpe} — fast-tracked -2.5 ${unitLabel} less assistance.`
-          : `2 clean sessions — reducing assistance by 2.5 ${unitLabel}.`,
-      };
+          ? `Low effort (${avgEffortLabel}) — fast-tracked -${assistStep} ${unitLabel} less assistance.`
+          : `2 clean sessions — reducing assistance by ${assistStep} ${unitLabel}.`,
+      });
     }
 
     if (trackingMode === 'bodyweight_reps') {
-      const lastWorking = getRelevantSetsForCoach(lastSession.sets);
-      const usesAddedLoad = lastWorking.some((s) => (s.weight || 0) > 0);
-      return {
+      const bwStep = unit === 'lbs' ? 5 : 2.5;
+      const usesAddedLoad = lastWorkingSets.some((s) => (s.weight || 0) > 0);
+      return withComputedTargets({
         ...baseFields,
         status: 'overload',
         progressionKind: usesAddedLoad ? 'load' : 'double_reps',
         weightMultiplier: 1,
-        weightModifier: usesAddedLoad ? 2.5 : 0,
+        weightModifier: usesAddedLoad ? bwStep : 0,
         repsModifier: usesAddedLoad ? 0 : 1,
         consecutiveFails: 0,
         deloadReductionPct: 0,
         avgRecentRpe,
         fastTracked,
         rationale: usesAddedLoad
-          ? `Clean weighted bodyweight work — adding +2.5 ${unitLabel}.`
+          ? `Clean weighted bodyweight work — adding +${bwStep} ${unitLabel}.`
           : 'Clean bodyweight sets — +1 rep progression across working sets.',
-      };
+      });
     }
 
     // Standard weighted lift: Equipment-Aware Double Progression
     const lastWeightRef =
-      getRelevantSetsForCoach(lastSession.sets)[0]?.weight ?? targetWeight;
+      lastWorkingSets.length > 0
+        ? Math.max(...lastWorkingSets.map((s) => s.weight || 0))
+        : targetWeight;
     const inc = computeSmartWeightIncrement(ex.name, settings, lastWeightRef);
     const lastMedianReps = getMedianWorkingReps(lastSession.sets);
+    const repRange = getTargetRepRange(liftClass, context?.mesocycle?.config?.goalFocus);
 
     if (liftClass === 'dumbbell_isolation' && lastMedianReps >= 5) {
-      if (lastMedianReps < 12) {
+      if (lastMedianReps < repRange.max) {
         const nextRepGoal = lastMedianReps + 1;
-        return {
+        return withComputedTargets({
           ...baseFields,
           status: 'overload',
           progressionKind: 'double_reps',
@@ -467,29 +696,31 @@ export function evaluateExerciseCoach(
           deloadReductionPct: 0,
           avgRecentRpe,
           fastTracked,
-          rationale: `Double progression: keep ${lastWeightRef} ${unitLabel} and climb ${lastMedianReps} → ${nextRepGoal} reps (bump weight at 12).`,
-        };
+          rationale: `Double progression: keep ${lastWeightRef} ${unitLabel} and climb ${lastMedianReps} → ${nextRepGoal} reps (bump weight at ${repRange.max}).`,
+        });
       }
 
-      // Hit top of 12-rep range -> bump load + reset toward 8 reps
-      const resetDelta = -Math.min(4, Math.max(2, lastMedianReps - 8));
-      return {
+      // Hit top of rep range -> bump load + reset uniformly to range floor
+      const resetTargetReps = repRange.min;
+      const resetDelta = resetTargetReps - lastMedianReps;
+      return withComputedTargets({
         ...baseFields,
         status: 'overload',
         progressionKind: 'double_weight_reset',
         weightMultiplier: 1,
         weightModifier: inc,
         repsModifier: resetDelta,
+        resetTargetReps,
         consecutiveFails: 0,
         deloadReductionPct: 0,
         avgRecentRpe,
         fastTracked,
-        rationale: `Hit ${lastMedianReps} reps top-of-range! Bumping +${inc} ${unitLabel} and resetting to ${lastMedianReps + resetDelta} reps.`,
-      };
+        rationale: `Hit ${lastMedianReps} reps top-of-range! Bumping +${inc} ${unitLabel} and resetting to ${resetTargetReps} reps.`,
+      });
     }
 
-    const rpeText = avgRecentRpe !== null ? ` at avg RPE ${avgRecentRpe}` : '';
-    return {
+    const rpeText = avgRecentRpe !== null ? ` at avg ${avgEffortLabel}` : '';
+    return withComputedTargets({
       ...baseFields,
       status: 'overload',
       progressionKind: 'load',
@@ -500,12 +731,12 @@ export function evaluateExerciseCoach(
       avgRecentRpe,
       fastTracked,
       rationale: fastTracked
-        ? `Fast-tracked (RPE ${avgRecentRpe} ≤ 7.0) — stepping +${inc} ${unitLabel}.`
+        ? `Fast-tracked (${avgEffortLabel}, ${easyThresholdLabel}) — stepping +${inc} ${unitLabel}.`
         : `2 clean sessions${rpeText} — +${inc} ${unitLabel} progressive overload.`,
-    };
+    });
   }
 
-  return {
+  return withComputedTargets({
     ...baseFields,
     status: 'maintain',
     progressionKind: 'hold',
@@ -514,8 +745,8 @@ export function evaluateExerciseCoach(
     consecutiveFails: 0,
     deloadReductionPct: 0,
     avgRecentRpe,
-    rationale: '1 clean session banked — repeat load once more (or hit RPE ≤ 7) to unlock overload.',
-  };
+    rationale: `1 clean session banked — repeat load once more (or hit ${easyThresholdLabel}) to unlock overload.`,
+  });
 }
 
 export function computeSmartSets(
@@ -550,7 +781,7 @@ export function computeSmartSets(
         return {
           ...s,
           id: s.id || generateId(),
-          weight: roundToHalf(ls.weight * evaluation.weightMultiplier),
+          weight: roundSmartLoad(ls.weight * evaluation.weightMultiplier, ex.name, settings),
           reps: s.reps,
           completed: false,
           rpe: undefined,
@@ -559,7 +790,7 @@ export function computeSmartSets(
     } else {
       newSets = newSets.map((s) => ({
         ...s,
-        weight: roundToHalf(s.weight * evaluation.weightMultiplier),
+        weight: roundSmartLoad(s.weight * evaluation.weightMultiplier, ex.name, settings),
         ...(mode === 'timed'
           ? { duration: roundDurationSeconds((s.duration ?? 45) * 0.6) }
           : {}),
@@ -621,12 +852,15 @@ export function computeSmartSets(
 
       const newWeight = Math.max(
         0,
-        roundToHalf(ls.weight * evaluation.weightMultiplier) + evaluation.weightModifier,
+        roundSmartLoad(ls.weight * evaluation.weightMultiplier, ex.name, settings) +
+          evaluation.weightModifier,
       );
       const nextReps =
-        evaluation.repsModifier !== 0
-          ? Math.max(6, (ls.reps || s.reps || 8) + evaluation.repsModifier)
-          : s.reps;
+        evaluation.resetTargetReps !== undefined
+          ? evaluation.resetTargetReps
+          : evaluation.repsModifier !== 0
+            ? Math.max(6, (ls.reps || s.reps || 8) + evaluation.repsModifier)
+            : s.reps;
 
       return {
         ...s,
@@ -670,8 +904,10 @@ export function evaluateLiveSetAutoregulation(
   }
   if (lastDoneIdx === -1) return null;
 
-  const nextPending = workingPairs.slice(lastDoneIdx + 1).find(({ set }) => !set.completed);
+  const pendingPairs = workingPairs.slice(lastDoneIdx + 1).filter(({ set }) => !set.completed);
+  const nextPending = pendingPairs[0];
   if (!nextPending || nextPending.set.weight <= 0) return null;
+  const remainingPendingSetIds = pendingPairs.map(({ set }) => set.id);
 
   const lastDone = workingPairs[lastDoneIdx].set;
   const baseWeight = lastDone.weight > 0 ? lastDone.weight : nextPending.set.weight;
@@ -681,6 +917,47 @@ export function evaluateLiveSetAutoregulation(
   const effortLabel = rpe !== null ? formatEffortLabel(rpe, settings?.effortScale || 'rpe') : '';
   const unitLabel = settings?.weightUnit === 'lbs' ? 'lbs' : 'kg';
 
+  // Top-set + back-off detection: calibrate back-off sets at -12% of completed top set.
+  const allWorkingSets = workingPairs.map((p) => p.set);
+  const isTopToBackoff =
+    lastDoneIdx === 0 &&
+    (detectTopSetBackoffPattern(allWorkingSets) ||
+      (lastDone.weight >= nextPending.set.weight * 1.08 &&
+        lastDone.reps > 0 &&
+        nextPending.set.reps >= lastDone.reps + 2));
+  if (isTopToBackoff) {
+    const backoffPct = rpe !== null && rpe >= 9.5 ? 15 : 12;
+    const backoffFactor = 1 - backoffPct / 100;
+    const backoffWeight = roundSmartLoad(lastDone.weight * backoffFactor, exercise.name, settings);
+    if (rpe !== null && rpe >= 9.5 && backoffWeight >= currentWeight) {
+      return null;
+    }
+    if (
+      backoffWeight > 0 &&
+      backoffWeight < lastDone.weight &&
+      Math.abs(backoffWeight - currentWeight) >= 1
+    ) {
+      return {
+        kind: 'backoff',
+        direction: backoffWeight > currentWeight ? 'bump' : 'drop',
+        nextSetId: nextPending.set.id,
+        nextSetIndex: nextPending.index,
+        remainingPendingSetIds,
+        currentWeight,
+        suggestedWeight: backoffWeight,
+        deltaWeight: Math.round((backoffWeight - currentWeight) * 10) / 10,
+        reason: `Top set ${lastDone.weight}${unitLabel} logged — calibrate back-off sets (-${backoffPct}%) to ${backoffWeight}${unitLabel}.`,
+      };
+    }
+    return null;
+  }
+
+  // Skip rep-delta comparisons across ascending pyramid transitions (heavier fewer reps planned).
+  const isAscendingPyramid =
+    nextPending.set.weight > lastDone.weight * 1.05 &&
+    nextPending.set.reps > 0 &&
+    lastDone.reps > nextPending.set.reps;
+
   let factor = 1;
   let direction: 'drop' | 'bump' | null = null;
   let reason = '';
@@ -689,7 +966,7 @@ export function evaluateLiveSetAutoregulation(
     factor = 0.95;
     direction = 'drop';
     reason = `Set ${lastDoneIdx + 1} hit ${effortLabel} — trim -5% from ${baseWeight}${unitLabel} to stay in target reps cleanly.`;
-  } else if (lastDone.reps > 0 && lastDone.reps <= nextPending.set.reps - 2) {
+  } else if (!isAscendingPyramid && lastDone.reps > 0 && lastDone.reps <= nextPending.set.reps - 2) {
     factor = 0.95;
     direction = 'drop';
     reason = `Reps dipped on Set ${lastDoneIdx + 1} — drop -5% from ${baseWeight}${unitLabel} on next set for quality volume.`;
@@ -697,14 +974,14 @@ export function evaluateLiveSetAutoregulation(
     factor = 1.05;
     direction = 'bump';
     reason = `Set ${lastDoneIdx + 1} felt light (${effortLabel}) — bump +5% from ${baseWeight}${unitLabel} on next set.`;
-  } else if (lastDone.reps >= nextPending.set.reps + 3) {
+  } else if (!isAscendingPyramid && lastDone.reps >= nextPending.set.reps + 3) {
     factor = 1.05;
     direction = 'bump';
     reason = `Crushed +${lastDone.reps - nextPending.set.reps} extra reps at ${baseWeight}${unitLabel} — nudge +5% on next set.`;
   }
 
   if (!direction) return null;
-  const suggestedWeight = roundToHalf(baseWeight * factor);
+  const suggestedWeight = roundSmartLoad(baseWeight * factor, exercise.name, settings);
   if (direction === 'bump' && (suggestedWeight <= baseWeight || suggestedWeight <= currentWeight)) {
     return null;
   }
@@ -715,9 +992,11 @@ export function evaluateLiveSetAutoregulation(
   if (deltaWeight === 0) return null;
 
   return {
+    kind: 'autoregulate',
     direction,
     nextSetId: nextPending.set.id,
     nextSetIndex: nextPending.index,
+    remainingPendingSetIds,
     currentWeight,
     suggestedWeight,
     deltaWeight,
@@ -732,6 +1011,7 @@ export function buildPostWorkoutCoachDebrief(
   session: WorkoutSession,
   settings: AppSettings | null,
   muscleRecovery: MuscleRecoveryStatus[] = [],
+  mesocycle?: MesocycleProgressSummary | null,
 ): PostWorkoutCoachDebrief {
   const unitLabel = settings?.weightUnit === 'lbs' ? 'lbs' : 'kg';
   const overloadReady: DebriefExerciseProjection[] = [];
@@ -746,6 +1026,9 @@ export function buildPostWorkoutCoachDebrief(
     const mode = getExerciseTrackingMode(ex);
     const { primary } = resolveExerciseBroadMuscles(ex);
     if (primary) trainedMuscles.add(primary);
+    const muscleReadiness = primary
+      ? muscleRecovery.find((m) => m.muscle === primary) ?? null
+      : null;
 
     for (const s of ex.sets || []) {
       if (s.completed && !isWarmupSet(s) && typeof s.rpe === 'number' && s.rpe > 0) {
@@ -754,21 +1037,23 @@ export function buildPostWorkoutCoachDebrief(
       }
     }
 
-    // Append current session into exercise history to evaluate NEXT session's recommendation
+    // Deduplicate current session ID before appending to simulate NEXT session's recommendation.
+    const priorHistory = (ex.history || []).filter((h) => h.sessionId !== session.id);
     const simulatedEx: Exercise = {
       ...ex,
       history: [
-        ...(ex.history || []),
+        ...priorHistory,
         { sessionId: session.id, date: session.date, sets: ex.sets },
       ],
     };
 
-    const nextEval = evaluateExerciseCoach(simulatedEx, false, settings, {
+    const nextContext: SmartCoachContext = {
       now: session.date,
-    });
-    const nextSets = computeSmartSets(simulatedEx, false, settings, {
-      now: session.date,
-    });
+      mesocycle,
+      muscleReadiness,
+    };
+    const nextEval = evaluateExerciseCoach(simulatedEx, false, settings, nextContext);
+    const nextSets = computeSmartSets(simulatedEx, false, settings, nextContext);
     const nextWorking = nextSets.find(isWorkingSet) ?? nextSets[0];
 
     let nextTargetSummary = 'Keep building';

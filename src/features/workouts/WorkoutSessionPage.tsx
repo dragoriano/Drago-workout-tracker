@@ -29,7 +29,11 @@ import {
   computeOverloadSpikePercent,
   computeSmartSets,
   detectSessionPRs,
+  roundSmartLoad,
 } from '../../utils/workoutCoach';
+import { detectLiftPlateaus, type PlateauAlert } from '../../utils/coachingInsights';
+import { evaluateProactiveFatigue } from '../../utils/proactiveFatigue';
+import { computeWeeklyVolumeLandmarks } from '../../utils/volumeLandmarks';
 import {
   buildFreestyleExercise,
   buildProgramFromFreestyle,
@@ -56,7 +60,7 @@ import {
   getExerciseLivePRSetMap,
   type LivePRHit,
 } from '../../utils/liveSessionPR';
-import { computeMesocycleProgress } from '../../utils/mesocycle';
+import { computeMesocycleProgress, formatMesocycleTargetEffort } from '../../utils/mesocycle';
 
 const CameraFormCoachModal = React.lazy(() =>
   import('./components/CameraFormCoachModal').then((m) => ({
@@ -208,6 +212,7 @@ export function WorkoutSessionPage() {
   settingsRef.current = settings;
   const [showRestartConfirm, setShowRestartConfirm] = useState(false);
   const [readinessApplied, setReadinessApplied] = useState(false);
+  const [fatigueApplied, setFatigueApplied] = useState(false);
   const [formCamExercise, setFormCamExercise] = useState<Exercise | null>(null);
   const [uploadFormExercise, setUploadFormExercise] = useState<Exercise | null>(null);
   const [activeFormReview, setActiveFormReview] = useState<{
@@ -477,6 +482,68 @@ export function WorkoutSessionPage() {
   const handleUpdateTempo = (exerciseId: string, tempo: string | undefined) => {
     setExercises((prev) =>
       prev.map((ex) => (ex.id === exerciseId ? { ...ex, tempo } : ex)),
+    );
+  };
+
+  const handleApplySetsWeight = (exerciseId: string, setIds: string[], weight: number) => {
+    const idSet = new Set(setIds);
+    setExercises((prev) =>
+      prev.map((ex) =>
+        ex.id === exerciseId
+          ? {
+              ...ex,
+              sets: ex.sets.map((s) => (idSet.has(s.id) && !s.completed ? { ...s, weight } : s)),
+            }
+          : ex,
+      ),
+    );
+    toast.success(`Updated ${setIds.length} remaining sets to ${weight}${settings?.weightUnit || 'kg'}`);
+  };
+
+  const handleApplyPlateauAction = (
+    exerciseId: string,
+    action: 'micro_deload' | 'rep_shift',
+  ) => {
+    const factor = action === 'micro_deload' ? 0.9 : 0.93;
+    const repBump = action === 'micro_deload' ? 2 : 3;
+    const snapshot = exercises.find((e) => e.id === exerciseId);
+    if (!snapshot) return;
+    const previousSets = snapshot.sets;
+
+    setExercises((prev) =>
+      prev.map((ex) => {
+        if (ex.id !== exerciseId) return ex;
+        return {
+          ...ex,
+          sets: ex.sets.map((s) => {
+            if (s.completed || isWarmupSet(s)) return s;
+            const nextWeight =
+              s.weight > 0 ? roundSmartLoad(s.weight * factor, ex.name, settings) : s.weight;
+            return {
+              ...s,
+              weight: nextWeight,
+              reps: Math.max(1, (s.reps || 8) + repBump),
+            };
+          }),
+        };
+      }),
+    );
+
+    toast(
+      action === 'micro_deload'
+        ? 'Applied Micro-Deload (-10% · +2 reps)'
+        : 'Applied Rep Shift (-7% · +3 reps)',
+      {
+        duration: 5000,
+        action: {
+          label: 'Undo',
+          onClick: () => {
+            setExercises((prev) =>
+              prev.map((ex) => (ex.id === exerciseId ? { ...ex, sets: previousSets } : ex)),
+            );
+          },
+        },
+      },
     );
   };
 
@@ -1217,6 +1284,26 @@ export function WorkoutSessionPage() {
 
   const totalSets = exercises.reduce((acc, ex) => acc + ex.sets.length, 0);
   const completedSets = exercises.reduce((acc, ex) => acc + ex.sets.filter(s => s.completed).length, 0);
+  const plateauByExerciseName = React.useMemo(() => {
+    const unitLabel: WeightUnit = settings?.weightUnit === 'lbs' ? 'lbs' : 'kg';
+    const alerts = detectLiftPlateaus(sessions, { unit: unitLabel });
+    const out: Record<string, PlateauAlert> = {};
+    for (const a of alerts) {
+      out[a.exerciseName.toLowerCase().trim()] = a;
+    }
+    return out;
+  }, [sessions, settings?.weightUnit]);
+
+  const weeklyVolumeSummary = React.useMemo(
+    () =>
+      computeWeeklyVolumeLandmarks(sessions, {
+        experienceLevel: settings?.trainingExperience || 'intermediate',
+        customExercises,
+        resolveFallbackMuscles: getExerciseMuscleGroups,
+      }),
+    [sessions, settings?.trainingExperience, customExercises],
+  );
+
   const mesocycleProgress = React.useMemo(
     () => computeMesocycleProgress(program, sessions),
     [program, sessions],
@@ -1228,6 +1315,24 @@ export function WorkoutSessionPage() {
   const readinessPrescription = React.useMemo(
     () => evaluateReadinessPrescription(todayReadiness, mesocycleProgress),
     [todayReadiness, mesocycleProgress],
+  );
+  const proactiveFatigue = React.useMemo(
+    () =>
+      evaluateProactiveFatigue({
+        sessions,
+        readinessCheckins,
+        volumeSummary: weeklyVolumeSummary,
+        isDeloadWeek: Boolean(isDeloadDay || mesocycleProgress?.currentWeekSpec.isDeload),
+        effortScale: settings?.effortScale || 'rpe',
+      }),
+    [
+      sessions,
+      readinessCheckins,
+      weeklyVolumeSummary,
+      isDeloadDay,
+      mesocycleProgress,
+      settings?.effortScale,
+    ],
   );
   const totalVolume = exercises.reduce(
     (acc, ex) => {
@@ -1352,7 +1457,10 @@ export function WorkoutSessionPage() {
             >
               W{mesocycleProgress.currentWeek}/{mesocycleProgress.config.totalWeeks} ·{' '}
               {mesocycleProgress.currentWeekSpec.phaseLabel} ·{' '}
-              {mesocycleProgress.currentWeekSpec.targetRpeRange}
+              {formatMesocycleTargetEffort(
+                mesocycleProgress.currentWeekSpec.targetRpeRange,
+                settings?.effortScale || 'rpe',
+              )}
             </p>
           </div>
         ) : null}
@@ -1370,6 +1478,7 @@ export function WorkoutSessionPage() {
                     prev,
                     readinessPrescription.loadAdjustmentPct,
                     readinessPrescription.setAdjustment,
+                    settings,
                   ),
                 );
                 setReadinessApplied(true);
@@ -1377,10 +1486,65 @@ export function WorkoutSessionPage() {
               }}
               className="shrink-0 rounded-lg border border-amber-500/35 bg-amber-500/20 px-2.5 py-1 text-[10px] font-black uppercase text-amber-800 dark:text-amber-300 hover:bg-amber-500/30 transition-colors cursor-pointer"
             >
-              Auto-Tune Sets
+                Auto-Tune Sets
             </button>
           </div>
         )}
+
+        {ui.showReadinessAutoTune &&
+          !(todayReadiness && readinessPrescription && readinessPrescription.loadAdjustmentPct !== 0 && !readinessApplied) &&
+          proactiveFatigue &&
+          !fatigueApplied &&
+          exercises.length > 0 && (
+            <div className="border-b border-rose-500/20 bg-rose-500/10 px-4 py-1.5 flex items-center justify-between gap-2 backdrop-blur-[8px]">
+              <div className="min-w-0">
+                <p className="text-[11px] font-bold text-rose-700 dark:text-rose-300 truncate">
+                  {proactiveFatigue.headline}
+                </p>
+                <p className="text-[10px] text-rose-700/80 dark:text-rose-300/80 truncate">
+                  {proactiveFatigue.rationale}
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const snapshot = exercises;
+                    setExercises((prev) =>
+                      scaleExerciseSetsForReadiness(
+                        prev,
+                        proactiveFatigue.loadAdjustmentPct,
+                        proactiveFatigue.setAdjustment,
+                        settings,
+                      ),
+                    );
+                    setFatigueApplied(true);
+                    toast('Applied recovery trim', {
+                      duration: 5000,
+                      action: {
+                        label: 'Undo',
+                        onClick: () => {
+                          setExercises(snapshot);
+                          setFatigueApplied(false);
+                        },
+                      },
+                    });
+                  }}
+                  className="rounded-lg border border-rose-500/35 bg-rose-500/20 px-2.5 py-1 text-[10px] font-black uppercase text-rose-700 dark:text-rose-200 hover:bg-rose-500/30 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  Recovery Trim
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFatigueApplied(true)}
+                  aria-label="Dismiss fatigue advisory"
+                  className="flex h-6 w-6 items-center justify-center rounded-md text-rose-700/80 dark:text-rose-300/80 hover:bg-rose-500/20 cursor-pointer"
+                >
+                  <X size={12} />
+                </button>
+              </div>
+            </div>
+          )}
 
         <main className="w-full flex-1 overflow-y-auto overscroll-y-contain overflow-x-hidden p-4 pb-44">
         {exercises.length > 0 && (
@@ -1538,6 +1702,7 @@ export function WorkoutSessionPage() {
                   toggleExercise={toggleExercise}
                   handleToggleSet={handleToggleSet}
                   handleUpdateSet={handleUpdateSet}
+                  handleApplySetsWeight={handleApplySetsWeight}
                   handleDeleteSet={handleDeleteSet}
                   handleAddSet={handleAddSet}
                   handleUpdateRestTimer={handleUpdateRestTimer}
@@ -1559,6 +1724,8 @@ export function WorkoutSessionPage() {
                   mesocycleProgress={mesocycleProgress}
                   todayReadinessScore={todayReadiness?.score ?? null}
                   livePRMapsByExercise={livePRMapsByExercise}
+                  plateauByExerciseName={plateauByExerciseName}
+                  handleApplyPlateauAction={handleApplyPlateauAction}
                   onQuickSwapExercise={(targetEx, newName, newMuscles, primary, secondary) => {
                     swapExerciseByTarget(targetEx, newName, newMuscles, primary, secondary);
                     toast.success(`Swapped to joint-safe ${newName}`);
@@ -1902,7 +2069,14 @@ export function WorkoutSessionPage() {
               })
               .sort((a, b) => a.date - b.date);
             const exWithHistory = { ...ex, history: globalHistory };
-            return { ...exWithHistory, sets: computeSmartSets(exWithHistory, isDeload, settings) };
+            return {
+              ...exWithHistory,
+              sets: computeSmartSets(exWithHistory, isDeload, settings, {
+                mesocycle: mesocycleProgress,
+                muscleReadiness: muscleReadinessMap[ex.id] ?? null,
+                todayReadinessScore: todayReadiness?.score ?? null,
+              }),
+            };
           });
           setExercises(processedExercises);
           if (processedExercises.length > 0) {

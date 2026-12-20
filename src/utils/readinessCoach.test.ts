@@ -68,4 +68,41 @@ describe('scaleExerciseSetsForReadiness', () => {
     assert.equal(scaled[0].sets[1].weight, 100); // completed untouched
     assert.equal(scaled[0].sets[2].weight, 90); // -10% on uncompleted working set
   });
+
+  it('inverts scaling for assisted_reps and scales timed hold duration safely', () => {
+    const exercises: Exercise[] = [
+      {
+        id: 'ex-assist',
+        name: 'Assisted Pull-Up',
+        trackingMode: 'assisted_reps',
+        notes: '',
+        history: [],
+        restTimerConfig: 90,
+        lastUpdated: NOW,
+        sets: [
+          { id: 'a1', weight: 30, reps: 8, completed: false, setType: 'working' },
+        ],
+      },
+      {
+        id: 'ex-timed',
+        name: 'Plank',
+        trackingMode: 'timed',
+        notes: '',
+        history: [],
+        restTimerConfig: 60,
+        lastUpdated: NOW,
+        sets: [
+          { id: 't1', weight: 0, reps: 1, duration: 60, completed: false, setType: 'working' },
+        ],
+      },
+    ];
+
+    const lowScaled = scaleExerciseSetsForReadiness(exercises, -10, 0);
+    assert.equal(lowScaled[0].sets[0].weight, 33); // more assistance on low readiness
+    assert.equal(lowScaled[1].sets[0].duration, 55); // shorter hold on low readiness
+
+    const primeScaled = scaleExerciseSetsForReadiness(exercises, 2.5, 0);
+    assert.equal(primeScaled[0].sets[0].weight, 29.5); // slightly less assistance on peak readiness
+    assert.equal(primeScaled[1].sets[0].duration, 60); // rounded to nearest 5s
+  });
 });

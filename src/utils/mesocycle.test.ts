@@ -5,6 +5,7 @@ import {
   buildMesocycleWeeks,
   computeMesocycleProgress,
   createDefaultMesocycle,
+  formatMesocycleTargetEffort,
 } from './mesocycle.ts';
 import type { WorkoutProgram, WorkoutSession } from '../types/index.ts';
 
@@ -84,6 +85,13 @@ describe('buildMesocycleWeeks', () => {
     assert.equal(weeks.length, 4);
     assert.equal(weeks.some((w) => w.isDeload), false);
     assert.equal(weeks[3].phase, 'peak');
+  });
+
+  it('formats mesocycle target effort range in RPE or RIR scale', () => {
+    assert.equal(formatMesocycleTargetEffort('RPE 7.5–8', 'rpe'), 'RPE 7.5–8');
+    assert.equal(formatMesocycleTargetEffort('RPE 7.5–8', 'rir'), 'RIR 2–2.5');
+    assert.equal(formatMesocycleTargetEffort('RPE 9–9.5', 'rir'), 'RIR 0.5–1');
+    assert.equal(formatMesocycleTargetEffort('RPE 6–6.5', 'rir'), 'RIR 3.5–4');
   });
 });
 

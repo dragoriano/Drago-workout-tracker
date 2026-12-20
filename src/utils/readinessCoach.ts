@@ -1,7 +1,9 @@
 import { differenceInCalendarDays, isSameDay } from 'date-fns';
-import type { Exercise, ReadinessCheckin } from '../types';
+import type { AppSettings, Exercise, ReadinessCheckin } from '../types';
+import { getExerciseTrackingMode } from './exerciseModes';
 import type { MesocycleProgressSummary } from './mesocycle';
 import { isWarmupSet } from './strength';
+import { roundSmartLoad } from './workoutCoach';
 
 export type ReadinessTier = 'prime' | 'ready' | 'moderate' | 'low';
 
@@ -129,15 +131,30 @@ export function scaleExerciseSetsForReadiness(
   exercises: Exercise[],
   loadAdjustmentPct: number,
   setAdjustment = 0,
+  settings?: AppSettings | null,
 ): Exercise[] {
   const factor = 1 + loadAdjustmentPct / 100;
+  const assistedFactor = 1 - loadAdjustmentPct / 100;
 
   return exercises.map((ex) => {
+    const mode = getExerciseTrackingMode(ex);
     const nextSets = ex.sets.map((s) => {
-      if (s.completed || isWarmupSet(s) || s.weight <= 0 || loadAdjustmentPct === 0) {
+      if (s.completed || isWarmupSet(s) || loadAdjustmentPct === 0) {
         return s;
       }
-      const scaled = Math.max(0, Math.round(s.weight * factor * 2) / 2);
+      if (mode === 'timed') {
+        const baseDur = s.duration ?? 45;
+        const scaledDur = Math.max(5, Math.round((baseDur * factor) / 5) * 5);
+        return { ...s, duration: scaledDur };
+      }
+      if (s.weight <= 0) {
+        return s;
+      }
+      const effectiveFactor = mode === 'assisted_reps' ? assistedFactor : factor;
+      const rawScaled = Math.max(0, s.weight * effectiveFactor);
+      const scaled = settings
+        ? roundSmartLoad(rawScaled, ex.name, settings)
+        : Math.max(0, Math.round(rawScaled * 2) / 2);
       return { ...s, weight: scaled };
     });
 

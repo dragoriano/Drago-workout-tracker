@@ -33,6 +33,7 @@ import { SessionCompareModal } from '../analytics/SessionCompareModal';
 import { getExerciseMuscleGroups } from '../../data/exercises';
 import { computeMuscleRecovery } from '../../utils/muscleRecovery';
 import { buildPostWorkoutCoachDebrief } from '../../utils/workoutCoach';
+import { computeMesocycleProgress } from '../../utils/mesocycle';
 import { WorkoutCoachDebriefCard } from '../../components/ui/WorkoutCoachDebriefCard';
 import type { FormReview } from '../../types';
 import { getMovementProfileMeta } from '../../utils/formAnalyzer';
@@ -234,7 +235,13 @@ export function WorkoutSummaryPage() {
     customExercises,
     resolveFallbackMuscles: getExerciseMuscleGroups,
   });
-  const coachDebrief = buildPostWorkoutCoachDebrief(session, settings, muscleRecovery);
+  const mesocycleProgress = computeMesocycleProgress(program, sessions);
+  const coachDebrief = buildPostWorkoutCoachDebrief(
+    session,
+    settings,
+    muscleRecovery,
+    mesocycleProgress,
+  );
   const setLinkedReviewIds = new Set(
     (session.exercisesSnapshot || []).flatMap((ex) =>
       ex.sets.map((s) => s.formReviewId).filter((id): id is string => Boolean(id)),

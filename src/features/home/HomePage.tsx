@@ -528,6 +528,7 @@ export function HomePage() {
             programName={nextProgram.name}
             progress={mesocycleProgress}
             weightUnit={unit}
+            effortScale={settings?.effortScale || 'rpe'}
             onOpenProgram={() => navigate(`/workout/${nextProgram.id}`)}
           />
         )}

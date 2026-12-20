@@ -1,5 +1,6 @@
 import { differenceInCalendarDays, startOfDay } from 'date-fns';
 import type {
+  EffortScale,
   MesocycleConfig,
   MesocycleFocus,
   MesocyclePhase,
@@ -61,6 +62,27 @@ const PHASE_LABELS: Record<MesocyclePhase, string> = {
   peak: 'Peak',
   deload: 'Deload',
 };
+
+/**
+ * Formats a mesocycle effort string (e.g. "RPE 7.5–8") in the user's preferred scale (`RPE` or `RIR`).
+ */
+export function formatMesocycleTargetEffort(
+  targetRpeRange: string,
+  scale: EffortScale = 'rpe',
+): string {
+  if (scale !== 'rir') return targetRpeRange;
+  const nums = (targetRpeRange.match(/\d+(?:\.\d+)?/g) || []).map(Number).filter(Number.isFinite);
+  if (nums.length === 0) return targetRpeRange;
+
+  const rirs = nums
+    .map((n) => Math.round(Math.max(0, Math.min(4, 10 - n)) * 10) / 10)
+    .sort((a, b) => a - b);
+
+  if (rirs.length === 1 || rirs[0] === rirs[rirs.length - 1]) {
+    return `RIR ${rirs[0]}`;
+  }
+  return `RIR ${rirs[0]}–${rirs[rirs.length - 1]}`;
+}
 
 function getPhasePrescription(
   phase: MesocyclePhase,

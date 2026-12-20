@@ -16,6 +16,7 @@ import {
 } from '../types';
 import { applyThemeColor, applyThemeMode } from '../utils/theme';
 import { reconcileAutoGoals } from '../utils/goalsSync';
+import { DEFAULT_PLATES } from '../utils/strength';
 
 // ── App Store ────────────────────────────────────────────────────────
 // Centralised state for the entire application. Every page reads from
@@ -105,6 +106,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   weightUnit: 'kg',
   effortScale: 'rpe',
   barbellWeight: 20,
+  availablePlates: DEFAULT_PLATES.kg,
   formCoachVoiceCues: true,
   formCoachRecordVideo: true,
   trainingExperience: 'intermediate',

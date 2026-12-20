@@ -88,9 +88,11 @@ import {
 import type { MesocycleProgressSummary } from '../../../utils/mesocycle';
 import {
   computeExerciseHistoricalBenchmarks,
+  computeRepsToBeatPR,
   getRecentExerciseSessions,
   type LivePRHit,
 } from '../../../utils/liveSessionPR';
+import type { PlateauAlert } from '../../../utils/coachingInsights';
 import { playCountdownTick, playRestFinishChime, triggerHaptic } from '../../../utils/workoutAudio';
 import { getUiVisibility } from '../../../utils/uiMode';
 import type { MuscleRecoveryStatus } from '../../../utils/muscleRecovery';
@@ -158,6 +160,7 @@ interface ExerciseItemProps {
   onToggle: (id: string) => void;
   onSetToggle: (exId: string, setId: string) => void;
   onSetUpdate: (exId: string, setId: string, field: keyof Set, value: Set[keyof Set]) => void;
+  onApplySetsWeight?: (exId: string, setIds: string[], weight: number) => void;
   onSetDelete: (exId: string, setId: string) => void;
   onSetAdd: (exId: string) => void;
   onUpdateRestTimer: (exId: string, seconds: number) => void;
@@ -182,6 +185,8 @@ interface ExerciseItemProps {
   mesocycleProgress?: MesocycleProgressSummary | null;
   todayReadinessScore?: number | null;
   livePRSetMap?: Map<string, LivePRHit>;
+  plateauAlert?: PlateauAlert | null;
+  onApplyPlateauAction?: (exId: string, action: 'micro_deload' | 'rep_shift') => void;
   onQuickSwapExercise?: (
     targetExercise: Exercise,
     newName: string,
@@ -200,6 +205,7 @@ export const DraggableExerciseItem = React.memo(function DraggableExerciseItem({
   onToggle,
   onSetToggle,
   onSetUpdate,
+  onApplySetsWeight,
   onSetDelete,
   onSetAdd,
   onUpdateRestTimer,
@@ -223,6 +229,8 @@ export const DraggableExerciseItem = React.memo(function DraggableExerciseItem({
   mesocycleProgress,
   todayReadinessScore,
   livePRSetMap,
+  plateauAlert,
+  onApplyPlateauAction,
   onQuickSwapExercise,
   onRemoveExercise,
   dragControls,
@@ -248,13 +256,26 @@ export const DraggableExerciseItem = React.memo(function DraggableExerciseItem({
   const best1RM = supportsEstimated1RM(mode) ? getBestSet1RM(exercise.sets, true) : null;
   const weightStep = unit === 'lbs' ? 5 : 2.5;
   const effortScale: EffortScale = settings?.effortScale || 'rpe';
-  const coach = evaluateExerciseCoach(exercise, !!isDeloadDay, settings, {
+  const coachSnapshotKey = `${exercise.id}:${exercise.history.length}`;
+  const coachSetsSnapshotRef = React.useRef<{ key: string; sets: Set[] }>({
+    key: coachSnapshotKey,
+    sets: exercise.sets,
+  });
+  if (coachSetsSnapshotRef.current.key !== coachSnapshotKey) {
+    coachSetsSnapshotRef.current = { key: coachSnapshotKey, sets: exercise.sets };
+  }
+  const coachBaseExercise = React.useMemo(
+    () => ({ ...exercise, sets: coachSetsSnapshotRef.current.sets }),
+    [exercise.id, exercise.name, exercise.history, exercise.trackingMode],
+  );
+  const coach = evaluateExerciseCoach(coachBaseExercise, !!isDeloadDay, settings, {
     mesocycle: mesocycleProgress,
     muscleReadiness,
     todayReadinessScore,
   });
   const liveNudge = evaluateLiveSetAutoregulation(exercise, settings);
   const [dismissedNudgeKey, setDismissedNudgeKey] = React.useState<string | null>(null);
+  const [plateauDismissed, setPlateauDismissed] = React.useState(false);
   const activeNudgeKey = liveNudge
     ? `${liveNudge.nextSetId}:${liveNudge.direction}:${liveNudge.suggestedWeight}`
     : null;
@@ -267,6 +288,10 @@ export const DraggableExerciseItem = React.memo(function DraggableExerciseItem({
     firstWorkingWeight > 0;
   const showPlateAndWarmup = mode === 'weight_reps' || (mode === 'bodyweight_reps' && canGenerateWarmup);
   const benchmarks = computeExerciseHistoricalBenchmarks(exercise);
+  const repsToPR =
+    mode === 'weight_reps' && quickTarget && !quickTarget.set.completed
+      ? computeRepsToBeatPR(quickTarget.set.weight, benchmarks.best1RM, best1RM?.e1rm ?? 0)
+      : null;
   const recentSessions = getRecentExerciseSessions(exercise, unit, 3);
   const hasLivePR = Boolean(livePRSetMap && livePRSetMap.size > 0);
 
@@ -1148,13 +1173,15 @@ export const DraggableExerciseItem = React.memo(function DraggableExerciseItem({
                           : 'text-amber-800 dark:text-amber-300',
                       )}
                     >
-                      Live Autoregulation · Next Working Set
+                      {liveNudge.kind === 'backoff'
+                        ? 'Top Set Logged · Back-Off Calibration'
+                        : 'Live Autoregulation · Next Working Set'}
                     </p>
                     <p className="text-xs font-semibold text-content leading-snug mt-0.5">
                       {liveNudge.reason}
                     </p>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
                     <button
                       type="button"
                       onClick={() => {
@@ -1170,6 +1197,23 @@ export const DraggableExerciseItem = React.memo(function DraggableExerciseItem({
                     >
                       Apply {liveNudge.suggestedWeight}{unit}
                     </button>
+                    {onApplySetsWeight && liveNudge.remainingPendingSetIds.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onApplySetsWeight(
+                            exercise.id,
+                            liveNudge.remainingPendingSetIds,
+                            liveNudge.suggestedWeight,
+                          );
+                          setDismissedNudgeKey(activeNudgeKey);
+                        }}
+                        title={`Apply ${liveNudge.suggestedWeight}${unit} to all ${liveNudge.remainingPendingSetIds.length} remaining sets`}
+                        className="rounded-lg border border-content/20 bg-surface/80 px-2 py-1.5 text-[11px] font-bold text-content hover:bg-content/10 whitespace-nowrap active:scale-95 transition-transform cursor-pointer"
+                      >
+                        All ({liveNudge.remainingPendingSetIds.length})
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setDismissedNudgeKey(activeNudgeKey)}
@@ -1177,6 +1221,65 @@ export const DraggableExerciseItem = React.memo(function DraggableExerciseItem({
                       className="flex h-7 w-7 items-center justify-center rounded-lg text-muted hover:text-content hover:bg-content/10 transition-colors cursor-pointer"
                     >
                       <X size={14} />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {ui.showLiveAutoregulation && settings?.smartSuggestions && plateauAlert && !plateauDismissed && (
+                <div className="mb-4 rounded-xl border border-sky-500/30 bg-sky-500/10 p-3 space-y-2 w-full min-w-0">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-black uppercase tracking-wider text-sky-700 dark:text-sky-300">
+                        Plateau Breaker · {plateauAlert.sessionsStalled} Sessions Flat
+                      </p>
+                      <p className="text-xs font-bold text-content mt-0.5 leading-snug">
+                        {plateauAlert.prescriptionTitle}
+                      </p>
+                      <p className="text-[11px] text-muted leading-snug mt-0.5">
+                        {plateauAlert.prescriptionDetail}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setPlateauDismissed(true)}
+                      aria-label="Dismiss plateau breaker"
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-muted hover:text-content hover:bg-content/10 cursor-pointer"
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {onApplyPlateauAction && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onApplyPlateauAction(exercise.id, 'micro_deload');
+                            setPlateauDismissed(true);
+                          }}
+                          className="rounded-lg border border-sky-500/35 bg-sky-500/15 px-2.5 py-1 text-[11px] font-bold text-sky-700 dark:text-sky-300 hover:bg-sky-500/25 active:scale-95 transition-all cursor-pointer"
+                        >
+                          Micro-Deload (-10% · +2r)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onApplyPlateauAction(exercise.id, 'rep_shift');
+                            setPlateauDismissed(true);
+                          }}
+                          className="rounded-lg border border-emerald-500/35 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25 active:scale-95 transition-all cursor-pointer"
+                        >
+                          Rep Shift (-7% · +3r)
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={(e) => onOpenSwap(e, exercise)}
+                      className="rounded-lg border border-content/15 bg-surface/70 px-2.5 py-1 text-[11px] font-bold text-content hover:bg-content/10 active:scale-95 transition-all cursor-pointer"
+                    >
+                      Smart Swap
                     </button>
                   </div>
                 </div>
@@ -1304,6 +1407,16 @@ export const DraggableExerciseItem = React.memo(function DraggableExerciseItem({
                         </button>
                       );
                     })}
+                  </div>
+                )}
+
+                {repsToPR && (
+                  <div className="flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold text-amber-800 dark:text-amber-300 tabular-nums">
+                    <Trophy size={12} className="shrink-0 text-amber-500" />
+                    <span>
+                      Hit {repsToPR.repsNeeded} {repsToPR.repsNeeded === 1 ? 'rep' : 'reps'} @ {repsToPR.weight}
+                      {unit} → New e1RM PR ({repsToPR.targetE1rm}{unit})
+                    </span>
                   </div>
                 )}
 
@@ -1705,6 +1818,7 @@ interface WorkoutBlockProps {
   toggleExercise: (id: string) => void;
   handleToggleSet: (exId: string, setId: string) => void;
   handleUpdateSet: (exId: string, setId: string, field: keyof Set, value: Set[keyof Set]) => void;
+  handleApplySetsWeight?: (exId: string, setIds: string[], weight: number) => void;
   handleDeleteSet: (exId: string, setId: string) => void;
   handleAddSet: (exId: string) => void;
   handleUpdateRestTimer: (exId: string, seconds: number) => void;
@@ -1726,6 +1840,8 @@ interface WorkoutBlockProps {
   mesocycleProgress?: MesocycleProgressSummary | null;
   todayReadinessScore?: number | null;
   livePRMapsByExercise?: Record<string, Map<string, LivePRHit>>;
+  plateauByExerciseName?: Record<string, PlateauAlert>;
+  handleApplyPlateauAction?: (exId: string, action: 'micro_deload' | 'rep_shift') => void;
   onQuickSwapExercise?: (
     targetExercise: Exercise,
     newName: string,
@@ -1746,6 +1862,7 @@ export const WorkoutBlock = React.memo(function WorkoutBlock({
   toggleExercise,
   handleToggleSet,
   handleUpdateSet,
+  handleApplySetsWeight,
   handleDeleteSet,
   handleAddSet,
   handleUpdateRestTimer,
@@ -1767,6 +1884,8 @@ export const WorkoutBlock = React.memo(function WorkoutBlock({
   mesocycleProgress,
   todayReadinessScore,
   livePRMapsByExercise,
+  plateauByExerciseName,
+  handleApplyPlateauAction,
   onQuickSwapExercise,
   onRemoveExercise,
   onDragStart,
@@ -1864,6 +1983,7 @@ export const WorkoutBlock = React.memo(function WorkoutBlock({
             onToggle={toggleExercise}
             onSetToggle={handleToggleSet}
             onSetUpdate={handleUpdateSet}
+            onApplySetsWeight={handleApplySetsWeight}
             onSetDelete={handleDeleteSet}
             onSetAdd={handleAddSet}
             onUpdateRestTimer={handleUpdateRestTimer}
@@ -1892,6 +2012,8 @@ export const WorkoutBlock = React.memo(function WorkoutBlock({
             mesocycleProgress={mesocycleProgress}
             todayReadinessScore={todayReadinessScore}
             livePRSetMap={livePRMapsByExercise?.[exercise.id]}
+            plateauAlert={plateauByExerciseName?.[exercise.name.toLowerCase().trim()] ?? null}
+            onApplyPlateauAction={handleApplyPlateauAction}
             onQuickSwapExercise={onQuickSwapExercise}
             onRemoveExercise={onRemoveExercise}
           />

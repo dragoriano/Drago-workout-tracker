@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   computeExerciseHistoricalBenchmarks,
+  computeRepsToBeatPR,
   evaluateLiveSetPR,
   getExerciseLivePRSetMap,
   getRecentExerciseSessions,
@@ -174,5 +175,23 @@ describe('getRecentExerciseSessions', () => {
     assert.equal(recent[0].volumeDeltaPct, 18); // (1000 - 850) / 850 ≈ 17.6%
     assert.equal(recent[2].sessionId, 's2');
     assert.equal(recent[2].volumeDeltaPct, 14); // (800 - 700) / 700 ≈ 14.3%
+  });
+});
+
+describe('computeRepsToBeatPR', () => {
+  it('computes minimum integer reps needed to beat historical e1RM and guards beaten/invalid cases', () => {
+    // 35 * (1 + 8/30) = 44.3; beating 44.3 requires 9 reps (45.5)
+    const target = computeRepsToBeatPR(35, 44.3, 0);
+    assert.ok(target);
+    assert.equal(target.repsNeeded, 9);
+    assert.equal(target.targetE1rm, 45.5);
+
+    // Already beaten this session -> null
+    assert.equal(computeRepsToBeatPR(35, 44.3, 45.5), null);
+    // Invalid weight / best -> null
+    assert.equal(computeRepsToBeatPR(0, 44.3, 0), null);
+    assert.equal(computeRepsToBeatPR(35, 0, 0), null);
+    // Weight too light (>25 reps) -> null
+    assert.equal(computeRepsToBeatPR(10, 100, 0), null);
   });
 });

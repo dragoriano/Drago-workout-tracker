@@ -496,6 +496,7 @@ export function ProgramDetailsPage() {
             programName={program.name}
             progress={computeMesocycleProgress(program, sessions)}
             weightUnit={settings?.weightUnit || 'kg'}
+            effortScale={settings?.effortScale || 'rpe'}
             onSaveMesocycle={async (mesocycle) => {
               await saveProgram({
                 ...program,

@@ -7,9 +7,11 @@ import {
   computeSmartSets,
   computeSmartWeightIncrement,
   detectSessionPRs,
+  detectTopSetBackoffPattern,
   estimateWorkoutDurationMinutes,
   evaluateExerciseCoach,
   evaluateLiveSetAutoregulation,
+  roundSmartLoad,
 } from './workoutCoach.ts';
 import { AppSettings, Exercise, Set, WorkoutDay, WorkoutSession } from '../types/index.ts';
 
@@ -733,5 +735,117 @@ describe('Smart Coach v2 — Double Progression, Context & Live Autoregulation',
     assert.equal(debrief.overloadReady.length, 1);
     assert.equal(debrief.overloadReady[0].nextTargetSummary, '145 kg × 5');
     assert.equal(debrief.deloadOrRetry.length, 1);
+  });
+
+  it('classifies heavy DB/cable compounds as compound lifts, validates reps, tolerates extra bonus sets & applies readiness hold', () => {
+    assert.equal(classifyLiftForProgression('Dumbbell Bench Press'), 'compound_upper');
+    assert.equal(classifyLiftForProgression('Dumbbell Incline Press'), 'compound_upper');
+    assert.equal(classifyLiftForProgression('Dumbbell Row'), 'compound_upper');
+    assert.equal(classifyLiftForProgression('Dumbbell Romanian Deadlift'), 'compound_lower');
+    assert.equal(classifyLiftForProgression('Dumbbell Lateral Raise'), 'dumbbell_isolation');
+    assert.equal(classifyLiftForProgression('Cable Row'), 'compound_upper');
+    assert.equal(classifyLiftForProgression('Cable Tricep Pushdown'), 'dumbbell_isolation');
+
+    // Rep miss even when marked completed -> retry (not overload)
+    const repMiss = makeExercise({
+      name: 'Barbell Flat Standard Bench Press',
+      sets: makeSets(80, 8, false, 3),
+      history: [
+        { sessionId: 'h1', date: 1000, sets: makeSets(80, 8, true, 3) },
+        { sessionId: 'h2', date: 2000, sets: makeSets(80, 4, true, 3) },
+      ],
+    });
+    assert.equal(evaluateExerciseCoach(repMiss, false, BASE_SETTINGS).status, 'retry');
+
+    // Trailing unchecked 4th bonus set does NOT fail when all 3 planned sets met target
+    const bonusSet = makeExercise({
+      name: 'Barbell Flat Standard Bench Press',
+      sets: makeSets(80, 8, false, 3),
+      history: [
+        { sessionId: 'h1', date: 1000, sets: makeSets(80, 8, true, 3) },
+        {
+          sessionId: 'h2',
+          date: 2000,
+          sets: [
+            ...makeSets(80, 8, true, 3),
+            { id: 'bonus', weight: 80, reps: 8, completed: false },
+          ],
+        },
+      ],
+    });
+    assert.equal(evaluateExerciseCoach(bonusSet, false, BASE_SETTINGS).status, 'overload');
+
+    // Low daily readiness (< 40) triggers fatigue hold
+    const lowReadinessEval = evaluateExerciseCoach(bonusSet, false, BASE_SETTINGS, {
+      todayReadinessScore: 32,
+    });
+    assert.equal(lowReadinessEval.status, 'fatigue_hold');
+    assert.match(lowReadinessEval.rationale, /32\/100/);
+
+    // lbs unit scaling for assisted_reps and weighted bodyweight_reps
+    const lbsSettings = { ...BASE_SETTINGS, weightUnit: 'lbs' as const };
+    const assistLbs = makeExercise({
+      name: 'Assisted Pull-Up',
+      trackingMode: 'assisted_reps',
+      sets: makeSets(60, 8, false, 2),
+      history: [
+        { sessionId: 'a1', date: 1000, sets: makeSets(60, 8, true, 2) },
+        { sessionId: 'a2', date: 2000, sets: makeSets(60, 8, true, 2) },
+      ],
+    });
+    assert.equal(evaluateExerciseCoach(assistLbs, false, lbsSettings).weightModifier, -5);
+  });
+
+  it('rounds loads to barbell plates and dumbbell steps, calibrates back-off sets, and guards ascending pyramids', () => {
+    const plateSettings: AppSettings = {
+      ...BASE_SETTINGS,
+      barbellWeight: 20,
+      availablePlates: [25, 20, 15, 10, 5, 2.5, 1.25],
+    };
+    assert.equal(roundSmartLoad(36.75, 'Barbell Overhead Press', plateSettings), 37.5);
+    assert.equal(roundSmartLoad(31.5, 'Barbell Bench Press', plateSettings), 32.5);
+    assert.equal(roundSmartLoad(17.1, 'Dumbbell Curl', plateSettings), 18);
+
+    // Top-set + back-off calibration (-12% of completed top set)
+    const topSetEx = makeExercise({
+      name: 'Barbell Back Squat',
+      sets: [
+        { id: 't1', weight: 100, reps: 5, completed: true, rpe: 8 },
+        { id: 'b1', weight: 80, reps: 8, completed: false },
+        { id: 'b2', weight: 80, reps: 8, completed: false },
+      ],
+    });
+    assert.equal(detectTopSetBackoffPattern(topSetEx.sets), true);
+    const backoffNudge = evaluateLiveSetAutoregulation(topSetEx, plateSettings);
+    assert.ok(backoffNudge);
+    assert.equal(backoffNudge.kind, 'backoff');
+    assert.equal(backoffNudge.suggestedWeight, 87.5);
+    assert.deepEqual(backoffNudge.remainingPendingSetIds, ['b1', 'b2']);
+
+    // Ascending pyramid transition should NOT fire false rep-extra bump
+    const pyramidEx = makeExercise({
+      name: 'Barbell Flat Standard Bench Press',
+      sets: [
+        { id: 'p1', weight: 60, reps: 10, completed: true, rpe: 7.5 },
+        { id: 'p2', weight: 80, reps: 5, completed: false },
+      ],
+    });
+    assert.equal(evaluateLiveSetAutoregulation(pyramidEx, plateSettings), null);
+
+    // Live coach target reflects prescribed overload even after editing Set 1 weight
+    const editedEx = makeExercise({
+      name: 'Barbell Flat Standard Bench Press',
+      sets: [
+        { id: 'e1', weight: 99, reps: 8, completed: false },
+        { id: 'e2', weight: 80, reps: 8, completed: false },
+      ],
+      history: [
+        { sessionId: 'h1', date: 1000, sets: makeSets(80, 8, true, 2) },
+        { sessionId: 'h2', date: 2000, sets: makeSets(80, 8, true, 2) },
+      ],
+    });
+    const evalRes = evaluateExerciseCoach(editedEx, false, BASE_SETTINGS);
+    assert.equal(evalRes.status, 'overload');
+    assert.equal(evalRes.targetWeight, 82.5);
   });
 });
