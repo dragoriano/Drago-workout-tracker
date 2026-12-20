@@ -53,7 +53,6 @@ jobs:
           ./gradlew assembleDebug --no-daemon
 
       - name: Build Signed Release APK & AAB (when keystore secret configured)
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -61,11 +60,15 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         shell: bash
         run: |
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/release.keystore
+          if [[ -z "$ANDROID_KEYSTORE_BASE64" ]]; then
+            echo "Signing keystore not configured; skipping signed artifacts."
+            exit 0
+          fi
           export ANDROID_KEYSTORE_PATH="$(pwd)/android/release.keystore"
+          trap 'rm -f "$ANDROID_KEYSTORE_PATH"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$ANDROID_KEYSTORE_PATH"
           cd android
           ./gradlew assembleRelease bundleRelease --no-daemon
-          rm -f release.keystore
 
       - name: Package APK & Release assets
         shell: bash
