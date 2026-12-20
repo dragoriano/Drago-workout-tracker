@@ -647,6 +647,62 @@ describe('Smart Coach v2 — Double Progression, Context & Live Autoregulation',
     assert.equal(bumpNudge.suggestedWeight, 105);
   });
 
+  it('bases live autoregulation on completed set weight with monotonicity guards and RIR labels', () => {
+    const staleNextEx = makeExercise({
+      name: 'Barbell Overhead Press',
+      sets: [
+        { id: 's1', weight: 35, reps: 8, completed: true, rpe: 9 },
+        { id: 's2', weight: 31.5, reps: 4, completed: false },
+      ],
+    });
+    const staleNudge = evaluateLiveSetAutoregulation(staleNextEx, BASE_SETTINGS);
+    assert.ok(staleNudge);
+    assert.equal(staleNudge.direction, 'bump');
+    assert.equal(staleNudge.suggestedWeight, 37);
+    assert.match(staleNudge.reason, /35kg/);
+
+    const rampUpEx = makeExercise({
+      name: 'Barbell Back Squat',
+      sets: [
+        { id: 's1', weight: 80, reps: 10, completed: true, rpe: 6.5 },
+        { id: 's2', weight: 100, reps: 6, completed: false },
+      ],
+    });
+    assert.equal(evaluateLiveSetAutoregulation(rampUpEx, BASE_SETTINGS), null);
+
+    const backOffEx = makeExercise({
+      name: 'Barbell Back Squat',
+      sets: [
+        { id: 's1', weight: 100, reps: 5, completed: true, rpe: 9.5 },
+        { id: 's2', weight: 85, reps: 8, completed: false },
+      ],
+    });
+    assert.equal(evaluateLiveSetAutoregulation(backOffEx, BASE_SETTINGS), null);
+
+    const rirSettings = { ...BASE_SETTINGS, effortScale: 'rir' as const };
+    const hardEx = makeExercise({
+      name: 'Barbell Flat Standard Bench Press',
+      sets: [
+        { id: 's1', weight: 100, reps: 5, completed: true, rpe: 9.5 },
+        { id: 's2', weight: 100, reps: 5, completed: false },
+      ],
+    });
+    const rirDrop = evaluateLiveSetAutoregulation(hardEx, rirSettings);
+    assert.ok(rirDrop);
+    assert.match(rirDrop.reason, /RIR 0\.5/);
+
+    const easyEx = makeExercise({
+      name: 'Barbell Back Squat',
+      sets: [
+        { id: 's1', weight: 100, reps: 5, completed: true, rpe: 6.5 },
+        { id: 's2', weight: 100, reps: 5, completed: false },
+      ],
+    });
+    const rirBump = evaluateLiveSetAutoregulation(easyEx, rirSettings);
+    assert.ok(rirBump);
+    assert.match(rirBump.reason, /RIR 3\.5/);
+  });
+
   it('builds a post-workout Smart Coach Debrief projecting next-session targets', () => {
     const session: WorkoutSession = {
       id: 'sess-debrief',

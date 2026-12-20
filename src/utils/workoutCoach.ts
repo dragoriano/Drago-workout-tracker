@@ -18,7 +18,7 @@ import {
   type BroadMuscleGroup,
   type MuscleRecoveryStatus,
 } from './muscleRecovery';
-import { calculateEstimated1RM, isWarmupSet, isWorkingSet } from './strength';
+import { calculateEstimated1RM, formatEffortLabel, isWarmupSet, isWorkingSet } from './strength';
 import { computeSupersetMap } from './supersets';
 import { generateId } from './uuid';
 
@@ -674,8 +674,12 @@ export function evaluateLiveSetAutoregulation(
   if (!nextPending || nextPending.set.weight <= 0) return null;
 
   const lastDone = workingPairs[lastDoneIdx].set;
+  const baseWeight = lastDone.weight > 0 ? lastDone.weight : nextPending.set.weight;
+  if (baseWeight <= 0) return null;
   const currentWeight = nextPending.set.weight;
   const rpe = typeof lastDone.rpe === 'number' && Number.isFinite(lastDone.rpe) ? lastDone.rpe : null;
+  const effortLabel = rpe !== null ? formatEffortLabel(rpe, settings?.effortScale || 'rpe') : '';
+  const unitLabel = settings?.weightUnit === 'lbs' ? 'lbs' : 'kg';
 
   let factor = 1;
   let direction: 'drop' | 'bump' | null = null;
@@ -684,23 +688,29 @@ export function evaluateLiveSetAutoregulation(
   if (rpe !== null && rpe >= 9.5) {
     factor = 0.95;
     direction = 'drop';
-    reason = `Set ${lastDoneIdx + 1} hit RPE ${rpe} — trim -5% to stay in target reps cleanly.`;
+    reason = `Set ${lastDoneIdx + 1} hit ${effortLabel} — trim -5% from ${baseWeight}${unitLabel} to stay in target reps cleanly.`;
   } else if (lastDone.reps > 0 && lastDone.reps <= nextPending.set.reps - 2) {
     factor = 0.95;
     direction = 'drop';
-    reason = `Reps dipped on Set ${lastDoneIdx + 1} — drop -5% on next set for quality volume.`;
+    reason = `Reps dipped on Set ${lastDoneIdx + 1} — drop -5% from ${baseWeight}${unitLabel} on next set for quality volume.`;
   } else if (rpe !== null && rpe <= 6.5) {
     factor = 1.05;
     direction = 'bump';
-    reason = `Set ${lastDoneIdx + 1} felt light (RPE ${rpe}) — bump +5% on next set.`;
+    reason = `Set ${lastDoneIdx + 1} felt light (${effortLabel}) — bump +5% from ${baseWeight}${unitLabel} on next set.`;
   } else if (lastDone.reps >= nextPending.set.reps + 3) {
     factor = 1.05;
     direction = 'bump';
-    reason = `Crushed +${lastDone.reps - nextPending.set.reps} extra reps — nudge +5% on next set.`;
+    reason = `Crushed +${lastDone.reps - nextPending.set.reps} extra reps at ${baseWeight}${unitLabel} — nudge +5% on next set.`;
   }
 
   if (!direction) return null;
-  const suggestedWeight = roundToHalf(currentWeight * factor);
+  const suggestedWeight = roundToHalf(baseWeight * factor);
+  if (direction === 'bump' && (suggestedWeight <= baseWeight || suggestedWeight <= currentWeight)) {
+    return null;
+  }
+  if (direction === 'drop' && (suggestedWeight >= baseWeight || suggestedWeight >= currentWeight)) {
+    return null;
+  }
   const deltaWeight = Math.round((suggestedWeight - currentWeight) * 10) / 10;
   if (deltaWeight === 0) return null;
 
