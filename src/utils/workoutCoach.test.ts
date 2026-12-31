@@ -11,6 +11,7 @@ import {
   estimateWorkoutDurationMinutes,
   evaluateExerciseCoach,
   evaluateLiveSetAutoregulation,
+  refreshGymCoachSets,
   roundSmartLoad,
 } from './workoutCoach.ts';
 import { AppSettings, CoachFeedback, Exercise, Set, WorkoutDay, WorkoutSession } from '../types/index.ts';
@@ -200,6 +201,16 @@ describe('Coach feedback and progression stalls', () => {
     assert.equal(next[1].coachTarget?.reps, 9);
   });
 
+  it('uses the same historical working set for a feedback-adjusted load and rep count', () => {
+    const ex = workout('too_easy', 1);
+    ex.sets = ex.sets.slice(0, 1);
+    ex.history[0].sets.unshift({ id: 'drop', setType: 'drop', weight: 30, reps: 8, completed: true });
+    const [next] = computeSmartSets(ex, false, BASE_SETTINGS, clock(ex));
+    assert.deepEqual(next.coachTarget, { weight: 60, reps: 9 });
+    assert.equal(next.weight, 60);
+    assert.equal(next.reps, 9);
+  });
+
   it('uses machine history from the active gym and excludes work at other gyms', () => {
     const ex = workout(undefined, 4, 8);
     ex.name = 'Machine Chest Press';
@@ -216,6 +227,42 @@ describe('Coach feedback and progression stalls', () => {
     assert.equal(computeSmartSets(ex, false, { ...BASE_SETTINGS, activeGymId: 'B' }, clock(ex))[0].weight, 62.5);
     const unseen = evaluateExerciseCoach(ex, false, { ...BASE_SETTINGS, activeGymId: 'C' }, clock(ex));
     assert.equal(unseen.status, 'first_session');
+    assert.equal(unseen.targetWeight, 0);
+    assert.equal(computeSmartSets(ex, false, { ...BASE_SETTINGS, activeGymId: 'C' }, clock(ex))[0].weight, 0);
+  });
+
+  it('recomputes untouched machine prescriptions and keeps edits across repeated gym switches', () => {
+    const ex = workout('too_easy', 1);
+    ex.name = 'Machine Chest Press';
+    ex.equipment = 'Machine';
+    ex.history[0].gymId = 'main';
+    ex.history.unshift({ ...ex.history[0], sessionId: 'home', gymId: 'home', date: ex.history[0].date - 86_400_000,
+      sets: makeSets(35, 8, true),
+    });
+    const atMain = { ...BASE_SETTINGS, activeGymId: 'main' };
+    const atHome = { ...BASE_SETTINGS, activeGymId: 'home' };
+    const context = clock(ex);
+    const from = { ...ex, sets: computeSmartSets(ex, false, atMain, context) };
+    assert.deepEqual(from.sets[0].coachTarget, { weight: 60, reps: 9 });
+    from.sets[1].weight = 35;
+    from.sets[2].reps = 12;
+
+    const to = refreshGymCoachSets(from, false, atHome, context);
+    assert.deepEqual(to.sets.map(set => [set.weight, set.reps]), [[35, 8], [35, 8], [35, 12]]);
+    assert.deepEqual(to.sets[0].coachTarget, { weight: 35, reps: 8 });
+    assert.deepEqual(refreshGymCoachSets(to, false, atMain, context).sets.map(set => [set.weight, set.reps]),
+      [[60, 9], [35, 8], [60, 12]],
+    );
+    const unseen = refreshGymCoachSets(to, false, { ...BASE_SETTINGS, activeGymId: 'new' }, context);
+    assert.equal(unseen.sets[0].weight, 0);
+    assert.equal(unseen.sets[0].coachTarget, undefined);
+    assert.equal(unseen.sets[1].weight, 35);
+    const logged = { ...to, sets: [{ ...to.sets[0], completed: true }, ...to.sets.slice(1)] };
+    assert.strictEqual(refreshGymCoachSets(logged, false, atMain, context), logged);
+
+    const warmup: Set = { ...ex.sets[0], id: 'warmup', setType: 'warmup', weight: 40 };
+    const mixed = { ...ex, sets: [warmup, ...ex.sets] };
+    assert.equal(computeSmartSets(mixed, false, atHome, context)[0].weight, 0);
   });
 
   it('leaves the next prescription unchanged after a late rating of an earlier workout', () => {

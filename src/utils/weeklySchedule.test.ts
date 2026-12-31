@@ -1,12 +1,19 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import type { WorkoutProgram } from '../types/index.ts';
+import type { Exercise, WorkoutProgram } from '../types/index.ts';
 import {
   buildWeekScheduleOverview,
+  getNextLocalMidnight,
   getNextReminderTimestamp,
+  getValidWeekdaySchedule,
   resolveScheduledDayForDate,
   toLocalDateKey,
 } from './weeklySchedule.ts';
+
+const TIMED_EXERCISE: Exercise = {
+  id: 'plank', name: 'Plank', notes: '', history: [], restTimerConfig: 90, lastUpdated: 1000,
+  sets: [{ id: 'hold', weight: 0, reps: 0, duration: 30, completed: true }],
+};
 
 const MOCK_PROGRAM: WorkoutProgram = {
   id: 'prog-1',
@@ -42,7 +49,7 @@ describe('weeklySchedule helper', () => {
 
     const overview = buildWeekScheduleOverview(
       MOCK_PROGRAM,
-      [{ date: mondaySessionDate, programId: MOCK_PROGRAM.id, dayId: 'd-push' }],
+      [{ date: mondaySessionDate, programId: MOCK_PROGRAM.id, dayId: 'd-push', exercisesSnapshot: [TIMED_EXERCISE] }],
       [],
       wednesday,
     );
@@ -70,7 +77,7 @@ describe('weeklySchedule helper', () => {
 
   it('only counts the pinned workout in this program on the local date, once', () => {
     const date = new Date(2026, 11, 7, 23, 59).getTime();
-    const match = { date, programId: MOCK_PROGRAM.id, dayId: 'd-push' };
+    const match = { date, programId: MOCK_PROGRAM.id, dayId: 'd-push', exercisesSnapshot: [TIMED_EXERCISE] };
     const unrelated = [
       { ...match, programId: 'other' }, { ...match, dayId: 'd-pull' },
       { ...match, date: date + 60_000 }, { ...match, date: date - 7 * 86400000 },
@@ -84,6 +91,26 @@ describe('weeklySchedule helper', () => {
     assert.equal(done.todayCompleted, true);
   });
 
+  it('keeps the workout due if older saved sessions have no completed sets', () => {
+    const date = new Date(2026, 11, 7, 18).getTime();
+    const session = { date, programId: MOCK_PROGRAM.id, dayId: 'd-push' };
+    const overview = buildWeekScheduleOverview(MOCK_PROGRAM, [
+      { ...session, exercisesSnapshot: [] },
+      { ...session, exercisesSnapshot: [{ ...TIMED_EXERCISE, sets: [{ ...TIMED_EXERCISE.sets[0], completed: false }] }] },
+    ], [], date);
+    assert.equal(overview.todayCompleted, false);
+    assert.equal(overview.completedPlannedCount, 0);
+    assert.equal(overview.todayScheduledDay?.id, 'd-push');
+  });
+
+  it('rolls the calendar and today prompt to the next local day at midnight', () => {
+    const lateTuesday = new Date(2026, 11, 8, 23, 59, 59, 800).getTime();
+    const midnight = getNextLocalMidnight(lateTuesday);
+    assert.equal(midnight, new Date(2026, 11, 9).getTime());
+    assert.equal(buildWeekScheduleOverview(MOCK_PROGRAM, [], [], lateTuesday).todayScheduledDay, null);
+    assert.equal(buildWeekScheduleOverview(MOCK_PROGRAM, [], [], midnight).todayScheduledDay?.id, 'd-pull');
+  });
+
   it('computes next scheduled reminder timestamp respecting pinned weekdays and HH:MM', () => {
     const mondayMorning = new Date(2026, 11, 7, 9, 0, 0); // Mon 09:00
     const tsSameDay = getNextReminderTimestamp('18:30', MOCK_PROGRAM, mondayMorning);
@@ -95,5 +122,12 @@ describe('weeklySchedule helper', () => {
     assert.ok(tsNext !== null);
     const wednesday = new Date(2026, 11, 9, 18, 30, 0);
     assert.equal(toLocalDateKey(tsNext!), toLocalDateKey(wednesday));
+  });
+
+  it('skips weekdays pinned to deleted workout days', () => {
+    const program = { ...MOCK_PROGRAM, days: MOCK_PROGRAM.days.slice(1) };
+    assert.deepEqual(getValidWeekdaySchedule(program), { 3: 'd-pull', 5: 'd-legs' });
+    assert.equal(getNextReminderTimestamp('18:00', program, new Date(2026, 11, 7, 10)),
+      new Date(2026, 11, 9, 18).getTime());
   });
 });

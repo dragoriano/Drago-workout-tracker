@@ -1,6 +1,7 @@
 import type { CoachFeedback, ExerciseHistory, Set } from '../types';
 import { getSetType, type WeightUnit } from './strength';
 import { convertWeight } from './strengthStandards';
+import { targetLoadDifferenceKg, WEIGHT_TOLERANCE_KG } from './workoutUnits';
 
 export interface ProgressionProfile {
   sessions: number;
@@ -44,12 +45,13 @@ interface ComparableSession {
 const SESSION_LIMIT = 8;
 const PLATEAU_MIN_SESSIONS = 4;
 const DAY_MS = 24 * 60 * 60 * 1000;
-// Allow for weight conversions rounded to two decimal places.
-const WEIGHT_TOLERANCE_KG = 0.025;
-
 function compareWeight(actual: number, reference: number, unit: WeightUnit): number {
   const difference = actual - reference;
-  return Math.abs(convertWeight(difference, unit, 'kg')) <= WEIGHT_TOLERANCE_KG ? 0 : Math.sign(difference);
+  return compareDifferenceKg(convertWeight(difference, unit, 'kg'));
+}
+
+function compareDifferenceKg(differenceKg: number): number {
+  return Math.abs(differenceKg) <= WEIGHT_TOLERANCE_KG ? 0 : Math.sign(differenceKg);
 }
 
 function validLoadAndReps(set: Pick<Set, 'weight' | 'reps'>): boolean {
@@ -92,7 +94,7 @@ function readExposureResponse(entry: ExerciseHistory): {
         feedbackAt = Math.max(feedbackAt ?? target.feedbackAt, target.feedbackAt);
       }
     }
-    const loadChange = compareWeight(set.weight, target.weight, entry.weightUnit ?? 'kg');
+    const loadChange = compareDifferenceKg(targetLoadDifferenceKg(set, entry.weightUnit ?? 'kg'));
     if (loadChange < 0 || set.reps < target.reps) short = true;
     if (loadChange > 0 || set.reps > target.reps) exceeded = true;
   }
@@ -141,7 +143,7 @@ function summarizeSession(session: ExerciseHistory, unit: WeightUnit): Comparabl
   for (const set of completed) {
     const target = validTarget(set);
     if (!target) continue;
-    differences.push(compareWeight(set.weight, target.weight, unit));
+    differences.push(compareDifferenceKg(targetLoadDifferenceKg(set, session.weightUnit ?? unit)));
     if (set.reps < target.reps) metTargets = false;
   }
 
@@ -226,7 +228,7 @@ export function progressionProfile(history: readonly ExerciseHistory[]): Progres
     // Recorded targets can legitimately reset reps when the prescribed load is used.
     const comparableReps = median(session.setsAtLoad.map((set) => {
       const target = validTarget(set);
-      return target && compareWeight(set.weight, target.weight, unit) === 0 && set.reps >= target.reps
+      return target && compareDifferenceKg(targetLoadDifferenceKg(set, unit)) === 0 && set.reps >= target.reps
         ? Math.max(set.reps, previousReps)
         : set.reps;
     }));

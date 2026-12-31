@@ -100,6 +100,23 @@ describe('mergeExerciseCatalog', () => {
 });
 
 describe('buildFreestyleExercise & buildProgramFromFreestyle', () => {
+  it('uses the last logged timed hold before falling back to the Quick Workout default', () => {
+    const plank = { name: 'Plank', muscleGroups: ['Core'], primaryMuscle: 'Core', secondaryMuscles: [] };
+    const settings = { ...BASE_SETTINGS, smartSuggestions: false };
+    const logged = buildFreestyleExercise(plank, [], settings);
+    assert.deepEqual(logged.sets.map(set => set.duration), [45, 45, 45]);
+    const session: WorkoutSession = {
+      id: 'workout', programId: 'freestyle', dayId: 'freestyle', date: Date.now(),
+      duration: 1800, totalVolume: 0, PRs: [],
+      exercisesSnapshot: [{ ...logged, sets: logged.sets.map(set => ({ ...set, completed: true, duration: 90 })) }],
+    };
+    const skipped = { ...session, id: 'skipped', date: session.date + 1, exercisesSnapshot: [logged] };
+    const next = buildFreestyleExercise(plank, [session, skipped], settings);
+    assert.deepEqual(next.sets.map(set => set.duration), [90, 90, 90]);
+    const prescribed = buildFreestyleExercise(plank, [session, skipped], settings, { defaultDuration: 20 });
+    assert.deepEqual(prescribed.sets.map(set => set.duration), [20, 20, 20]);
+  });
+
   it('hydrates history across sessions and applies Smart Coach progression', () => {
     const sessions: WorkoutSession[] = [
       {

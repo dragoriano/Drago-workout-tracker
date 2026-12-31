@@ -11,7 +11,7 @@ import type {
   WorkoutSession,
 } from '../types';
 import { getEditTimestamp } from './editTimestamp';
-import { mergeWorkoutRatings, workoutVersion } from './coachFeedback';
+import { mergeWorkoutRatings, workoutForComparison, workoutVersion } from './coachFeedback';
 
 export type SyncStoreName =
   | 'programs'
@@ -80,11 +80,14 @@ function canonicalJson(value: unknown): string {
   }) ?? '';
 }
 
-function isNewer<T>(candidate: T, current: T, candidateTime: number, currentTime: number): boolean {
+function isNewer<T>(
+  candidate: T, current: T, candidateTime: number, currentTime: number,
+  forComparison: (value: T) => unknown = value => value,
+): boolean {
   if (candidateTime !== currentTime) return candidateTime > currentTime;
 
   // Equal timestamps need a device-independent order, including after a JSON round trip.
-  return candidate !== current && canonicalJson(candidate) > canonicalJson(current);
+  return candidate !== current && canonicalJson(forComparison(candidate)) > canonicalJson(forComparison(current));
 }
 
 /**
@@ -132,7 +135,7 @@ function mergeSessions(local: WorkoutSession[], remote: WorkoutSession[], tombst
       byId.set(row.id, row);
       continue;
     }
-    const newer = isNewer(row, prior, workoutVersion(row), workoutVersion(prior));
+    const newer = isNewer(row, prior, workoutVersion(row), workoutVersion(prior), workoutForComparison);
     byId.set(row.id, newer ? mergeWorkoutRatings(row, prior) : mergeWorkoutRatings(prior, row));
   }
   return [...byId.values()];

@@ -83,7 +83,7 @@ export function computeSupersetMap(exercises: Exercise[]): Map<string, SupersetM
     const size = run.members.length;
     const kindLabel: 'Superset' | 'Giant Set' = size === 2 ? 'Superset' : 'Giant Set';
     const memberIds = run.members.map((m) => m.id);
-    const sharedRestSeconds = run.members[size - 1].restTimerConfig || 90;
+    const sharedRestSeconds = run.members[size - 1].restTimerConfig ?? 90;
 
     run.members.forEach((member, memberIdx) => {
       const position = memberIdx + 1;
@@ -278,8 +278,8 @@ export function resolveSupersetSetCompletion(
       nextExerciseName: null,
       nextLabel: null,
       groupLabel: meta ? `${meta.kindLabel} ${meta.letter}` : null,
-      shouldStartRest: true,
-      restSeconds: Math.min(ex.restTimerConfig || 90, 60),
+      shouldStartRest: (ex.restTimerConfig ?? 90) > 0,
+      restSeconds: Math.min(ex.restTimerConfig ?? 90, 60),
       roundCompleted: false,
       roundNumber: 0,
       totalRounds: 0,
@@ -293,8 +293,8 @@ export function resolveSupersetSetCompletion(
       nextExerciseName: null,
       nextLabel: null,
       groupLabel: null,
-      shouldStartRest: true,
-      restSeconds: ex.restTimerConfig || 90,
+      shouldStartRest: (ex.restTimerConfig ?? 90) > 0,
+      restSeconds: ex.restTimerConfig ?? 90,
       roundCompleted: false,
       roundNumber: 0,
       totalRounds: 0,
@@ -348,7 +348,7 @@ export function resolveSupersetSetCompletion(
     nextExerciseName: hasNextRoundOnFirst ? firstMember.name : null,
     nextLabel: hasNextRoundOnFirst ? firstMeta?.label ?? null : null,
     groupLabel,
-    shouldStartRest: true,
+    shouldStartRest: meta.sharedRestSeconds > 0,
     restSeconds: meta.sharedRestSeconds,
     roundCompleted: true,
     roundNumber: roundIdx + 1,

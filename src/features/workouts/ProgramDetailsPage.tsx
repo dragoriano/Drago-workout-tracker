@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, Calendar, Dumbbell, List, Edit2, Play, Share
 import { WorkoutProgram, WorkoutDay, Exercise } from '../../types';
 import { AdaptiveProgramBuilder } from './AdaptiveProgramBuilder';
 import { useTrainingRecovery } from '../home/useTrainingRecovery';
+import { useLocalClock } from '../home/useLocalClock';
 import { motion } from 'framer-motion';
 import { cn } from '../../utils/cn';
 import { PromptModal } from '../../components/ui/PromptModal';
@@ -12,8 +13,10 @@ import { useAppStore } from '../../store/useAppStore';
 import { MesocycleCard } from '../../components/ui/MesocycleCard';
 import { WeeklyScheduleCard } from '../../components/ui/WeeklyScheduleCard';
 import { getExerciseTrackingMode } from '../../utils/exerciseModes';
+import { buildEditedExerciseSets } from '../../utils/programPrescription';
 import { cleanupOrphanSupersets, toggleSupersetLink } from '../../utils/supersets';
 import { generateId } from '../../utils/uuid';
+import { getValidWeekdaySchedule } from '../../utils/weeklySchedule';
 import { PullToRefresh } from '../../components/ui/PullToRefresh';
 import {
   emptyExerciseForm,
@@ -42,8 +45,8 @@ export function ProgramDetailsPage() {
   const [isShareOpen, setIsShareOpen] = useState(false);
 
   const program = programs.find(p => p.id === programId) || null;
-  const [openedAt] = useState(Date.now);
-  const { forecast, mesocycleProgress } = useTrainingRecovery(program, openedAt);
+  const now = useLocalClock();
+  const { forecast, mesocycleProgress } = useTrainingRecovery(program, now);
 
   const [selectedDate, setSelectedDate] = useState(new Date());
   const [currentWeekStart, setCurrentWeekStart] = useState(() => {
@@ -183,9 +186,13 @@ export function ProgramDetailsPage() {
       isDestructive: true,
       onConfirm: async () => {
         setConfirmConfig(null);
+        const days = program.days.filter(d => d.id !== dayId);
         await saveProgram({
           ...program,
-          days: program.days.filter(d => d.id !== dayId),
+          days,
+          ...(program.weekdaySchedule && {
+            weekdaySchedule: getValidWeekdaySchedule({ ...program, days }),
+          }),
           updatedAt: Date.now(),
         });
       }
@@ -271,28 +278,32 @@ export function ProgramDetailsPage() {
       const mode = exerciseForm.trackingMode;
       const parsedDuration = Math.max(5, parseInt(exerciseForm.duration) || 45);
       const parsedReps = Math.max(1, parseInt(exerciseForm.reps) || 10);
+      const parsedRest = parseInt(exerciseForm.restTimer);
+      const name = exerciseForm.name.trim();
+      const sameName = editingExercise?.name === name;
 
       const newExercise: Exercise = {
         id: editingExercise ? editingExercise.id : generateId(),
-        name: exerciseForm.name,
-        equipment: customExercises.find(e => e.name.toLowerCase() === exerciseForm.name.trim().toLowerCase())?.equipment
-          ?? (editingExercise?.name === exerciseForm.name ? editingExercise?.equipment : undefined),
+        name,
+        equipment: customExercises.find(e => e.name.toLowerCase() === name.toLowerCase())?.equipment
+          ?? (sameName ? editingExercise.equipment : undefined),
+        needsFixedBar: sameName ? editingExercise.needsFixedBar : undefined,
         muscleGroup: combinedMuscles,
         primaryMuscle: exerciseForm.primaryMuscle,
         secondaryMuscles: exerciseForm.secondaryMuscles,
         notes: editingExercise ? editingExercise.notes : '',
         supersetId: editingExercise?.supersetId,
         supersetOrder: editingExercise?.supersetOrder,
+        tempo: editingExercise?.tempo,
         trackingMode: mode,
-        sets: Array.from({ length: parseInt(exerciseForm.sets) || 1 }).map((_, i) => ({
-          id: editingExercise?.sets[i]?.id || generateId(),
-          weight: editingExercise?.sets[i]?.weight || 0,
-          reps: mode === 'timed' ? 1 : parsedReps,
-          ...(mode === 'timed' ? { duration: editingExercise?.sets[i]?.duration ?? parsedDuration } : {}),
-          completed: false,
-        })),
+        ...buildEditedExerciseSets(editingExercise, {
+          count: Math.max(1, parseInt(exerciseForm.sets) || 1),
+          reps: parsedReps,
+          duration: parsedDuration,
+          mode,
+        }, generateId),
         history: editingExercise ? editingExercise.history : [],
-        restTimerConfig: parseInt(exerciseForm.restTimer) || 90,
+        restTimerConfig: Number.isFinite(parsedRest) ? Math.max(0, parsedRest) : 90,
         lastUpdated: Date.now(),
       };
 
@@ -492,6 +503,7 @@ export function ProgramDetailsPage() {
           <WeeklyScheduleCard
             program={program}
             sessions={sessions}
+            referenceDate={now}
             onSaveSchedule={async (weekdaySchedule) => {
               await saveProgram({
                 ...program,

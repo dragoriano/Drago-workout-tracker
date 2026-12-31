@@ -13,7 +13,7 @@ import { CardioLogModal } from '../../components/ui/CardioLogModal';
 import { WeeklyScheduleCard } from '../../components/ui/WeeklyScheduleCard';
 import { computeStreaks, flattenPRs } from '../../utils/analytics';
 import { applyFuelPatch, computeFuelStreaks, getTodayFuelLog } from '../../utils/fuelTracker';
-import { resolveScheduledDayForDate, toLocalDateKey } from '../../utils/weeklySchedule';
+import { hasCompletedSet, resolveScheduledDayForDate, toLocalDateKey } from '../../utils/weeklySchedule';
 import { computeMeasurementTrend } from '../../utils/bodyTrends';
 import { computeGoalProgressPercent } from '../../utils/goalsSync';
 import {
@@ -23,6 +23,7 @@ import {
 import { evaluateDayReadiness } from '../../utils/muscleRecovery';
 import { trainingWeek } from '../../utils/trainingWeek';
 import { useTrainingRecovery } from './useTrainingRecovery';
+import { useLocalClock } from './useLocalClock';
 import { dailyCoaching } from '../../utils/dailyCoaching';
 import { ChevronDown, Compass } from 'lucide-react';
 import { rankAdaptiveDays } from '../../utils/adaptiveDay';
@@ -86,7 +87,7 @@ export function HomePage() {
   const [quote, setQuote] = useState('');
   const [selectedDayId, setSelectedDayId] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ context: string; dayId: string } | null>(null);
-  const [now, setNow] = useState(Date.now);
+  const now = useLocalClock(5 * 60_000);
   const [isMeasurementModalOpen, setIsMeasurementModalOpen] = useState(false);
   const [isCardioModalOpen, setIsCardioModalOpen] = useState(false);
   const [isWeeklyDigestOpen, setIsWeeklyDigestOpen] = useState(false);
@@ -98,7 +99,6 @@ export function HomePage() {
   useEffect(() => {
     if (!isHydrated) return;
     const syncDraft = () => {
-      setNow(Date.now());
       try {
         setActiveDraft(findActiveWorkoutDraft(profileStorage(), programs));
       } catch {
@@ -145,22 +145,22 @@ export function HomePage() {
   const suggestedDayId = React.useMemo(() => {
     if (!nextProgram || !nextProgram.days || nextProgram.days.length === 0) return null;
 
+    const programSessions = sessions.filter((s) =>
+      s.programId === nextProgram.id && s.date && hasCompletedSet(s),
+    );
+
     if (todayScheduledDay) {
       const todayKey = toLocalDateKey(now);
-      const completedToday = sessions.some(
-        (s) => s.programId === nextProgram.id && s.dayId === todayScheduledDay.id &&
-          s.date && toLocalDateKey(s.date) === todayKey,
+      const completedToday = programSessions.some(
+        (s) => s.dayId === todayScheduledDay.id && toLocalDateKey(s.date) === todayKey,
       );
       if (!completedToday) {
         return todayScheduledDay.id;
       }
     }
 
-    const programSessions = sessions
-      .filter((s) => s.programId === nextProgram.id && s.date)
-      .sort((a, b) => a.date - b.date);
-
     if (programSessions.length > 0) {
+      programSessions.sort((a, b) => a.date - b.date);
       const lastSession = programSessions[programSessions.length - 1];
       const lastDayIndex = nextProgram.days.findIndex((d) => d.id === lastSession.dayId);
       if (lastDayIndex !== -1) {
@@ -580,6 +580,7 @@ export function HomePage() {
             program={nextProgram}
             sessions={sessions}
             cardioLogs={cardioLogs}
+            referenceDate={now}
             onSaveSchedule={async (weekdaySchedule) => {
               await saveProgram({
                 ...nextProgram,

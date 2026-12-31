@@ -107,6 +107,7 @@ export type SetType = 'working' | 'warmup' | 'drop' | 'failure';
 
 export type EffortScale = 'rpe' | 'rir';
 export type CoachFeedback = 'helpful' | 'too_easy' | 'too_hard';
+export type CoachRating = { updatedAt: number; feedback?: CoachFeedback; feedbackAt?: number };
 
 export type UiMode = 'beginner' | 'pro';
 
@@ -115,7 +116,12 @@ export type Set = {
  weight: number;
  reps: number;
  /** Original Smart Coach recommendation in the same unit as weight. */
- coachTarget?: { weight: number; reps: number; feedback?: CoachFeedback; feedbackAt?: number };
+ coachTarget?: {
+   weight: number; reps: number; feedback?: CoachFeedback; feedbackAt?: number;
+   sourceLoad?: { actual: number; target: number; differenceKg: number };
+ };
+ /** Draft-only baseline for preserving manual input when switching gyms. */
+ gymAutofill?: { weight: number; reps: number; plannedWeight?: number; plannedReps?: number };
  duration?: number; // in seconds for timed exercises
  completed: boolean;
  setType?: SetType;
@@ -157,6 +163,8 @@ export type CustomExercise = {
 };
 
 export type WorkoutSession = {
+  /** Latest rating or clear for each exercise, even when its sets are hidden or removed. */
+  coachRatings?: Record<string, CoachRating>;
   /** Version of the logged workout when a later rating advances updatedAt. */
   workoutUpdatedAt?: number;
   weightUnit?: 'kg' | 'lbs';

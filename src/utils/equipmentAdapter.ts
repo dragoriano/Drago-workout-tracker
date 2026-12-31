@@ -53,9 +53,10 @@ export function isExerciseCompatibleWithProfile(
   const detected = inferExerciseEquipment(exerciseName, explicitEquipment);
   if (profile === 'dumbbells_only') {
     // Existing plans and catalog exercises may not have an explicit fixed-bar requirement.
-    const usesFixedBar = needsFixedBar || (
+    const hangingCore = /\bhanging[\s-]+(knee|leg|windshield)\b/i.test(exerciseName);
+    const usesFixedBar = needsFixedBar || hangingCore || (
       (detected === 'Bodyweight' || detected === 'Other')
-      && /\b(pull[\s-]?up|chin[\s-]?up|inverted\s+row|dead\s+hang)\b/i.test(exerciseName)
+      && /\b(pull[\s-]?up|chin[\s-]?up|inverted\s+row|dead\s+hang|muscle[\s-]?up|skin\s+the\s+cat|(front|back)\s+lever)\b/i.test(exerciseName)
     );
     if (usesFixedBar) return false;
   }

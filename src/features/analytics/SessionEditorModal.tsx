@@ -19,6 +19,7 @@ import { SessionConflictError } from '../../storage/db';
 import { cn } from '../../utils/cn';
 import { FREESTYLE_PROGRAM_ID } from '../../utils/customExercises';
 import { getExerciseTrackingMode } from '../../utils/exerciseModes';
+import { dateTimeLocalInput, durationMinutesInput, editedSessionTiming } from '../../utils/sessionEditorTiming';
 import { recalculateSessionMetrics } from '../../utils/sessionExport';
 import {
   getNextSetType,
@@ -37,13 +38,6 @@ interface SessionEditorModalProps {
   unit: string;
   effortScale?: EffortScale;
   onClose: () => void;
-}
-
-function toDateTimeLocalValue(ts: number): string {
-  const d = new Date(ts);
-  if (isNaN(d.getTime())) return '';
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 function cloneSessionForEdit(session: WorkoutSession): WorkoutSession {
@@ -71,7 +65,7 @@ export function SessionEditorModal({
 }: SessionEditorModalProps) {
   const [draft, setDraft] = useState<WorkoutSession | null>(null);
   const [dateTimeInput, setDateTimeInput] = useState('');
-  const [durationMinutesInput, setDurationMinutesInput] = useState('0');
+  const [durationInput, setDurationInput] = useState('0');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -82,17 +76,18 @@ export function SessionEditorModal({
     if (!isOpen || !session) return;
     const cloned = cloneSessionForEdit(session);
     setDraft(cloned);
-    setDateTimeInput(toDateTimeLocalValue(cloned.date));
-    setDurationMinutesInput(String(Math.max(0, Math.round((cloned.duration || 0) / 60))));
+    setDateTimeInput(dateTimeLocalInput(cloned.date));
+    setDurationInput(durationMinutesInput(cloned.duration));
     setErrorMessage(null);
     setIsSaving(false);
     setIsDeleting(false);
   }, [isOpen, session]);
 
   const previewMetrics = useMemo(() => {
-    if (!draft) return null;
-    return recalculateSessionMetrics(draft, allSessions);
-  }, [draft, allSessions]);
+    if (!draft || !session) return null;
+    const timing = editedSessionTiming(session, dateTimeInput, durationInput);
+    return recalculateSessionMetrics('error' in timing ? draft : { ...draft, ...timing }, allSessions);
+  }, [draft, session, dateTimeInput, durationInput, allSessions]);
 
   if (!session || !draft) return null;
 
@@ -164,40 +159,19 @@ export function SessionEditorModal({
   const handleDateChange = (raw: string) => {
     setDateTimeInput(raw);
     setErrorMessage(null);
-    const parsed = new Date(raw).getTime();
-    if (raw && !isNaN(parsed)) {
-      setDraft((prev) => (prev ? { ...prev, date: parsed } : prev));
-    }
-  };
-
-  const handleDurationChange = (raw: string) => {
-    setDurationMinutesInput(raw);
-    const parsed = Number(raw);
-    if (raw !== '' && Number.isFinite(parsed) && parsed >= 0) {
-      setDraft((prev) => (prev ? { ...prev, duration: Math.round(parsed) * 60 } : prev));
-    } else if (raw === '') {
-      setDraft((prev) => (prev ? { ...prev, duration: 0 } : prev));
-    }
   };
 
   const handleSave = async () => {
-    const parsedDate = new Date(dateTimeInput).getTime();
-    if (!dateTimeInput || isNaN(parsedDate)) {
-      setErrorMessage('Please enter a valid workout date and time.');
-      return;
-    }
-
-    const parsedMinutes = durationMinutesInput.trim() === '' ? 0 : Number(durationMinutesInput);
-    if (!Number.isFinite(parsedMinutes) || parsedMinutes < 0) {
-      setErrorMessage('Duration must be 0 or more minutes.');
+    const timing = editedSessionTiming(session, dateTimeInput, durationInput);
+    if ('error' in timing) {
+      setErrorMessage(timing.error);
       return;
     }
 
     const trimmedTitle = draft.workoutName?.trim();
     const preparedDraft: WorkoutSession = {
       ...draft,
-      date: parsedDate,
-      duration: Math.round(parsedMinutes) * 60,
+      ...timing,
       ...(showWorkoutTitle
         ? {
             workoutName: trimmedTitle || (isFreestyle ? 'Quick Workout' : undefined),
@@ -348,8 +322,8 @@ export function SessionEditorModal({
                         type="number"
                         min={0}
                         inputMode="numeric"
-                        value={durationMinutesInput}
-                        onChange={(e) => handleDurationChange(e.target.value)}
+                        value={durationInput}
+                        onChange={(e) => setDurationInput(e.target.value)}
                         className="w-full min-w-0 rounded-xl bg-page border border-content/10 pl-8 pr-3 py-2 text-sm font-bold text-content outline-none focus:ring-2 focus:ring-primary-500 tabular-nums"
                       />
                     </div>

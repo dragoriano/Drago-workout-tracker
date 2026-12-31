@@ -3,10 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import type { AppSettings, Exercise, GymProfile, WorkoutDay, WorkoutProgram, WorkoutSession } from '../../../types';
 import { useAppStore } from '../../../store/useAppStore';
-import { profileStorage } from '../../../storage/accountScope';
-import { parseWorkoutDraft } from '../../../utils/activeWorkoutDraft';
+import { DraftConflictError, type DraftGuard } from '../../../utils/draftGuard';
 import { buildProgramFromFreestyle, FREESTYLE_PROGRAM_ID } from '../../../utils/customExercises';
-import { generateId } from '../../../utils/uuid';
 import { playPRFanfare, triggerHaptic } from '../../../utils/workoutAudio';
 import { computeOverloadSpikePercent, detectSessionPRs } from '../../../utils/workoutCoach';
 
@@ -18,7 +16,9 @@ interface FinishOptions {
   exercises: Exercise[];
   pendingReviewIds: string[];
   saveAsProgram: boolean;
-  cacheKey: string;
+  sessionId: string;
+  draftGuard: DraftGuard;
+  setDraftConflict: (stale: boolean) => void;
   startTime: number;
   freestyleName: string;
   isFinishingRef: RefObject<boolean>;
@@ -26,7 +26,7 @@ interface FinishOptions {
 
 export function useWorkoutCompletion({
   program, day, settings, activeGym, exercises, pendingReviewIds, saveAsProgram,
-  cacheKey, startTime, freestyleName, isFinishingRef,
+  sessionId, draftGuard, setDraftConflict, startTime, freestyleName, isFinishingRef,
 }: FinishOptions) {
   const navigate = useNavigate();
   const [showOverloadWarning, setShowOverloadWarning] = useState(false);
@@ -42,21 +42,20 @@ export function useWorkoutCompletion({
   }, []);
 
   const handleFinishWorkout = async () => {
-    if (isFinishingRef.current || !exercises.length) return;
+    if (isFinishingRef.current || !exercises.some(ex => ex.sets.some(s => s.completed))) return;
     isFinishingRef.current = true;
     setIsFinishing(true);
     setShowFinishConfirm(false);
 
-    const sessionId = generateId();
     let overload = 0;
     try {
       const date = Date.now();
       const { sessions, programs } = useAppStore.getState();
       const { totalVolume, detectedPRs } = detectSessionPRs(exercises);
-      const updatedExercises = exercises.map((ex) => ({
-        ...ex,
-        history: [...ex.history, { sessionId, date, sets: ex.sets }],
-      }));
+      const updatedExercises = exercises.map((ex) => {
+        const sets = ex.sets.map(({ gymAutofill, ...set }) => set);
+        return { ...ex, sets, history: [...ex.history, { sessionId, date, sets }] };
+      });
       const finalTitle = freestyleName.trim() || 'Quick Workout';
       const session: WorkoutSession = {
         id: sessionId,
@@ -91,28 +90,28 @@ export function useWorkoutCompletion({
         }
       } else if (saveAsProgram) {
         const hasActiveProgram = programs.some((p) => p.status === 'active');
-        updatedProgram = buildProgramFromFreestyle(finalTitle, exercises, hasActiveProgram ? 'paused' : 'active');
+        updatedProgram = buildProgramFromFreestyle(finalTitle, updatedExercises, hasActiveProgram ? 'paused' : 'active');
       }
 
       // A resumed draft can predate the program loaded on this page.
       const expectedVersion = openedVersion.current !== undefined && openedVersion.current <= startTime
         ? openedVersion.current : undefined;
-      await useAppStore.getState().finishWorkout(session, updatedProgram, pendingReviewIds, expectedVersion);
+      const cleared = await draftGuard.finish(async () => {
+        await useAppStore.getState().finishWorkout(session, updatedProgram, pendingReviewIds, expectedVersion);
+      });
+      if (!cleared) toast.warning('Workout saved. The old draft could not be cleared.');
     } catch (error) {
       isFinishingRef.current = false;
       setIsFinishing(false);
+      if (error instanceof DraftConflictError || (error instanceof Error && error.name === 'ConstraintError')) {
+        setDraftConflict(true);
+        return;
+      }
       console.warn('Could not save workout', error);
       toast.error('Could not save workout. Your sets are still here. Please try again.');
       return;
     }
 
-    // Once committed, cleanup failures must never invite a second save.
-    try {
-      const current = parseWorkoutDraft(profileStorage().getItem(cacheKey));
-      if (current?.startTime === startTime) profileStorage().removeItem(cacheKey);
-    } catch {
-      toast.warning('Workout saved. The old draft could not be cleared.');
-    }
     if (overload > 20) {
       pendingSessionId.current = sessionId;
       setOverloadPercent(overload);

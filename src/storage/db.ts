@@ -26,6 +26,7 @@ import {
 import { getDatabaseName } from './accountScope';
 import { parseWeightUnit, programInUnit } from '../utils/workoutUnits';
 import { compactSession } from '../utils/workoutHistory';
+import { restoreLegacyGeneratedHold } from '../utils/programPrescription';
 
 export class SessionConflictError extends Error {}
 
@@ -394,7 +395,7 @@ export const db = {
         throw new SessionConflictError('This workout changed. Review the latest version before editing it again.');
       }
       const merged = mergeWorkoutRatings(normalizeSession(session), current);
-      const { workoutUpdatedAt, ...edited } = reconcileEditedTargets(merged);
+      const { workoutUpdatedAt, ...edited } = reconcileEditedTargets(merged, current);
       const updated = stampLocalEdit(edited, getEditTimestamp(current));
       await tx.store.put(updated);
       return updated;
@@ -427,7 +428,8 @@ export const db = {
     void done.catch(() => undefined);
 
     try {
-      await tx.objectStore('sessions').put(normalizedSession);
+      // An already-finished draft must never overwrite its recorded session.
+      await tx.objectStore('sessions').add(normalizedSession);
       let savedProgram: WorkoutProgram | undefined;
       if (program) {
         const programs = tx.objectStore('programs');
@@ -799,7 +801,7 @@ export function normalizeProgram(p: WorkoutProgram): WorkoutProgram {
     ...p,
     days: p.days.map(d => ({
       ...d,
-      exercises: d.exercises.map(normalizeExercise)
+      exercises: d.exercises.map(ex => normalizeExercise(restoreLegacyGeneratedHold(p, ex)))
     }))
   };
 }

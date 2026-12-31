@@ -66,7 +66,13 @@ test('round trips every backup collection and a multi-chunk form video', async (
   const coachedExercise = { ...exercise, sets: [coachedSet] };
   const data: LocalBackupData = {
     programs: [{ ...program, weightUnit: 'kg' }],
-    sessions: [{ ...session, weightUnit: 'lbs', exercisesSnapshot: [coachedExercise] }],
+    sessions: [{
+      ...session, weightUnit: 'lbs', exercisesSnapshot: [coachedExercise],
+      coachRatings: {
+        [exercise.id]: { feedback: 'too_easy', feedbackAt: date + 2000, updatedAt: date + 3000 },
+        'removed-exercise': { updatedAt: date + 4000 },
+      },
+    }],
     goals: [{
       id: 'goal', title: 'Squat 60 kg', targetValue: 60, currentValue: 20,
       unit: 'kg', deadline: null, completed: false, createdAt: date,
@@ -224,6 +230,18 @@ test('validates coach targets and optional feedback when restoring sets', async 
     sessions: [{ ...session, exercisesSnapshot: [{ ...exercise, sets: [legacySet] }] }],
   }), 'kg');
   assert.deepEqual(restored.sessions[0].exercisesSnapshot[0].sets, [legacySet]);
+});
+
+test('rejects malformed workout rating records', async () => {
+  for (const [rating, field] of [
+    [{ feedback: 'helpful' }, 'updatedAt'],
+    [{ updatedAt: 'invalid' }, 'updatedAt'],
+    [{ updatedAt: date, feedback: 'invalid' }, 'feedback'],
+    [{ updatedAt: date, feedbackAt: 'invalid' }, 'feedbackAt'],
+  ] as const) {
+    const backup = JSON.stringify({ sessions: [{ ...session, coachRatings: { [exercise.id]: rating } }] });
+    await assert.rejects(decodeLocalBackup(backup, 'kg'), new RegExp(`coachRatings\\.${exercise.id}\\.${field}`));
+  }
 });
 
 test('rejects corrupt photo and form-review media before returning decoded backup data', async () => {

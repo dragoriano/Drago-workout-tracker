@@ -2,6 +2,7 @@ import type {
   Analytics,
   AppSettings,
   CardioLog,
+  CoachRating,
   CustomExercise,
   DailyFuelLog,
   DumbbellRackRange,
@@ -219,11 +220,13 @@ const sets = keyedArray('id', shape<WorkoutSet>({
   id,
   weight: number,
   reps: nonnegativeNumber,
+  gymAutofill: () => undefined,
   coachTarget: optional(shape<NonNullable<WorkoutSet['coachTarget']>>({
     weight: positiveNumber,
     reps: positiveNumber,
     feedback: optional(choice('helpful', 'too_easy', 'too_hard')),
     feedbackAt: optionalTimestamp,
+    sourceLoad: optional(shape({ actual: number, target: positiveNumber, differenceKg: number })),
   })),
   completed: boolean,
   duration: optional(nonnegativeNumber),
@@ -294,6 +297,11 @@ const prs = array(shape<PR>({
 }));
 
 const sessions = keyedArray('id', shape<WorkoutSession>({
+  coachRatings: optional(dictionary(shape<CoachRating>({
+    updatedAt: timestamp,
+    feedbackAt: optionalTimestamp,
+    feedback: optional(choice('helpful', 'too_easy', 'too_hard')),
+  }))),
   workoutUpdatedAt: optionalTimestamp,
   ...timestampedId,
   programId: id,

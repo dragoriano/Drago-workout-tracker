@@ -4,7 +4,7 @@ import { createElement, type ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { AppSettings, Exercise } from '../../../types';
 import { createDefaultGyms } from '../../../utils/gymInventory';
-import { computeSmartSets } from '../../../utils/workoutCoach';
+import { computeSmartSets, refreshGymCoachSets } from '../../../utils/workoutCoach';
 import { DraggableExerciseItem } from './SessionExerciseCard';
 
 const noop = () => {};
@@ -221,4 +221,39 @@ test('a changed gym recommendation suppresses an outdated but still loadable tar
 
   assert.match(markup, /25 kg × 8 reps/);
   assert.doesNotMatch(markup, /Use coach target/);
+});
+
+test('switching gyms refreshes the machine coach target and editable weight in both UI modes', () => {
+  const [main] = createDefaultGyms('kg');
+  const home = { ...main, id: 'home' };
+  const trained: Exercise = {
+    ...exercise,
+    name: 'Machine Chest Press',
+    equipment: 'Machine',
+    sets: [exercise.sets[1]],
+    history: [home, main].map((gym, i) => ({
+      sessionId: gym.id,
+      gymId: gym.id,
+      date: Date.now() - (2 - i) * 86_400_000,
+      sets: [{ id: gym.id, weight: i ? 80 : 35, reps: 8, completed: true }],
+    })),
+  };
+  const atMain = { ...proSettings, gyms: [main, home], activeGymId: main.id };
+  const atHome = { ...atMain, activeGymId: home.id };
+  const draft = { ...trained, sets: computeSmartSets(trained, false, atMain) };
+  assert.equal(draft.sets[0].weight, 80);
+  const switched = refreshGymCoachSets(draft, false, atHome);
+  for (const uiMode of ['beginner', 'pro'] as const) {
+    for (const theme of ['light', 'dark'] as const) {
+      const markup = renderToStaticMarkup(createElement(DraggableExerciseItem, {
+        ...cardProps,
+        exercise: switched,
+        settings: { ...atHome, uiMode, theme },
+      }));
+      assert.match(markup, /type="number"[^>]*value="35"/);
+      assert.doesNotMatch(markup, /type="number"[^>]*value="80"|80kg × 8|Use coach target/);
+      assert.match(markup, /35kg × 8/);
+    }
+  }
+  assert.deepEqual(switched.sets[0].coachTarget, { weight: 35, reps: 8 });
 });

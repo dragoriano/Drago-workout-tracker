@@ -1,4 +1,4 @@
-import type { CoachFeedback, Exercise, WorkoutSession } from '../types';
+import type { CoachFeedback, CoachRating, Exercise, Set as WorkoutSet, WorkoutSession } from '../types';
 import { isCoachFeedbackEligible } from './progressionProfile';
 import { getEditTimestamp, nextEditTimestamp } from './editTimestamp';
 
@@ -17,66 +17,103 @@ export function workoutVersion(session: WorkoutSession) {
   return session.workoutUpdatedAt ?? getEditTimestamp(session);
 }
 
-// A clear needs a timestamp too. Otherwise an offline copy can restore the vote.
-type Vote = { feedbackAt: number; feedback?: CoachFeedback };
+function keepLatestRating(ratings: Map<string, CoachRating>, id: string, candidate: CoachRating) {
+  const current = ratings.get(id);
+  // A clear wins ties, then resolve simultaneous ratings in a stable order.
+  if (!current || candidate.updatedAt > current.updatedAt ||
+    (candidate.updatedAt === current.updatedAt && (
+      (candidate.feedback ?? '') < (current.feedback ?? '') ||
+      (candidate.feedback === current.feedback && (candidate.feedbackAt ?? 0) > (current.feedbackAt ?? 0))
+    ))) {
+    ratings.set(id, candidate);
+  }
+}
 
-function newestVote(exercise: Exercise): Vote | undefined {
-  let latest: Vote | undefined;
-  for (const { coachTarget } of exercise.sets) {
-    if (!coachTarget?.feedbackAt) continue;
-    const { feedbackAt, feedback } = coachTarget;
-    // A clear wins ties, then resolve simultaneous votes in a stable order.
-    if (!latest || feedbackAt > latest.feedbackAt ||
-      (feedbackAt === latest.feedbackAt && (feedback ?? '') < (latest.feedback ?? ''))) {
-      latest = feedback ? { feedbackAt, feedback } : { feedbackAt };
+function collectRatings(...sessions: WorkoutSession[]): Map<string, CoachRating> {
+  const ratings = new Map<string, CoachRating>();
+  for (const session of sessions) {
+    for (const [id, rating] of Object.entries(session.coachRatings ?? {})) {
+      keepLatestRating(ratings, id, rating);
+    }
+    for (const exercise of session.exercisesSnapshot ?? []) {
+      for (const { coachTarget } of exercise.sets) {
+        if (!coachTarget) continue;
+        const { feedback, feedbackAt } = coachTarget;
+        if (!feedback && !feedbackAt) continue;
+        // Also consider set votes written by older clients that do not update coachRatings.
+        keepLatestRating(ratings, exercise.id, {
+          updatedAt: feedbackAt ?? Math.max(1, session.date),
+          ...(feedback && { feedback, ...(feedbackAt && { feedbackAt }) }),
+        });
+      }
     }
   }
-  return latest;
+  return ratings;
 }
 
-function applyVote(exercise: Exercise, vote: Vote): Exercise {
+function stripSetRating(set: WorkoutSet): WorkoutSet {
+  if (!set.coachTarget?.feedback && !set.coachTarget?.feedbackAt) return set;
+  const { feedback, feedbackAt, ...coachTarget } = set.coachTarget;
+  return { ...set, coachTarget };
+}
+
+/** Use only logged workout data when ranking concurrent workout edits. */
+export function workoutForComparison(session: WorkoutSession) {
+  const { coachRatings, workoutUpdatedAt, updatedAt, ...workout } = session;
   return {
-    ...exercise,
-    sets: exercise.sets.map(set => {
-      if (!set.coachTarget) return set;
-      const { feedback, feedbackAt, ...target } = set.coachTarget;
-      if (isCoachFeedbackEligible(set)) return { ...set, coachTarget: { ...target, ...vote } };
-      // A temporarily hidden set must not carry an obsolete vote back into view.
-      return feedback || feedbackAt ? { ...set, coachTarget: target } : set;
+    ...workout,
+    exercisesSnapshot: workout.exercisesSnapshot?.map(exercise => ({
+      ...exercise, sets: exercise.sets.map(stripSetRating),
+    })),
+  };
+}
+
+function projectRatings(workout: WorkoutSession, ratings: Map<string, CoachRating>): WorkoutSession {
+  if (!ratings.size) return workout;
+  return {
+    ...workout,
+    coachRatings: Object.fromEntries(ratings),
+    exercisesSnapshot: workout.exercisesSnapshot?.map(exercise => {
+      const rating = ratings.get(exercise.id);
+      if (!rating) return exercise;
+      const eligible = new Set(rateableTargets(exercise));
+      // Older versions and the coach read votes on sets. Keep that representation in sync.
+      const vote = rating.feedback
+        ? { feedback: rating.feedback, ...(rating.feedbackAt !== undefined && { feedbackAt: rating.feedbackAt }) }
+        : { feedbackAt: rating.updatedAt };
+      return {
+        ...exercise,
+        sets: exercise.sets.map(set => {
+          const logged = stripSetRating(set);
+          return eligible.has(set) ? { ...logged, coachTarget: { ...logged.coachTarget!, ...vote } } : logged;
+        }),
+      };
     }),
   };
 }
 
-/** Keep the chosen workout's data, applying only votes for lifts it still contains. */
 export function mergeWorkoutRatings(workout: WorkoutSession, other: WorkoutSession): WorkoutSession {
-  const previous = new Map(other.exercisesSnapshot?.map(ex => [ex.id, ex]));
-  let changed = false;
-  const exercisesSnapshot = workout.exercisesSnapshot?.map(ex => {
-    const old = previous.get(ex.id);
-    const vote = old && newestVote(old);
-    const current = newestVote(ex);
-    if (!vote || (current && (current.feedbackAt > vote.feedbackAt ||
-      (current.feedbackAt === vote.feedbackAt && (current.feedback ?? '') <= (vote.feedback ?? ''))))) return ex;
-    if (!rateableTargets(ex).length) return ex;
-    changed = true;
-    return applyVote(ex, vote);
-  });
-  if (!changed) return workout;
-  return {
-    ...workout, exercisesSnapshot, workoutUpdatedAt: workoutVersion(workout),
-    updatedAt: Math.max(getEditTimestamp(workout), getEditTimestamp(other)),
-  };
+  const ratings = collectRatings(workout, other);
+  const updatedAt = Math.max(getEditTimestamp(workout), getEditTimestamp(other));
+  if (!ratings.size && updatedAt === getEditTimestamp(workout)) return workout;
+  return projectRatings({
+    ...workout, workoutUpdatedAt: workoutVersion(workout), updatedAt,
+  }, ratings);
 }
 
-/** Reattach the single exercise vote when an edit changes set eligibility. */
-export function reconcileEditedTargets(session: WorkoutSession): WorkoutSession {
-  return {
-    ...session,
-    exercisesSnapshot: session.exercisesSnapshot.map(ex => {
-      const vote = newestVote(ex);
-      return vote && rateableTargets(ex).length ? applyVote(ex, vote) : ex;
-    }),
-  };
+/** Reattach the exercise rating when an edit changes which sets are eligible. */
+export function reconcileEditedTargets(session: WorkoutSession, previous?: WorkoutSession): WorkoutSession {
+  return projectRatings(session, previous ? collectRatings(session, previous) : collectRatings(session));
+}
+
+/** A confirmed restore reasserts even an unrated exercise without changing when it was rated. */
+export function restoreWorkoutRatings(session: WorkoutSession): WorkoutSession {
+  const updatedAt = getEditTimestamp(session);
+  const ratings = collectRatings(session);
+  for (const { id } of session.exercisesSnapshot ?? []) {
+    ratings.set(id, { ...ratings.get(id), updatedAt });
+  }
+  return projectRatings({ ...session, workoutUpdatedAt: updatedAt, updatedAt }, ratings);
 }
 
 export function rateExerciseTargets(
@@ -87,12 +124,8 @@ export function rateExerciseTargets(
     throw new Error('No matching completed coach targets.');
   }
   if (feedback !== undefined && !Object.hasOwn(feedbackLabels, feedback)) throw new Error('Unknown rating.');
-  const feedbackAt = nextEditTimestamp(getEditTimestamp(session));
-  const vote = feedback ? { feedbackAt, feedback } : { feedbackAt };
-  return {
-    ...session,
-    workoutUpdatedAt: workoutVersion(session),
-    updatedAt: feedbackAt,
-    exercisesSnapshot: session.exercisesSnapshot.map(ex => ex !== matches[0] ? ex : applyVote(ex, vote)),
-  };
+  const updatedAt = nextEditTimestamp(getEditTimestamp(session));
+  const ratings = collectRatings(session);
+  ratings.set(exerciseId, feedback ? { updatedAt, feedback, feedbackAt: updatedAt } : { updatedAt });
+  return projectRatings({ ...session, workoutUpdatedAt: workoutVersion(session), updatedAt }, ratings);
 }

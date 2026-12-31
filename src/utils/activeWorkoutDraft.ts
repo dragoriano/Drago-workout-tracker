@@ -17,6 +17,9 @@ const RECOVERED_PREFIX = `${SESSION_PREFIX}recovered:`;
 const MAX_DRAFT_AGE_MS = 16 * 60 * 60 * 1000;
 
 export interface WorkoutDraft {
+  sessionId?: string;
+  gymId?: string;
+  gymName?: string;
   adjustmentHandled?: boolean;
   weightUnit?: 'kg' | 'lbs';
   startTime: number;
@@ -40,6 +43,9 @@ export function parseWorkoutDraft(raw: string | null, nowMs = Date.now()): Worko
       ex.sets.every((set) => set && typeof set === 'object')
     )) return null;
     return {
+      sessionId: typeof draft.sessionId === 'string' && /^[\w-]+$/.test(draft.sessionId) ? draft.sessionId : undefined,
+      gymId: typeof draft.gymId === 'string' ? draft.gymId : undefined,
+      gymName: typeof draft.gymName === 'string' ? draft.gymName : undefined,
       weightUnit: draft.weightUnit === 'lbs' || draft.weightUnit === 'kg' ? draft.weightUnit : undefined,
       startTime: draft.startTime,
       adjustmentHandled: draft.adjustmentHandled === true,

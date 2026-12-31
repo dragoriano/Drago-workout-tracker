@@ -29,6 +29,21 @@ function makeEx(
 }
 
 describe('computeSupersetMap & getSupersetRoundProgress', () => {
+  it('does not start automatic rest when a workout explicitly prescribes zero seconds', () => {
+    const first = makeEx('a', { restTimerConfig: 0 });
+    first.sets[0].completed = true;
+    const single = resolveSupersetSetCompletion([first], 'a', 'a-s1');
+    assert.equal(single.shouldStartRest, false);
+    assert.equal(single.restSeconds, 0);
+    first.supersetId = 'pair';
+    const last = makeEx('b', { supersetId: 'pair', restTimerConfig: 0 });
+    last.sets[0].completed = true;
+    const pair = resolveSupersetSetCompletion([first, last], 'b', 'b-s1');
+    assert.equal(pair.roundCompleted, true);
+    assert.equal(pair.shouldStartRest, false);
+    assert.equal(pair.restSeconds, 0);
+  });
+
   it('assigns A1/A2 for supersets and B1/B2/B3 for giant sets while ignoring singletons', () => {
     const exercises = [
       makeEx('1', { supersetId: 'g1', restTimerConfig: 60 }),

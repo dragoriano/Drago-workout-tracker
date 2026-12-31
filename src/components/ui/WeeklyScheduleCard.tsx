@@ -5,6 +5,7 @@ import { cn } from '../../utils/cn';
 import type { CardioLog, WeekdayIndex, WorkoutProgram, WorkoutSession } from '../../types';
 import {
   buildWeekScheduleOverview,
+  getValidWeekdaySchedule,
   WEEKDAYS_MON_FIRST,
 } from '../../utils/weeklySchedule';
 
@@ -12,6 +13,7 @@ interface WeeklyScheduleCardProps {
   program: WorkoutProgram;
   sessions: WorkoutSession[];
   cardioLogs?: CardioLog[];
+  referenceDate: number;
   onSaveSchedule: (schedule: Partial<Record<WeekdayIndex, string>>) => Promise<void> | void;
   onStartDay?: (dayId: string) => void;
 }
@@ -19,19 +21,21 @@ interface WeeklyScheduleCardProps {
 export const WeeklyScheduleCard: React.FC<WeeklyScheduleCardProps> = ({
   program,
   sessions,
-  cardioLogs = [],
+  cardioLogs,
+  referenceDate,
   onSaveSchedule,
   onStartDay,
 }) => {
   const [isEditing, setIsEditing] = useState(false);
   const overview = React.useMemo(
-    () => buildWeekScheduleOverview(program, sessions, cardioLogs),
-    [program, sessions, cardioLogs],
+    () => buildWeekScheduleOverview(program, sessions, cardioLogs, referenceDate),
+    [program, sessions, cardioLogs, referenceDate],
   );
+  const schedule = React.useMemo(() => getValidWeekdaySchedule(program), [program]);
 
   const handleAssignDay = async (weekday: WeekdayIndex, dayId: string) => {
     const next: Partial<Record<WeekdayIndex, string>> = {
-      ...(program.weekdaySchedule ?? {}),
+      ...schedule,
     };
     if (!dayId) {
       delete next[weekday];
@@ -154,7 +158,7 @@ export const WeeklyScheduleCard: React.FC<WeeklyScheduleCardProps> = ({
           </p>
           <div className="grid gap-1.5">
             {WEEKDAYS_MON_FIRST.map((wd) => {
-              const currentDayId = program.weekdaySchedule?.[wd.index] || '';
+              const currentDayId = schedule[wd.index] || '';
               return (
                 <div
                   key={wd.index}

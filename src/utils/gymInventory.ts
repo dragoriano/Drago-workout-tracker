@@ -361,7 +361,7 @@ export function resolveActiveGym(settings: AppSettings | null): GymProfile {
   };
 }
 
-function mirrorActiveGymToTopLevel(
+export function mirrorActiveGymToTopLevel(
   base: AppSettings,
   gyms: GymProfile[],
   activeGymId: string,

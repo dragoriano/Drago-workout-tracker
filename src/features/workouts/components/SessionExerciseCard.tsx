@@ -76,7 +76,9 @@ import {
   REST_TIMER_PRESETS,
   stepSetReps,
 } from '../../../utils/warmupGenerator';
+import { usesGymSpecificLoads } from '../../../utils/workoutHistory';
 import {
+  coachHistory,
   evaluateExerciseCoach,
   evaluateLiveSetAutoregulation,
   roundSmartLoad,
@@ -252,14 +254,13 @@ export const DraggableExerciseItem = React.memo(function DraggableExerciseItem({
   const warmupCount = totalExSets - workingSets.length;
   const displaySetsDone = workingSets.length > 0 ? completedWorkingSets : completedExSets;
   const displaySetsTotal = workingSets.length > 0 ? workingSets.length : totalExSets;
-  const lastSessionDate = exercise.history.at(-1)?.date;
   const best1RM = React.useMemo(
     () => supportsEstimated1RM(mode) ? getBestSet1RM(exercise.sets, true) : null,
     [mode, exercise.sets],
   );
   const resolvedGym = React.useMemo(() => activeGym ?? resolveActiveGym(settings), [activeGym, settings]);
   const effortScale: EffortScale = settings?.effortScale || 'rpe';
-  const coachSnapshotKey = `${exercise.id}:${exercise.name}:${mode}:${exercise.history.length}`;
+  const coachSnapshotKey = `${exercise.id}:${exercise.name}:${mode}:${exercise.history.length}:${resolvedGym.id}`;
   const coachSetsSnapshotRef = React.useRef<{ key: string; sets: Set[] }>({
     key: coachSnapshotKey,
     sets: exercise.sets,
@@ -270,8 +271,13 @@ export const DraggableExerciseItem = React.memo(function DraggableExerciseItem({
   const baselineSets = coachSetsSnapshotRef.current.sets;
   const coachBaseExercise = React.useMemo(
     () => ({ ...exercise, sets: baselineSets }),
-    [baselineSets, exercise.id, exercise.name, exercise.equipment, exercise.history, exercise.trackingMode],
+    [baselineSets, exercise.id, exercise.name, exercise.equipment, exercise.history, exercise.trackingMode, exercise.generatedTimedTarget],
   );
+  // Keep all sessions on the coach input so it can detect templates from another gym.
+  const previewExercise = React.useMemo(() => usesGymSpecificLoads(coachBaseExercise)
+    ? { ...coachBaseExercise, history: coachHistory(coachBaseExercise, settings) }
+    : coachBaseExercise, [coachBaseExercise, settings]);
+  const lastSessionDate = previewExercise.history.at(-1)?.date;
   // The coach measures elapsed time in whole days from the last session.
   const coachNow = lastSessionDate === undefined
     ? 0
@@ -344,6 +350,9 @@ export const DraggableExerciseItem = React.memo(function DraggableExerciseItem({
     () => needsBenchmarks ? computeExerciseHistoricalBenchmarks(coachBaseExercise) : null,
     [needsBenchmarks, coachBaseExercise],
   );
+  const previewBenchmarks = React.useMemo(() => benchmarks && previewExercise !== coachBaseExercise
+    ? computeExerciseHistoricalBenchmarks(previewExercise) : benchmarks,
+    [benchmarks, previewExercise, coachBaseExercise]);
   const repsToPR =
     mode === 'weight_reps' && benchmarks && quickTarget && !quickTarget.set.completed
       ? computeRepsToBeatPR(quickTarget.set.weight, benchmarks.best1RM, best1RM?.e1rm ?? 0)
@@ -892,10 +901,10 @@ export const DraggableExerciseItem = React.memo(function DraggableExerciseItem({
                 </div>
               )}
 
-              {benchmarks && (
+              {previewBenchmarks && (
                 <ExerciseHistoryPeek
-                  exercise={coachBaseExercise}
-                  benchmarks={benchmarks}
+                  exercise={previewExercise}
+                  benchmarks={previewBenchmarks}
                   mode={mode}
                   unit={unit}
                   effortScale={effortScale}
@@ -994,7 +1003,7 @@ export const DraggableExerciseItem = React.memo(function DraggableExerciseItem({
 
               {ui.showLiveAutoregulation && settings?.smartSuggestions && plateauAlert && !plateauDismissed &&
                 !coach?.plateau && mode === 'weight_reps' && !isDeloadDay && coach?.status === 'maintain' &&
-                !coachBaseExercise.history.at(-1)?.sets.some(set => set.coachTarget?.feedback) && (
+                !previewExercise.history.at(-1)?.sets.some(set => set.coachTarget?.feedback) && (
                 <div className="mb-4 rounded-xl border border-sky-500/30 bg-sky-500/10 p-3 space-y-2 w-full min-w-0">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">

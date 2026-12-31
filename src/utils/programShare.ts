@@ -1,10 +1,23 @@
-import type { WorkoutProgram } from '../types';
-import { formatSetSummary, getExerciseTrackingMode } from './exerciseModes';
+import type { ExerciseEquipment, MesocycleConfig, WorkoutProgram } from '../types';
+import { EXERCISE_TRACKING_MODES, formatSetSummary, getExerciseTrackingMode } from './exerciseModes';
+import { restoreLegacyGeneratedHold } from './programPrescription';
+import { SET_TYPE_ORDER } from './strength';
 import { cleanupOrphanSupersets } from './supersets';
 import { generateId } from './uuid';
-import { WEEKDAYS_MON_FIRST } from './weeklySchedule';
+import { getValidWeekdaySchedule, WEEKDAYS_MON_FIRST } from './weeklySchedule';
+import { parseWeightUnit } from './workoutUnits';
 
 export const QR_MAX_PAYLOAD_LENGTH = 4200;
+
+type MesocycleTemplate = Omit<MesocycleConfig, 'startDate' | 'completedAt'>;
+
+export type ProgramShareTemplate = Omit<WorkoutProgram, 'mesocycle'> & { mesocycle?: MesocycleTemplate };
+
+const EQUIPMENT: readonly ExerciseEquipment[] = ['Barbell', 'Dumbbell', 'Machine', 'Cable', 'Bodyweight', 'Kettlebell', 'Other'];
+
+function nonemptyString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value : undefined;
+}
 
 /**
  * Compresses a UTF-8 string into URL-safe base64 using gzip CompressionStream.
@@ -42,15 +55,22 @@ export async function decompressFromBase64Url(b64: string): Promise<string> {
   return new TextDecoder().decode(decompressed);
 }
 
-function getTemplateMetadata(program: WorkoutProgram, dayIdMap: ReadonlyMap<string, string>) {
-  const { weekdaySchedule, experienceLevel, equipmentProfile } = program;
+function getMesocycleTemplate(cycle: MesocycleTemplate | undefined): MesocycleTemplate | undefined {
+  if (!cycle) return;
+  const { name, goalFocus, includeDeloadWeek, totalWeeks } = cycle;
+  if (typeof name !== 'string' || typeof includeDeloadWeek !== 'boolean' ||
+      ![4, 5, 6, 8].includes(totalWeeks) || !['hypertrophy', 'strength', 'recomp'].includes(goalFocus)) return;
+  return { name, goalFocus, includeDeloadWeek, totalWeeks };
+}
+
+function getTemplateMetadata(program: ProgramShareTemplate, dayIdMap: ReadonlyMap<string, string>) {
+  const { experienceLevel, equipmentProfile } = program;
+  const weekdaySchedule = getValidWeekdaySchedule(program);
   const schedule: NonNullable<WorkoutProgram['weekdaySchedule']> = {};
-  if (weekdaySchedule && typeof weekdaySchedule === 'object' && !Array.isArray(weekdaySchedule)) {
-    for (const { index } of WEEKDAYS_MON_FIRST) {
-      const sourceDayId = weekdaySchedule[index];
-      const dayId = typeof sourceDayId === 'string' ? dayIdMap.get(sourceDayId) : undefined;
-      if (dayId) schedule[index] = dayId;
-    }
+  for (const { index } of WEEKDAYS_MON_FIRST) {
+    const sourceDayId = weekdaySchedule[index];
+    const dayId = sourceDayId ? dayIdMap.get(sourceDayId) : undefined;
+    if (dayId) schedule[index] = dayId;
   }
   return {
     ...(Object.keys(schedule).length > 0 ? { weekdaySchedule: schedule } : {}),
@@ -63,8 +83,9 @@ function getTemplateMetadata(program: WorkoutProgram, dayIdMap: ReadonlyMap<stri
 }
 
 /** Produces a shareable template with workout history removed and sets reset. */
-export function stripProgramForShare(program: WorkoutProgram): WorkoutProgram {
+export function stripProgramForShare(program: WorkoutProgram): ProgramShareTemplate {
   const dayIdMap = new Map((program.days || []).map(({ id }) => [id, id]));
+  const mesocycle = getMesocycleTemplate(program.mesocycle);
   return {
     id: program.id,
     weightUnit: program.weightUnit,
@@ -75,12 +96,13 @@ export function stripProgramForShare(program: WorkoutProgram): WorkoutProgram {
     createdAt: program.createdAt,
     updatedAt: program.updatedAt,
     ...getTemplateMetadata(program, dayIdMap),
+    ...(mesocycle && { mesocycle }),
     days: (program.days || []).map((d, dayIdx) => ({
       id: d.id,
       name: d.name,
       order: d.order ?? dayIdx,
       ...(d.isDeloadDay ? { isDeloadDay: true } : {}),
-      exercises: (d.exercises || []).map((e) => ({
+      exercises: (d.exercises || []).map((e) => restoreLegacyGeneratedHold(program, e)).map((e) => ({
         id: e.id,
         equipment: e.equipment,
         name: e.name,
@@ -90,7 +112,8 @@ export function stripProgramForShare(program: WorkoutProgram): WorkoutProgram {
           ? { secondaryMuscles: e.secondaryMuscles }
           : {}),
         notes: e.notes || '',
-        restTimerConfig: e.restTimerConfig || 90,
+        restTimerConfig: e.restTimerConfig ?? 90,
+        ...(e.tempo ? { tempo: e.tempo } : {}),
         lastUpdated: e.lastUpdated,
         ...(e.supersetId ? { supersetId: e.supersetId } : {}),
         ...(typeof e.supersetOrder === 'number' ? { supersetOrder: e.supersetOrder } : {}),
@@ -155,25 +178,50 @@ export async function encodeProgramsShareCode(
   };
 }
 
-function assertValidProgram(candidate: unknown): WorkoutProgram {
+function isObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+function optionalStringList(value: unknown): boolean {
+  return value == null || (Array.isArray(value) && value.every((entry) => typeof entry === 'string'));
+}
+
+function assertValidProgram(candidate: unknown): ProgramShareTemplate {
   if (!candidate || typeof candidate !== 'object') {
     throw new Error('Program entry must be an object.');
   }
-  const obj = candidate as Partial<WorkoutProgram>;
+  const obj = candidate as Partial<ProgramShareTemplate>;
   if (typeof obj.name !== 'string' || !obj.name.trim()) {
     throw new Error('Shared program is missing a valid name.');
   }
   if (!Array.isArray(obj.days)) {
     throw new Error('Shared program is missing workout days.');
   }
-  return obj as WorkoutProgram;
+  for (const day of obj.days as unknown[]) {
+    if (!isObject(day) || (day.name != null && typeof day.name !== 'string') ||
+        (day.exercises != null && !Array.isArray(day.exercises))) {
+      throw new Error('Shared program contains an invalid workout day.');
+    }
+    for (const exercise of (day.exercises as unknown[] | undefined) ?? []) {
+      if (!isObject(exercise) || typeof exercise.name !== 'string' || !exercise.name.trim() ||
+          (exercise.sets != null && !Array.isArray(exercise.sets)) ||
+          !optionalStringList(exercise.secondaryMuscles) ||
+          (typeof exercise.muscleGroup !== 'string' && !optionalStringList(exercise.muscleGroup))) {
+        throw new Error('Shared workout contains an invalid exercise.');
+      }
+      if (((exercise.sets as unknown[] | undefined) ?? []).some((set) => !isObject(set))) {
+        throw new Error('Shared exercise contains an invalid set.');
+      }
+    }
+  }
+  return obj as ProgramShareTemplate;
 }
 
 /**
  * Decodes a `DRG2:` share code or JSON payload into validated program template(s).
  */
 export async function decodeProgramSharePayload(rawText: string): Promise<{
-  programs: WorkoutProgram[];
+  programs: ProgramShareTemplate[];
   sourceType: 'single' | 'multi';
 }> {
   const trimmed = rawText.trim();
@@ -238,27 +286,30 @@ export async function decodeProgramSharePayload(rawText: string): Promise<{
  * Clones a decoded program with fresh IDs while preserving superset groups within each day.
  */
 export function prepareImportedProgram(
-  program: WorkoutProgram,
+  program: ProgramShareTemplate,
   options: { status?: 'active' | 'paused'; createId?: () => string } = {},
 ): WorkoutProgram {
   const createId = options.createId ?? generateId;
   const now = Date.now();
   const dayIdMap = new Map<string, string>();
+  const mesocycle = getMesocycleTemplate(program.mesocycle);
 
   return {
     id: createId(),
     name: program.name.trim(),
-    weightUnit: program.weightUnit,
-    goal: program.goal || 'Custom',
-    theme: program.theme || 'from-primary-500 to-primary-700',
+    weightUnit: parseWeightUnit(program.weightUnit),
+    goal: nonemptyString(program.goal) ?? 'Custom',
+    theme: nonemptyString(program.theme) ?? 'from-primary-500 to-primary-700',
     status: options.status ?? 'paused',
     createdAt: now,
     updatedAt: now,
+    ...(mesocycle && { mesocycle: { ...mesocycle, startDate: now } }),
     days: (program.days || []).map((day, dayIdx) => {
       const supersetIdMap = new Map<string, string>();
-      const remappedExercises = (day.exercises || []).map((ex) => {
+      const remappedExercises = (day.exercises || []).map((entry) => {
+        const ex = restoreLegacyGeneratedHold(program, entry);
         let nextSupersetId: string | undefined;
-        if (ex.supersetId) {
+        if (typeof ex.supersetId === 'string' && ex.supersetId) {
           nextSupersetId = supersetIdMap.get(ex.supersetId);
           if (!nextSupersetId) {
             nextSupersetId = createId();
@@ -266,24 +317,26 @@ export function prepareImportedProgram(
           }
         }
 
-        const primaryMuscle = ex.primaryMuscle || ex.muscleGroup?.[0] || '';
+        const sourceGroups = typeof ex.muscleGroup === 'string' ? [ex.muscleGroup] : ex.muscleGroup;
+        const primaryMuscle = nonemptyString(ex.primaryMuscle) ?? sourceGroups?.[0] ?? '';
         const secondaryMuscles = ex.secondaryMuscles || [];
-        const muscleGroup =
-          ex.muscleGroup && ex.muscleGroup.length > 0
-            ? ex.muscleGroup
-            : [primaryMuscle, ...secondaryMuscles].filter(Boolean);
+        const muscleGroup = sourceGroups?.length ? sourceGroups : [primaryMuscle, ...secondaryMuscles].filter(Boolean);
 
         return {
-          ...ex,
           id: createId(),
+          name: ex.name.trim(),
+          equipment: EQUIPMENT.find((equipment) => equipment === ex.equipment),
+          trackingMode: EXERCISE_TRACKING_MODES.find((mode) => mode.value === ex.trackingMode)?.value,
+          tempo: nonemptyString(ex.tempo),
           primaryMuscle,
           secondaryMuscles,
           muscleGroup,
-          notes: ex.notes || '',
-          restTimerConfig: ex.restTimerConfig || 90,
+          notes: typeof ex.notes === 'string' ? ex.notes : '',
+          restTimerConfig: Number.isFinite(ex.restTimerConfig) ? Math.max(0, ex.restTimerConfig) : 90,
           lastUpdated: now,
           history: [],
           supersetId: nextSupersetId,
+          supersetOrder: Number.isFinite(ex.supersetOrder) ? ex.supersetOrder : undefined,
           needsFixedBar: ex.needsFixedBar === true ? true : undefined,
           generatedTimedTarget: ex.generatedTimedTarget === true ? true : undefined,
           sets: (ex.sets || []).map((s) => ({
@@ -294,7 +347,7 @@ export function prepareImportedProgram(
               ? { duration: Math.max(0, s.duration) }
               : {}),
             completed: false,
-            ...(s.setType ? { setType: s.setType } : {}),
+            setType: SET_TYPE_ORDER.find((setType) => setType === s.setType),
           })),
         };
       });
@@ -304,7 +357,7 @@ export function prepareImportedProgram(
       return {
         id,
         name: day.name?.trim() || `Day ${dayIdx + 1}`,
-        order: day.order ?? dayIdx,
+        order: Number.isFinite(day.order) ? day.order : dayIdx,
         ...(day.isDeloadDay ? { isDeloadDay: true } : {}),
         exercises: cleanupOrphanSupersets(remappedExercises),
       };

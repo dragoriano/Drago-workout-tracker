@@ -41,6 +41,15 @@ describe('equipmentAdapter', () => {
     assert.equal(isExerciseCompatibleWithProfile('Custom Hang', 'calisthenics', 'Bodyweight', true), true);
   });
 
+  it('requires an overhead bar for hanging core exercises, including weighted variants', () => {
+    for (const name of ['Hanging Leg Raise', 'Hanging Knee Raise', 'Hanging Windshield Wiper']) {
+      assert.equal(isExerciseCompatibleWithProfile(name, 'dumbbells_only', 'Bodyweight'), false);
+      assert.equal(isExerciseCompatibleWithProfile(`Dumbbell ${name}`, 'dumbbells_only', 'Dumbbell'), false);
+      assert.equal(isExerciseCompatibleWithProfile(name, 'calisthenics', 'Bodyweight'), true);
+    }
+    assert.equal(isExerciseCompatibleWithProfile('Lying Leg Raise', 'dumbbells_only', 'Bodyweight'), true);
+  });
+
   it('finds mismatches and suggests joint-safe compatible swaps', () => {
     const exercises: Exercise[] = [
       {
