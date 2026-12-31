@@ -1,8 +1,14 @@
-# Dragoriano Workout Tracker (`v2.14.0`)
+# Dragoriano Workout Tracker (`v3.0.0`)
 
 Offline-first gym workout tracker built with React 19, TypeScript, Vite 6, Tailwind CSS v4, Three.js, Framer Motion, Zustand, and IndexedDB v10 (`idb`), with optional Supabase cloud backup and installation as a PWA.
 
 ## Features
+
+- **Training coach (`v3.0.0`)** — Open **Training coach** on Home to review today’s choice, effort, goals and the next two days of estimated recovery. The weekly review compares the last seven calendar dates with the previous seven. The forecast assumes rest and uses a conservative extra 6 or 12 hours when readiness after training averages at least 10 or 20 points lower across six weeks. It needs at least three check-ins in each group. These are estimates to help you plan. All calculations run offline.
+
+- **Adaptive Program Builder** — From the coach or a program, select **Preview adaptive plan**. Check the reasons for proposed set changes, familiar exercise substitutions or a rest day in place of a repeatedly missed duplicate slot. **Save paused copy** creates a separate routine. Activate it from Programs when ready. The original and your history stay intact.
+
+- **Training trends** — In Stats, compare 7, 28 or 84 days of lifting volume, muscle training, estimated strength and body measurements. Muscle training counts completed working sets, with half credit for secondary muscles.
 
 - **Adaptive workout days (`v2.14.0`)** — With Smart Suggestions enabled, Home can offer another day when a planned muscle is marked fatigued and two or more working sets in the last 72 hours were high effort or below target. Choose **Compare** to see eligible days ranked by estimated recovery. Check exercises, working sets and duration, then preview any option, restore the original choice or start the workout. Finishing it advances the normal rotation from the day you completed. Your saved program and weekday pins stay intact. All calculations run locally.
 

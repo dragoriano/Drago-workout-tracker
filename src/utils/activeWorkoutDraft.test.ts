@@ -48,6 +48,7 @@ describe('activeWorkoutDraft', () => {
     const raw = serializeWorkoutDraft({
       startTime,
       workoutName: 'Morning workout',
+      adjustmentHandled: true,
       routeKey: 'route1',
       pendingReviewIds: ['clip1'],
       exercises: [{
@@ -59,6 +60,7 @@ describe('activeWorkoutDraft', () => {
     const restored = parseWorkoutDraft(raw, startTime + 30_000);
     assert.equal(restored?.startTime, startTime);
     assert.equal(restored?.workoutName, 'Morning workout');
+    assert.equal(restored?.adjustmentHandled, true);
     assert.equal(restored?.routeKey, 'route1');
     assert.deepEqual(restored?.pendingReviewIds, ['clip1']);
     assert.deepEqual(restored?.exercises[0].sets, sets);

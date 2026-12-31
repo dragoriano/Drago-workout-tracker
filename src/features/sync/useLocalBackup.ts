@@ -1,20 +1,41 @@
-import { useState, type ChangeEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { getDatabaseName } from '../../storage/accountScope';
 import { importRecords, readLocalBackup } from '../../storage/localBackup';
 import { useAppStore } from '../../store/useAppStore';
-import { decodeLocalBackup, encodeLocalBackup, type LocalBackupData } from '../../utils/localBackup';
+import { decodeLocalBackup, describeLocalBackup, encodeLocalBackup, type LocalBackupData } from '../../utils/localBackup';
 import type { WeightUnit } from '../../utils/strength';
 
 type Notice = { title: string; message: string };
 
 export function useLocalBackup(unit: WeightUnit, notify: (notice: Notice) => void) {
-  const [pending, setPending] = useState<LocalBackupData | null>(null);
+  const [pending, setPending] = useState<{ data: LocalBackupData; profile: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const working = useRef(false);
+  const mounted = useRef(false);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  function beginOperation() {
+    if (!mounted.current || working.current) return false;
+    working.current = true;
+    setBusy(true);
+    return true;
+  }
+
+  function endOperation() {
+    working.current = false;
+    if (mounted.current) setBusy(false);
+  }
 
   async function exportBackup() {
-    if (busy) return;
-    setBusy(true);
+    if (!beginOperation()) return;
     try {
-      const blob = await encodeLocalBackup(await readLocalBackup());
+      const profile = getDatabaseName();
+      const blob = await encodeLocalBackup(await readLocalBackup(profile));
+      if (!mounted.current || getDatabaseName() !== profile) return;
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
@@ -27,53 +48,61 @@ export function useLocalBackup(unit: WeightUnit, notify: (notice: Notice) => voi
         setTimeout(() => URL.revokeObjectURL(url), 1000);
       }
     } catch {
-      notify({ title: 'Export failed', message: 'Could not create a complete backup. Your local data is unchanged.' });
+      if (mounted.current) {
+        notify({ title: 'Export failed', message: 'Could not create a complete backup. Your local data is unchanged.' });
+      }
     } finally {
-      setBusy(false);
+      endOperation();
     }
   }
 
   async function selectBackup(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = '';
-    if (!file || busy) return;
-    setBusy(true);
+    if (!file || !beginOperation()) return;
+    setPending(null);
     try {
-      setPending(await decodeLocalBackup(await file.text(), unit));
+      const profile = getDatabaseName();
+      const data = await decodeLocalBackup(await file.text(), unit);
+      if (mounted.current && getDatabaseName() === profile) setPending({ data, profile });
     } catch (error) {
-      notify({
-        title: 'Invalid backup',
-        message: error instanceof Error && !(error instanceof SyntaxError)
-          ? error.message
-          : 'Choose a valid Dragoriano backup file. Your data is unchanged.',
-      });
+      if (mounted.current) {
+        notify({
+          title: 'Invalid backup',
+          message: error instanceof Error && !(error instanceof SyntaxError)
+            ? error.message
+            : 'Choose a valid Dragoriano backup file. Your data is unchanged.',
+        });
+      }
     } finally {
-      setBusy(false);
+      endOperation();
     }
   }
 
   async function confirmImport() {
-    if (!pending || busy) return;
-    setBusy(true);
+    if (!pending || !beginOperation()) return;
     setPending(null);
     try {
-      await importRecords(pending);
-      await useAppStore.getState().hydrate();
-      notify({ title: 'Backup imported', message: 'The backup was merged into this profile. Your workout drafts are unchanged.' });
+      await importRecords(pending.data, pending.profile);
+      if (mounted.current) {
+        await useAppStore.getState().hydrate().catch(() => undefined);
+        if (mounted.current) {
+          notify({ title: 'Backup imported', message: 'The backup was merged into this profile. Your workout drafts are unchanged.' });
+        }
+      }
     } catch (error) {
-      notify({
-        title: 'Import failed',
-        message: error instanceof Error && error.message.startsWith('Import would exceed')
+      if (mounted.current) {
+        const message = error instanceof Error &&
+          (error.message.startsWith('Import would exceed') || error.message.startsWith('The workout profile changed'))
           ? error.message
-          : 'No records were imported. Check available device storage and try again.',
-      });
+          : 'No records were imported. Check available device storage and try again.';
+        notify({ title: 'Import failed', message });
+      }
     } finally {
-      setBusy(false);
+      endOperation();
     }
   }
 
-  const preview = pending
-    ? `${pending.programs.length} programs, ${pending.sessions.length} workouts, ${pending.readinessCheckins.length} check-ins, ${pending.progressPhotos.length} photos and ${pending.formReviews.length} form reviews. Matching records${pending.settings ? ' and settings' : ''} will be overwritten. Other records and workout drafts will stay in place.`
-    : '';
+  const preview = pending ? describeLocalBackup(pending.data) : '';
   return { busy, preview, exportBackup, selectBackup, confirmImport, cancelImport: () => setPending(null) };
 }

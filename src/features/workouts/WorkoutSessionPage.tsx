@@ -4,6 +4,7 @@ import { Calculator, ChevronLeft, RotateCcw, Dumbbell, CheckCircle2, Trophy, X, 
 import type { Exercise, ExerciseTrackingMode, FormReview, Set, WorkoutDay, WorkoutProgram } from '../../types';
 import { db } from '../../storage/db';
 import { useWorkoutDraft } from './hooks/useWorkoutDraft';
+import { selectSessionAdjustment } from '../../utils/recoveryForecast';
 import { useWorkoutCompletion } from './hooks/useWorkoutCompletion';
 import { useSessionGym } from './hooks/useSessionGym';
 import { useSessionCoaching } from './hooks/useSessionCoaching';
@@ -145,6 +146,7 @@ function ActiveWorkout({ program, day }: { key?: React.Key; program?: WorkoutPro
     cacheKey, isFinishingRef, exercises, setExercises, freestyleName, setFreestyleName,
     startTime, setStartTime, pendingReviewIds, setPendingReviewIds, showReplaceDraft,
     setShowReplaceDraft, newFreestyle, newProgramExercises,
+    adjustmentHandled, setAdjustmentHandled,
   } = useWorkoutDraft({
     program, day, sessions, customExercises, readinessCheckins, settings, targetMuscles, sessionUnit,
   });
@@ -203,8 +205,8 @@ function ActiveWorkout({ program, day }: { key?: React.Key; program?: WorkoutPro
   } | null>(null);
   const prToastTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [showRestartConfirm, setShowRestartConfirm] = useState(false);
-  const [readinessApplied, setReadinessApplied] = useState(false);
-  const [fatigueApplied, setFatigueApplied] = useState(false);
+  const latestExercises = useRef(exercises);
+  useEffect(() => { latestExercises.current = exercises; }, [exercises]);
   const [formCamExercise, setFormCamExercise] = useState<Exercise | null>(null);
   const [uploadFormExercise, setUploadFormExercise] = useState<Exercise | null>(null);
   const [activeFormReview, setActiveFormReview] = useState<{
@@ -786,6 +788,10 @@ function ActiveWorkout({ program, day }: { key?: React.Key; program?: WorkoutPro
   } = useSessionCoaching({
     exercises, sessions, customExercises, readinessCheckins, settings, program, isDeloadDay,
   });
+  const adjustment = adjustmentHandled ? null : selectSessionAdjustment(
+    readinessPrescription?.loadAdjustmentPct ?? 0, proactiveFatigue?.loadAdjustmentPct ?? 0,
+    isDeloadDay || Boolean(mesocycleProgress && !mesocycleProgress.isCompleted && mesocycleProgress.currentWeekSpec.isDeload),
+  );
   const collapseAll = () => setExpandedExercises({});
   const totalSets = exercises.reduce((acc, ex) => acc + ex.sets.length, 0);
   const completedSets = exercises.reduce((acc, ex) => acc + ex.sets.filter(s => s.completed).length, 0);
@@ -921,7 +927,7 @@ function ActiveWorkout({ program, day }: { key?: React.Key; program?: WorkoutPro
           </div>
         ) : null}
 
-        {ui.showReadinessAutoTune && todayReadiness && readinessPrescription && readinessPrescription.loadAdjustmentPct !== 0 && !readinessApplied && exercises.length > 0 && (
+        {ui.showReadinessAutoTune && todayReadiness && readinessPrescription && adjustment === 'readiness' && exercises.length > 0 && (
           <div className="border-b border-amber-500/20 bg-amber-500/10 px-4 py-1.5 flex items-center justify-between gap-2 backdrop-blur-md">
             <span className="text-[11px] font-bold text-amber-800 dark:text-amber-300 truncate">
               Readiness {todayReadiness.score}/100 · {readinessPrescription.headline}
@@ -937,7 +943,7 @@ function ActiveWorkout({ program, day }: { key?: React.Key; program?: WorkoutPro
                     settings,
                   ),
                 );
-                setReadinessApplied(true);
+                setAdjustmentHandled(true);
                 toast.success(`Scaled uncompleted loads (${readinessPrescription.loadAdjustmentPct > 0 ? '+' : ''}${readinessPrescription.loadAdjustmentPct}%)`);
               }}
               className="shrink-0 rounded-lg border border-amber-500/35 bg-amber-500/20 px-2.5 py-1 text-[10px] font-black uppercase text-amber-800 dark:text-amber-300 hover:bg-amber-500/30 transition-colors cursor-pointer"
@@ -948,9 +954,7 @@ function ActiveWorkout({ program, day }: { key?: React.Key; program?: WorkoutPro
         )}
 
         {ui.showReadinessAutoTune &&
-          !(todayReadiness && readinessPrescription && readinessPrescription.loadAdjustmentPct !== 0 && !readinessApplied) &&
-          proactiveFatigue &&
-          !fatigueApplied &&
+          adjustment === 'fatigue' && proactiveFatigue &&
           exercises.length > 0 && (
             <div className="border-b border-rose-500/20 bg-rose-500/10 px-4 py-1.5 flex items-center justify-between gap-2 backdrop-blur-[8px]">
               <div className="min-w-0">
@@ -966,22 +970,22 @@ function ActiveWorkout({ program, day }: { key?: React.Key; program?: WorkoutPro
                   type="button"
                   onClick={() => {
                     const snapshot = exercises;
-                    setExercises((prev) =>
-                      scaleExerciseSetsForReadiness(
-                        prev,
-                        proactiveFatigue.loadAdjustmentPct,
-                        proactiveFatigue.setAdjustment,
-                        settings,
-                      ),
+                    const adjusted = scaleExerciseSetsForReadiness(
+                      snapshot, proactiveFatigue.loadAdjustmentPct, proactiveFatigue.setAdjustment, settings,
                     );
-                    setFatigueApplied(true);
+                    setExercises(adjusted);
+                    setAdjustmentHandled(true);
                     toast('Applied recovery trim', {
                       duration: 5000,
                       action: {
                         label: 'Undo',
                         onClick: () => {
+                          if (latestExercises.current !== adjusted) {
+                            toast('Sets have changed since the trim. Your edits were kept.');
+                            return;
+                          }
                           setExercises(snapshot);
-                          setFatigueApplied(false);
+                          setAdjustmentHandled(false);
                         },
                       },
                     });
@@ -992,7 +996,7 @@ function ActiveWorkout({ program, day }: { key?: React.Key; program?: WorkoutPro
                 </button>
                 <button
                   type="button"
-                  onClick={() => setFatigueApplied(true)}
+                  onClick={() => setAdjustmentHandled(true)}
                   aria-label="Dismiss fatigue advisory"
                   className="flex h-6 w-6 items-center justify-center rounded-md text-rose-700/80 dark:text-rose-300/80 hover:bg-rose-500/20 cursor-pointer"
                 >
@@ -1548,6 +1552,7 @@ function ActiveWorkout({ program, day }: { key?: React.Key; program?: WorkoutPro
         onCancel={() => setShowReplaceDraft(false)}
         onConfirm={() => {
           const next = newFreestyle();
+          setAdjustmentHandled(false);
           setShowReplaceDraft(false);
           setStartTime(Date.now());
           setFreestyleName(next.name);
@@ -1577,6 +1582,7 @@ function ActiveWorkout({ program, day }: { key?: React.Key; program?: WorkoutPro
             return;
           }
           const processedExercises = newProgramExercises();
+          setAdjustmentHandled(false);
           setExercises(processedExercises);
           if (processedExercises.length > 0) {
             setExpandedExercises({ [processedExercises[0].id]: true });

@@ -2,7 +2,31 @@
 
 Last reviewed on 2026-12-31. Read [AGENTS.md](AGENTS.md) for working conventions and [CHANGELOG.md](CHANGELOG.md) for release details.
 
+## Roadmap to v3.0.0
+
+**Keep the roadmap in this file.** Read it before planning the next release. Update it whenever priorities, scope or release status change. Mark a release live only after verifying the deployed PWA, then move **Next** to the first unfinished release. Record completed work in [CHANGELOG.md](CHANGELOG.md).
+
+**Live — v2.14.0** shipped to [Hostinger](https://lbw-motion.com/dragotracker/) after [PR 13](https://github.com/dragoriano/Drago-workout-tracker/pull/13) merged at `3981ac4`. A Chrome upgrade from v2.13.1 preserved a test workout draft. Offline comparison and workout launch passed on the live build.
+
+| Version | Status | Focus | Planned work |
+| --- | --- | --- | --- |
+| v2.15.0 | Included in v3 | Advanced analytics | Stats compares muscle work, volume, measurements and strength over 7, 28 or 84 days. |
+| v2.16.0 | Included in v3 | Personalized recommendations | Review weekly effort, reduced direct work and comparable exercise improvements with reasons for the next step. |
+| v2.17.0 | Included in v3 | Adaptive program builder | Preview set changes, familiar swaps and adjustments to repeated weekday slots. Confirm to save a paused copy. |
+| v2.18.0 | Included in v3 | Recovery intelligence | Review 24- and 48-hour estimates, personal recovery adjustments and deload signals. |
+| v2.19.0 | Physical sync check open | Experience and reliability | Improved dashboard, backup safeguards and two-profile sync tests. Verify between two physical devices. |
+| v2.20.0 | Included in v3 | Coaching integration | Open Training coach on Home for the weekly review, goals and explanations. |
+| v3.0.0 | Release candidate | Personal Training Intelligence | Connect today's workout, effort, progress, recovery and next week's plan in one offline experience. |
+
+Keep core training available offline, preserve workout history and protect private data throughout. Use minor releases for features and patch releases for fixes informed by GitHub bug reports. Run the project checks before deployment.
+
 ## Where to resume
+
+**Next** — Verify v3.0.0 on Hostinger after CI and merge. The owner requested a single deployment covering v2.15.0 through v3.0.0. Keep v2.14.0 available for rollback. Outstanding physical sync verification is separate from the automated two-profile test.
+
+**Physical sync check** — On a dedicated test account, use two physical devices with separate local profiles. Create a scheduled routine on one, a paused copy on the other and record different workouts offline. Reconnect, sync both ways and compare the workout IDs, units, schedule, active status and check-ins. Confirm local drafts and private media stay on their original devices. Delete a synthetic session, reconnect the second device and check it stays deleted. Use only test records.
+
+**Coaching implementation** — All recommendations run locally using existing history. The only new draft field is optional `adjustmentHandled`. Keep it across reloads and unit changes. Program adaptations use up to three comparable exposures in 28 days and four complete weeks for pinned frequency. Recovery forecasts assume rest and use six weeks of check-ins. Extra time is a planning heuristic. No cloud schema or backup format change.
 
 **On 2026-12-31**, [PR 10](https://github.com/dragoriano/Drago-workout-tracker/pull/10) merged v2.12.1 (floating timer and sync reliability, `907e946`) and v2.13.0 (offline Smart Coach v4, `84525e0`) to main at `212ce3e`. CI passed. The separate GitHub Pages job failed. Check the owner's Hostinger upload independently. Each version has a separate `tmp/website-v<version>/` and `tmp/Dragoriano-PWA-v<version>.zip`.
 
@@ -18,7 +42,8 @@ State on 2026-12-31. Check `git status -sb`, `git branch -a` and the pull reques
 
 | Branch | Contents | Status |
 | --- | --- | --- |
-| `codex/adaptive-programming` | 2.14.0 | Adaptive workout previews and comparison, based on `dbf8604` |
+| `codex/roadmap-3.0` | v2.15.0 through v3.0.0 | Combined release for Hostinger |
+| `codex/adaptive-programming` | 2.14.0 | Merged into `main` at `3981ac4` and deployed to Hostinger |
 | `codex/bug-reports` | 2.13.1 (`dbf8604`) | Merged with bug reporting and Smart Coach v4 |
 | `release/v2.11.0`, `docs/release-notes-2.11.0`, `chore/security-updates` | Merged into `main` | Finished. Do not add commits |
 | `chore/pwa-only` | Android removal | Merged into `main` as `7ea5b85` |
@@ -28,7 +53,7 @@ State on 2026-12-31. Check `git status -sb`, `git branch -a` and the pull reques
 | `feat/floating-rest-timer` | 2.12.0, floating rest timer | Merged into `main` as `5d79d94` |
 | `feat/android-google-sign-in` | Google sign-in for Android (`2b05ec0`) | Abandoned. Do not merge |
 
-The local `main` branch is still at v2.9.0 (`f6a3e92`). Fetch before starting new work and check whether the local release branch has merged.
+Local `main` and `origin/main` were aligned at `3981ac4` after the v2.14.0 release. Fetch before starting new work.
 
 The v2.14.0 release files are in `tmp/website-v2.14.0`. The rollback build is in `tmp/website-v2.13.1`. Give every upload its own version.
 

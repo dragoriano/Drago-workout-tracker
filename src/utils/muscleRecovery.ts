@@ -1,4 +1,5 @@
-import type { CustomExercise, Exercise, WorkoutSession } from '../types';
+import type { CustomExercise, Exercise, WorkoutSession, ReadinessCheckin } from '../types';
+import { estimateRecoveryMargin, personalizeRecovery } from './recoveryMargin';
 import { isWarmupSet } from './strength';
 
 export type BroadMuscleGroup =
@@ -220,6 +221,7 @@ export function computeMuscleRecovery(
   options: {
     now?: number;
     daysWindow?: number;
+    readinessCheckins?: ReadinessCheckin[];
     customExercises?: CustomExercise[];
     resolveFallbackMuscles?: (name: string) => string[];
   } = {},
@@ -321,7 +323,7 @@ export function computeMuscleRecovery(
     }
   }
 
-  return TRACKED_MUSCLE_GROUPS.map((muscle) => {
+  const statuses = TRACKED_MUSCLE_GROUPS.map((muscle): MuscleRecoveryStatus => {
     const target = MUSCLE_TARGETS[muscle];
     const entry = stats[muscle];
     const effectiveSets = Math.round(entry.effectiveSets * 10) / 10;
@@ -391,6 +393,9 @@ export function computeMuscleRecovery(
       readiness,
     };
   });
+  if (!options.readinessCheckins?.length) return statuses;
+  const margin = estimateRecoveryMargin(sessions, options.readinessCheckins, now);
+  return personalizeRecovery(statuses, margin.hours);
 }
 
 export function evaluateDayReadiness(

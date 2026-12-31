@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Exercise, FormReview, WorkoutProgram, WorkoutSession } from '../types';
-import { decodeLocalBackup, encodeLocalBackup, type LocalBackupData } from './localBackup';
+import { countMergedBackupClips, decodeLocalBackup, describeLocalBackup, encodeLocalBackup, type LocalBackupData } from './localBackup';
 
 const date = Date.UTC(2026, 1, 10);
 const photo = 'data:image/png;base64,AQID';
@@ -123,6 +123,25 @@ test('round trips every backup collection and a multi-chunk form video', async (
   assert.equal(restoredVideo.type, videoBlob.type);
   assert.deepEqual(new Uint8Array(await restoredVideo.arrayBuffer()), bytes);
   assert.deepEqual(restored, data);
+
+  const preview = describeLocalBackup(restored);
+  for (const category of [
+    '1 programs', '1 workouts', '1 goals', '1 measurements', '1 custom exercises',
+    '1 check-ins', '1 fuel logs', '1 cardio logs', '1 photos', '1 form reviews',
+    '1 video clips', 'saved statistics', 'app settings',
+  ]) {
+    assert.ok(preview.includes(category), `Preview includes ${category}`);
+  }
+});
+
+test('counts projected clips without charging a replacement twice or losing unrelated clips', () => {
+  const videoBlob = new Blob(['test'], { type: 'video/webm' });
+  const existing = ['kept', 'replaced', 'removed'];
+  assert.equal(countMergedBackupClips(existing, [
+    { id: 'replaced', videoBlob }, { id: 'removed' }, { id: 'added', videoBlob }, { id: 'meta-only' },
+  ]), 3);
+  assert.deepEqual(existing, ['kept', 'replaced', 'removed']);
+  assert.equal(countMergedBackupClips(existing, [{ id: 'another', videoBlob }]), 4);
 });
 
 test('fills omitted legacy data and normalizes old muscle groups and weight units', async () => {

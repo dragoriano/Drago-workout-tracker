@@ -70,6 +70,8 @@ export async function verifyDeviceSync(client) {
       await sync(true);
       assert.deepEqual(await client.eval('device.snapshot()'), {
         workouts: [['pc', 'lbs']], water: [700], photos: [id], draft: id,
+        plans: [['pc', 'paused', 'pc-day', 'pc-day'], ['phone', 'active', 'phone-day', 'phone-day']],
+        readiness: [75],
       });
     }
   } finally {

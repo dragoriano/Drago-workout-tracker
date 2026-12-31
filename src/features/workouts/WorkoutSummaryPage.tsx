@@ -100,6 +100,7 @@ export function WorkoutSummaryPage() {
   const sessions = useAppStore((s) => s.sessions);
   const programs = useAppStore((s) => s.programs);
   const customExercises = useAppStore((s) => s.customExercises);
+  const readinessCheckins = useAppStore(s => s.readinessCheckins);
   const deleteFormReview = useAppStore((s) => s.deleteFormReview);
   const settings = useAppStore((s) => s.settings);
   const isHydrated = useAppStore((s) => s.isHydrated);
@@ -254,7 +255,7 @@ export function WorkoutSummaryPage() {
   const previousSession = findPreviousComparableSession(session, sessions);
   const comparison = compareSessions(session, previousSession);
   const muscleRecovery = computeMuscleRecovery(sessions, {
-    customExercises,
+    customExercises, readinessCheckins,
     resolveFallbackMuscles: getExerciseMuscleGroups,
   });
   const mesocycleProgress = computeMesocycleProgress(program, sessions);
