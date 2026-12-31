@@ -39,15 +39,16 @@ export function useSessionCoaching({
   isDeloadDay,
 }: SessionCoachingOptions) {
   const weightUnit = settings?.weightUnit;
-  const trainingExperience = settings?.trainingExperience;
+  const trainingExperience = program?.experienceLevel ?? settings?.trainingExperience;
   const effortScale = settings?.effortScale;
   const muscleRecovery = useMemo(
     () =>
       computeMuscleRecovery(sessions, {
+        readinessCheckins,
         customExercises,
         resolveFallbackMuscles: getExerciseMuscleGroups,
       }),
-    [sessions, customExercises],
+    [sessions, customExercises, readinessCheckins],
   );
 
   const muscleReadinessMap = useMemo(() => {
@@ -103,7 +104,7 @@ export function useSessionCoaching({
         sessions,
         readinessCheckins,
         volumeSummary: weeklyVolumeSummary,
-        isDeloadWeek: Boolean(isDeloadDay || mesocycleProgress?.currentWeekSpec.isDeload),
+        isDeloadWeek: Boolean(isDeloadDay || (mesocycleProgress && !mesocycleProgress.isCompleted && mesocycleProgress.currentWeekSpec.isDeload)),
         effortScale: effortScale || 'rpe',
       }),
     [sessions, readinessCheckins, weeklyVolumeSummary, isDeloadDay, mesocycleProgress, effortScale],

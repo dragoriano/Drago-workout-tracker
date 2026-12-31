@@ -14,6 +14,18 @@ const fuel = {
 export async function seed(id: string) {
   await initializeAccount(uid, async () => false);
   profileStorage().setItem(draftKey, id);
+  // Concurrent offline edits on different devices must preserve the active
+  // program, the proposed copy and its remapped schedule independently.
+  const date = Date.now();
+  const dayId = id + '-day';
+  await db.saveProgram({
+    id, name: id, status: id === 'phone' ? 'active' : 'paused',
+    createdAt: date, updatedAt: date, theme: 'blue', weightUnit: id === 'phone' ? 'kg' : 'lbs',
+    weekdaySchedule: { 1: dayId }, days: [{ id: dayId, name: 'Pull', order: 0, exercises: [] }],
+  });
+  if (id === 'phone') await db.saveReadinessCheckin({
+    id: 'morning', updatedAt: date, date, sleep: 4, energy: 4, soreness: 4, stress: 4, score: 75,
+  });
   await db.saveProgressPhoto({ id, date: Date.now(), pose: 'front', dataUrl: 'data:image/png;base64,AAAA' });
   await db.saveSession({
     id, programId: 'p', dayId: 'd', weightUnit: id === 'phone' ? 'kg' : 'lbs',
@@ -57,6 +69,8 @@ export async function recreateFuel() {
 export async function snapshot() {
   return {
     workouts: (await db.getSessions()).map(s => [s.id, s.weightUnit]),
+    plans: (await db.getPrograms()).map(p => [p.id, p.status, p.weekdaySchedule?.[1], p.days[0].id]),
+    readiness: (await db.getReadinessCheckins()).map(c => c.score),
     water: (await db.getDailyFuelLogs()).map(log => log.waterMl),
     photos: (await db.getProgressPhotos()).map(p => p.id),
     draft: profileStorage().getItem(draftKey),

@@ -16,6 +16,7 @@ const SESSION_PREFIX = 'dragoriano_session_';
 const MAX_DRAFT_AGE_MS = 16 * 60 * 60 * 1000;
 
 export interface WorkoutDraft {
+  adjustmentHandled?: boolean;
   weightUnit?: 'kg' | 'lbs';
   startTime: number;
   workoutName?: string;
@@ -40,6 +41,7 @@ export function parseWorkoutDraft(raw: string | null, nowMs = Date.now()): Worko
     return {
       weightUnit: draft.weightUnit === 'lbs' || draft.weightUnit === 'kg' ? draft.weightUnit : undefined,
       startTime: draft.startTime,
+      adjustmentHandled: draft.adjustmentHandled === true,
       workoutName: typeof draft.workoutName === 'string' ? draft.workoutName : undefined,
       exercises: draft.exercises,
       pendingReviewIds: Array.isArray(draft.pendingReviewIds)

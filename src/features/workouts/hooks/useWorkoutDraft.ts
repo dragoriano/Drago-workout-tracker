@@ -83,6 +83,7 @@ export function useWorkoutDraft({
     const mesocycle = computeMesocycleProgress(program, sessions);
     const readiness = getTodayReadinessCheckin(readinessCheckins);
     const recovery = computeMuscleRecovery(sessions, {
+      readinessCheckins,
       customExercises,
       resolveFallbackMuscles: getExerciseMuscleGroups,
     });
@@ -115,6 +116,7 @@ export function useWorkoutDraft({
   const [exercises, setExercises] = useState<Exercise[]>(initialWorkout.exercises);
   const [freestyleName, setFreestyleName] = useState(initialWorkout.name);
   const [startTime, setStartTime] = useState(() => initialDraft?.startTime ?? Date.now());
+  const [adjustmentHandled, setAdjustmentHandled] = useState(initialDraft?.adjustmentHandled ?? false);
   const [pendingReviewIds, setPendingReviewIds] = useState<string[]>(initialDraft?.pendingReviewIds ?? []);
   const isFinishingRef = useRef(false);
   const draftWarningShown = useRef(false);
@@ -129,6 +131,7 @@ export function useWorkoutDraft({
           exercises === initialWorkout.exercises;
         profileStorage().setItem(cacheKey, serializeWorkoutDraft({
           startTime,
+          adjustmentHandled,
           weightUnit: keepSource ? initialDraft.weightUnit : sessionUnit,
           workoutName: isFreestyle ? freestyleName : undefined,
           exercises: keepSource ? initialDraft.exercises : exercises,
@@ -145,11 +148,12 @@ export function useWorkoutDraft({
         draftWarningShown.current = true;
       }
     }
-  }, [cacheKey, exercises, startTime, freestyleName, isFreestyle, pendingReviewIds, location.key, showReplaceDraft, initialDraft, initialWorkout, sessionUnit]);
+  }, [cacheKey, exercises, startTime, freestyleName, isFreestyle, pendingReviewIds, location.key, showReplaceDraft, initialDraft, initialWorkout, sessionUnit, adjustmentHandled]);
 
   return {
     cacheKey, isFinishingRef, exercises, setExercises, freestyleName, setFreestyleName,
     startTime, setStartTime, pendingReviewIds, setPendingReviewIds, showReplaceDraft,
     setShowReplaceDraft, newFreestyle, newProgramExercises,
+    adjustmentHandled, setAdjustmentHandled,
   };
 }

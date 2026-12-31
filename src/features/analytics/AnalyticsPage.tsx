@@ -5,12 +5,14 @@ import { BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContai
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Tabs, TabsList, TabsTrigger } from '../../components/ui/Tabs';
-import { format, subDays, startOfDay, formatISO } from 'date-fns';
+import { format, startOfDay, formatISO } from 'date-fns';
+import { trainingWeek } from '../../utils/trainingWeek';
+import { TrainingTrends } from './TrainingTrends';
 import { Flame, TrendingUp, Activity, Trophy, ArrowUp, Zap, Ruler, Calendar, Dumbbell, Gauge, Download, Share2, Droplets, Plus, Trash2 } from 'lucide-react';
 import { PremiumIcon, FilledIcon } from '../../components/ui/PremiumIcon';
 import { WorkoutHeatmap } from '../../components/ui/WorkoutHeatmap';
 import { CardioLogModal } from '../../components/ui/CardioLogModal';
-import { MuscleGroupChart, mapToMuscleGroup, getMuscleColor } from '../../components/ui/MuscleGroupChart';
+import { MuscleGroupChart, getMuscleColor } from '../../components/ui/MuscleGroupChart';
 import { MuscleRecoveryCard } from '../../components/ui/MuscleRecoveryCard';
 import { VolumeLandmarksCard } from '../../components/ui/VolumeLandmarksCard';
 import { FormTrendsCard } from '../../components/ui/FormTrendsCard';
@@ -29,6 +31,7 @@ import {
 } from '../../utils/coachingInsights';
 import {
   computeMuscleRecovery,
+  resolveExerciseBroadMuscles,
   isTrackedMuscleGroup,
   type BroadMuscleGroup,
 } from '../../utils/muscleRecovery';
@@ -48,7 +51,8 @@ import {
   openPrintableMonthlyReport,
 } from '../../utils/monthlyReport';
 import { downloadCSV, formatSessionsToCSV } from '../../utils/sessionExport';
-import { isWarmupSet, rpeToRir } from '../../utils/strength';
+import { rpeToRir } from '../../utils/strength';
+import { calculateSetWorkingVolume, inferTrackingModeFromName } from '../../utils/exerciseModes';
 import { CARDIO_ACTIVITY_META, computeWeeklyCardioSummary } from '../../utils/conditioning';
 import { computeFuelStreaks } from '../../utils/fuelTracker';
 import { getUiVisibility } from '../../utils/uiMode';
@@ -85,6 +89,7 @@ export function AnalyticsPage() {
   const programs = useAppStore((s) => s.programs);
   const measurements = useAppStore((s) => s.measurements);
   const customExercises = useAppStore((s) => s.customExercises);
+  const readinessCheckins = useAppStore(s => s.readinessCheckins);
   const goals = useAppStore((s) => s.goals);
   const cardioLogs = useAppStore((s) => s.cardioLogs);
   const dailyFuelLogs = useAppStore((s) => s.dailyFuelLogs);
@@ -136,23 +141,11 @@ export function AnalyticsPage() {
     }
   }, [sectionParam, initialRecoveryMuscle]);
 
-  const processVolumeData = () => {
-    const last7 = Array.from({ length: 7 }).map((_, i) => {
-      const d = subDays(new Date(), 6 - i);
-      return { date: format(d, 'MMM d'), volume: 0, timestamp: d.getTime() };
-    });
-    sessions.forEach(s => {
-      const day = last7.find(d => format(new Date(s.date), 'MMM d') === d.date);
-      if (day) day.volume += s.totalVolume;
-    });
-    return last7;
-  };
-
-  const volumeData = processVolumeData();
-  const { current: currentStreak, longest: longestStreak } = computeStreaks(sessions);
-  const allPRs = flattenPRs(sessions);
-  const top1RMs = computeTopEstimated1RMs(sessions);
-  const sortedSessionsDesc = [...sessions].sort((a, b) => b.date - a.date);
+  const { days: volumeData, recent: weekSessions } = trainingWeek(sessions, Date.now());
+  const { current: currentStreak, longest: longestStreak } = useMemo(() => computeStreaks(sessions), [sessions]);
+  const allPRs = useMemo(() => flattenPRs(sessions), [sessions]);
+  const top1RMs = useMemo(() => computeTopEstimated1RMs(sessions), [sessions]);
+  const sortedSessionsDesc = useMemo(() => [...sessions].sort((a, b) => b.date - a.date), [sessions]);
   const unit = settings?.weightUnit || 'kg';
   const ui = getUiVisibility(settings);
   const showOverview = isHydrated && activeTab === 'overview';
@@ -173,10 +166,10 @@ export function AnalyticsPage() {
     exerciseFilter: prExerciseFilter || undefined,
     typeFilter: prTypeFilter,
   });
-  const muscleRecovery = computeMuscleRecovery(sessions, {
-    customExercises,
+  const muscleRecovery = useMemo(() => computeMuscleRecovery(sessions, {
+    customExercises, readinessCheckins,
     resolveFallbackMuscles: getExerciseMuscleGroups,
-  });
+  }), [sessions, customExercises, readinessCheckins]);
   const activeProgExp = programs.find((p) => p.status === 'active')?.experienceLevel;
   const volumeLandmarks = useMemo(
     () =>
@@ -234,16 +227,13 @@ export function AnalyticsPage() {
   };
 
   // Compute muscle group volume (last 7 days, working sets only)
-  const oneWeekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
-  const weekSessions = sessions.filter(s => s.date && s.date >= oneWeekAgo);
   const muscleVolumeMap = new Map<string, number>();
   weekSessions.forEach(s => {
     (s.exercisesSnapshot || []).forEach(ex => {
-      const groups = (ex.muscleGroup && ex.muscleGroup.length > 0) ? ex.muscleGroup : getExerciseMuscleGroups(ex.name);
-      const primary = groups.length > 0 ? mapToMuscleGroup(groups[0]) : 'Other';
-      const exVolume = ex.sets
-        .filter(set => set.completed && !isWarmupSet(set))
-        .reduce((sum, set) => sum + (set.weight * set.reps), 0);
+      const primary = resolveExerciseBroadMuscles(ex, customExercises, getExerciseMuscleGroups).primary ?? 'Other';
+      const mode = ex.trackingMode ?? inferTrackingModeFromName(ex.name, ex.equipment);
+      const exVolume = ex.sets.reduce((sum, set) => sum + calculateSetWorkingVolume(set, mode), 0);
+      if (!exVolume) return;
       muscleVolumeMap.set(primary, (muscleVolumeMap.get(primary) || 0) + exVolume);
     });
   });
@@ -322,6 +312,12 @@ export function AnalyticsPage() {
           <TabsTrigger value="history">History</TabsTrigger>
         </TabsList>
       </Tabs>
+
+      {showOverview && (
+        <div className="mb-6">
+          <TrainingTrends sessions={sessions} measurements={measurements} customExercises={customExercises} unit={unit} />
+        </div>
+      )}
 
       {/* Activity Calendar — always visible */}
       {sessions.length > 0 && (

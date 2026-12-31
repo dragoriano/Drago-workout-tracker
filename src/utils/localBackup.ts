@@ -43,6 +43,39 @@ export interface LocalBackupData {
   settings?: AppSettings;
 }
 
+export function describeLocalBackup(data: LocalBackupData): string {
+  const collectionCounts = [
+    `${data.programs.length} programs`,
+    `${data.sessions.length} workouts`,
+    `${data.goals.length} goals`,
+    `${data.measurements.length} measurements`,
+    `${data.customExercises.length} custom exercises`,
+    `${data.readinessCheckins.length} check-ins`,
+    `${data.dailyFuelLogs.length} fuel logs`,
+    `${data.cardioLogs.length} cardio logs`,
+    `${data.progressPhotos.length} photos`,
+    `${data.formReviews.length} form reviews`,
+  ];
+  const clips = data.formReviews.filter((review) => review.videoBlob).length;
+  if (clips) collectionCounts.push(`${clips} video clips in those reviews`);
+  if (data.analytics) collectionCounts.push('saved statistics');
+  if (data.settings) collectionCounts.push('app settings');
+  const list = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' }).format(collectionCounts);
+  return `Import into this workout profile. The file contains ${list}. Matching items will be replaced. Other records and workout drafts will stay in place.`;
+}
+
+export function countMergedBackupClips(
+  existingClipIds: Iterable<string>,
+  reviews: Pick<FormReview, 'id' | 'videoBlob'>[],
+): number {
+  const merged = new Set(existingClipIds);
+  for (const review of reviews) {
+    if (review.videoBlob) merged.add(review.id);
+    else merged.delete(review.id);
+  }
+  return merged.size;
+}
+
 type Decoder<T> = (value: unknown, path: string) => T;
 type Schema<T> = { [K in keyof T]-?: Decoder<T[K]> };
 

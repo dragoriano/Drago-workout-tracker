@@ -2,6 +2,37 @@
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-31
+
+- Personal Training Intelligence brings the roadmap below into one offline PWA update. Open **Training coach** on Home for today's choice, effort, recovery, goal progress and a preview of next week's plan. Starting, changing and activating workouts remain explicit choices.
+- Open workouts and deloads take priority. The daily recommendation considers the selected workout's muscles and linked exercise goals. The weekly review keeps progress visible when recovery takes priority.
+
+## [2.20.0] - 2026-12-31
+
+- Added an expandable coaching dashboard with the weekly review, active goals, reasons for recommendations and links to Stats and Goals. Detailed coaching loads on demand.
+
+## [2.19.0] - 2026-12-31
+
+- Home now respects paused programs, refreshes draft and daily summaries during long sessions, and shares the Stats calendar window. Reused history calculations across renders.
+- Backup confirmation lists all collections, checks the selected profile and checks merged video capacity before writing. Prevented overlapping backup actions. Extended sync regression tests to include paused proposals, schedule IDs and readiness.
+
+## [2.18.0] - 2026-12-31
+
+- Added a two-day recovery forecast based on logged work, effort and post-training check-ins, with guidance for early or scheduled deloads.
+- Prevented stacking fatigue and readiness changes, including after resuming a draft. Undoing a trim preserves subsequent set edits.
+
+## [2.17.0] - 2026-12-31
+
+- Added an adaptive program preview for volume, exercise selection and training frequency. Saving requires confirmation and creates a paused copy with new IDs and remapped weekdays.
+
+## [2.16.0] - 2026-12-31
+
+- Added weekly comparisons for workouts, sets, effort and comparable exercise performance. Suggestions explain reductions in direct muscle work and flag sparse evidence.
+
+## [2.15.0] - 2026-12-31
+
+- Stats compares muscle training, lifting volume, strength estimates and measurements over 7, 28 and 84 days. Fixed the seven-day chart counting sessions on the same date in a different year.
+
 ## [2.14.0] - 2026-12-31
 
 - Home suggests an optional, better-recovered workout in the same program when a planned muscle is marked fatigued and at least two working sets in the last 72 hours reached RPE 9 or missed a saved coach target.

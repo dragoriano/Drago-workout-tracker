@@ -1173,11 +1173,171 @@ try {
   assertTrue(await client.eval(`!${previewDay} && !${restoreDay} && !${compareWorkouts}`),
     'Pinning today to the planned workout suppresses the adaptive suggestion');
 
+  // 15. Review training trends and save an adaptive plan as a paused copy.
+  const [settingsBeforeCoaching] = await readStore('settings');
+  const trainingCoachSessions = [3, 9].map((daysAgo, index) => ({
+    ...adaptiveHistory,
+    id: `v3-coach-history-${index}`,
+    programId: adaptiveProgram.id,
+    dayId: legDay.id,
+    date: adaptiveNow - daysAgo * 86_400_000,
+    totalVolume: 16 * (40 - index * 5),
+    exercisesSnapshot: [{
+      ...legExercise,
+      sets: legExercise.sets.map(set => ({
+        ...set, weight: 40 - index * 5, reps: 8, completed: true, rpe: 9.5,
+      })),
+    }],
+  }));
+  const coachMeasurements = [3, 9].flatMap((daysAgo, index) =>
+    [['weight', 80 + index, 'kg'], ['waist', 85 + index, 'cm']].map(([type, value, unit]) => ({
+      id: `v3-smoke-${type}-${index}`, type, value, unit, date: adaptiveNow - daysAgo * 86_400_000,
+    })));
+  const settingsForCoaching = {
+    ...settingsBeforeCoaching,
+    weightUnit: 'kg',
+    flaggedJoints: [],
+    gymEquipmentProfile: 'full_gym',
+    gyms: settingsBeforeCoaching.gyms?.map(gym => ({ ...gym, equipmentPreset: 'full_gym' })),
+  };
+  await editBackupFixtures(`
+    tx.objectStore('settings').put(${JSON.stringify(settingsForCoaching)}, 'user');
+    const pinnedProgram = tx.objectStore('programs').get(${JSON.stringify(adaptiveProgram.id)});
+    pinnedProgram.onsuccess = () => {
+      const { weekdaySchedule, ...program } = pinnedProgram.result;
+      tx.objectStore('programs').put({ ...program,
+        weekdaySchedule: { ...weekdaySchedule, [(new Date().getDay() + 1) % 7]: ${JSON.stringify(legDay.id)} } });
+    };
+    for (const session of ${JSON.stringify(trainingCoachSessions)}) tx.objectStore('sessions').put(session);
+    for (const measurement of ${JSON.stringify(coachMeasurements)}) tx.objectStore('measurements').put(measurement);
+  `, ['programs', 'sessions', 'measurements', 'settings']);
+  const programsBeforeCoaching = await readStore('programs');
+  const planBeforeCoaching = programsBeforeCoaching.find(row => row.id === adaptiveProgram.id);
+  const sessionsBeforeCoaching = await readStore('sessions');
+  const coachToggle = byLabel('Training coach');
+  const hasCoachHeading = name => `[...document.querySelectorAll('main h2, main h3, main h4')].some(heading =>
+    heading.getClientRects().length && heading.textContent.trim().toLowerCase() === ${JSON.stringify(name.toLowerCase())})`;
+  const trendsPanel = `[...document.querySelectorAll('main h2')].find(h => h.textContent.trim() === 'Training trends')?.closest('section')`;
+  const trendSelect = name =>
+    `[...(${trendsPanel}?.querySelectorAll('label') ?? [])].find(label => label.firstElementChild?.textContent === ${JSON.stringify(name)})?.querySelector('select')`;
+  const selectTrendOption = async (name, label) => {
+    const select = trendSelect(name);
+    await waitForUI(`[...(${select}?.options ?? [])].some(option => option.textContent === ${JSON.stringify(label)})`, label);
+    await client.eval(`(() => {
+      const select = ${select};
+      const option = [...select.options].find(entry => entry.textContent === ${JSON.stringify(label)});
+      select.value = option.value;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await waitForUI(`${select}?.selectedOptions[0]?.textContent === ${JSON.stringify(label)}`, `selected ${label}`);
+  };
+
+  let pausedCopyId;
+  for (const [theme, mode, modeControl] of [
+    ['light', 'Beginner', beginnerMode], ['dark', 'Pro', proMode],
+  ]) {
+    const layout = `${mode} ${theme}`;
+    await navigateAndWait('/settings');
+    await setTheme(theme);
+    if (await client.eval(`${modeControl}?.getAttribute('aria-pressed') !== 'true'`)) {
+      await clickWhenReady(modeControl, `switch to ${mode} UI for coaching`);
+      await waitForUI(`${modeControl}?.getAttribute('aria-pressed') === 'true'`, `${mode} UI selected`);
+    }
+
+    await navigateAndWait('/');
+    await clickWhenReady(coachToggle, `open Training coach in ${layout}`);
+    await waitForUI(`${hasCoachHeading('Weekly Training Review')} && ${hasCoachHeading('Recovery forecast')} && ${hasCoachHeading('Next week')}`,
+      `weekly review, recovery forecast and next week in ${layout}`);
+    await assertNoOverflow(`Training coach in ${layout}`);
+    await client.eval(`[...document.querySelectorAll('main h2, main h3')].find(h => h.textContent === 'Weekly Training Review')?.scrollIntoView()`);
+    await captureAdaptive(`11_training_coach_${mode}_${theme}`);
+    await clickWhenReady(coachToggle, `close Training coach in ${layout}`);
+    await waitForUI(`!${hasCoachHeading('Weekly Training Review')}`, `Training coach closed in ${layout}`);
+
+    await navigateAndWait('/stats');
+    await selectTrendOption('Comparison period', 'Last 7 days');
+    await waitForUI(`[...(${trendsPanel}?.querySelectorAll('dd') ?? [])].filter(dd =>
+      dd.textContent.endsWith('kg × reps')).length === 2`, `weekly volume comparison in ${layout}`);
+    await clickWhenReady(button('Muscles', trendsPanel), `open Muscle trends in ${layout}`);
+    await selectTrendOption('Muscle group', 'Legs');
+    await clickWhenReady(button('Strength', trendsPanel), `open Strength trends in ${layout}`);
+    await selectTrendOption('Exercise', legExercise.name);
+    await waitForUI(`${trendsPanel}?.innerText.includes('estimated one-rep max')`, `strength comparison in ${layout}`);
+    await clickWhenReady(button('Measurements', trendsPanel), `open Measurement trends in ${layout}`);
+    await selectTrendOption('Comparison period', 'Last 28 days');
+    await selectTrendOption('Measurement type', 'Waist (cm)');
+    await selectTrendOption('Comparison period', 'Last 7 days');
+    await waitForUI(`['85 cm', '86 cm'].every(value => [...${trendsPanel}.querySelectorAll('dd')]
+      .some(entry => entry.textContent === value))`, `comparable waist measurements in ${layout}`);
+    await assertNoOverflow(`Training trends in ${layout}`);
+    await client.eval(`${trendsPanel}?.scrollIntoView()`);
+    await captureAdaptive(`12_training_trends_${mode}_${theme}`);
+
+    await navigateAndWait(`/workout/${adaptiveProgram.id}`);
+    await clickWhenReady(button('Preview adaptive plan'), `preview the training plan in ${layout}`);
+    await waitForUI(`document.querySelector('main')?.innerText.includes('Remove one Leg Extension set')`,
+      `adaptive preview explains the set reduction in ${layout}`);
+    await assertNoOverflow(`adaptive plan in ${layout}`);
+    const saveDialog = backupDialog('Save adaptive plan?');
+    await clickWhenReady(button('Save paused copy'), `review paused copy in ${layout}`);
+    if (mode === 'Beginner') {
+      await clickWhenReady(button('Cancel', saveDialog), 'cancel saving the beginner preview');
+      await waitForUI(`!${saveDialog} && Boolean(${button('Save paused copy')})`, 'adaptive preview remains after cancellation');
+      assertTrue(JSON.stringify(await readStore('programs')) === JSON.stringify(programsBeforeCoaching),
+        'Cancelling the preview does not add a program');
+    } else {
+      await clickWhenReady(button('Save copy', saveDialog), 'save a paused adaptive copy');
+      await waitForUI(`document.body.innerText.includes('Paused copy saved.')`, 'paused adaptive copy saved');
+      const existingIds = new Set(programsBeforeCoaching.map(row => row.id));
+      const copies = (await readStore('programs')).filter(row => !existingIds.has(row.id));
+      assertTrue(copies.length === 1 && copies[0].status === 'paused', 'Exactly one paused copy is saved');
+      const copiedLegExercise = copies[0].days.find(day => day.name === legDay.name)?.exercises[0];
+      assertTrue(copiedLegExercise?.sets.length === 1, 'The paused copy removes one Leg Extension set');
+      pausedCopyId = copies[0].id;
+    }
+    const original = (await readStore('programs')).find(row => row.id === adaptiveProgram.id);
+    assertTrue(JSON.stringify(original) === JSON.stringify(planBeforeCoaching), 'The original program and schedule are preserved');
+    assertTrue(JSON.stringify(await readStore('sessions')) === JSON.stringify(sessionsBeforeCoaching), 'Coaching preserves the original sessions');
+  }
+
+  // 16. A fatigue trim and daily auto-tune must never stack, including after a reload.
+  const previousChecks = await readStore('readinessCheckins');
+  await editBackupFixtures(`
+    const checks = tx.objectStore('readinessCheckins');
+    checks.clear();
+    checks.put({ id: 'low-today', date: Date.now(), score: 25, sleep: 2, energy: 2, soreness: 2, stress: 2 });
+  `, ['readinessCheckins']);
+  const trimRoute = `/workout/${adaptiveProgram.id}/${legDay.id}`;
+  const trimKey = `dragoriano_session_${adaptiveProgram.id}_${legDay.id}`;
+  const trimDraft = `JSON.parse(localStorage.getItem(${JSON.stringify(trimKey)}))`;
+  await navigateAndWait(trimRoute);
+  await clickWhenReady(button('Recovery Trim'), 'apply one fatigue trim');
+  await waitForUI(`${trimDraft}?.adjustmentHandled === true`, 'recovery adjustment saved');
+  const adjustedSets = await client.eval(`${trimDraft}.exercises[0].sets`);
+  await navigateAndWait('/');
+  await navigateAndWait(trimRoute);
+  await waitForUI(workoutHeadingVisible(legExercise.name), 'resumed adjusted workout');
+  assertTrue(await client.eval(`!${button('Recovery Trim')} && !${button('Auto-Tune Sets')}`),
+    'A resumed session cannot apply another adjustment');
+  assertTrue(JSON.stringify(await client.eval(`${trimDraft}.exercises[0].sets`)) === JSON.stringify(adjustedSets),
+    'Reload preserves the adjusted prescription');
+  await navigateAndWait('/');
+  await client.eval(`localStorage.removeItem(${JSON.stringify(trimKey)})`);
+  await editBackupFixtures(`
+    const checks = tx.objectStore('readinessCheckins');
+    checks.clear();
+    for (const row of ${JSON.stringify(previousChecks)}) checks.put(row);
+  `, ['readinessCheckins']);
+
   await editBackupFixtures(`
     tx.objectStore('programs').delete(${JSON.stringify(adaptiveProgram.id)});
     tx.objectStore('sessions').delete(${JSON.stringify(adaptiveHistory.id)});
+    tx.objectStore('programs').delete(${JSON.stringify(pausedCopyId)});
+    for (const session of ${JSON.stringify(trainingCoachSessions)}) tx.objectStore('sessions').delete(session.id);
+    for (const measurement of ${JSON.stringify(coachMeasurements)}) tx.objectStore('measurements').delete(measurement.id);
+    tx.objectStore('settings').put(${JSON.stringify(settingsBeforeCoaching)}, 'user');
     for (const row of ${JSON.stringify(historyBeforeAdaptive)}) tx.objectStore('sessions').put(row);
-  `, ['programs', 'sessions']);
+  `, ['programs', 'sessions', 'measurements', 'settings']);
   await client.eval(`for (const [key, value] of ${JSON.stringify(draftsBeforeAdaptive)}) localStorage.setItem(key, value)`);
 
   const consoleErrors = client.events.filter(
@@ -1205,6 +1365,7 @@ try {
         deviceSyncOk: true,
         personalizedCoachOk: true,
         adaptiveWorkoutDayOk: true,
+        trainingIntelligenceOk: true,
         scopedMediaReadsOk: true,
         consoleErrorCount: consoleErrors.length,
         pageErrorCount: pageErrors.length,

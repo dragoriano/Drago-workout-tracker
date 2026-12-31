@@ -19,16 +19,15 @@ import {
   computeDailyNutritionTargets,
   extractLatestBodyweightKg,
 } from '../../utils/bodyComposition';
-import { computeMesocycleProgress } from '../../utils/mesocycle';
-import { computeMuscleRecovery, evaluateDayReadiness } from '../../utils/muscleRecovery';
+import { evaluateDayReadiness } from '../../utils/muscleRecovery';
+import { trainingWeek } from '../../utils/trainingWeek';
+import { useTrainingRecovery } from './useTrainingRecovery';
+import { dailyCoaching } from '../../utils/dailyCoaching';
+import { ChevronDown, Compass } from 'lucide-react';
 import { rankAdaptiveDays } from '../../utils/adaptiveDay';
 import { AdaptiveWorkoutOptions } from './AdaptiveWorkoutOptions';
-import { computeWeeklyVolumeLandmarks } from '../../utils/volumeLandmarks';
 import { getExerciseMuscleGroups } from '../../data/exercises';
-import {
-  computeReadiness7dAverage,
-  getTodayReadinessCheckin,
-} from '../../utils/readinessCoach';
+import { computeReadiness7dAverage } from '../../utils/readinessCoach';
 import { estimateWorkoutDurationMinutes } from '../../utils/workoutCoach';
 import { MesocycleCard } from '../../components/ui/MesocycleCard';
 import { NutritionTargetsCard } from '../../components/ui/NutritionTargetsCard';
@@ -49,6 +48,7 @@ import {
 } from '../../utils/activeWorkoutDraft';
 import type { JointArea } from '../../types';
 
+const CoachingDashboard = React.lazy(() => import('./CoachingDashboard'));
 const WeeklyDigestModal = React.lazy(() =>
   import('../../components/ui/WeeklyDigestModal').then((m) => ({ default: m.WeeklyDigestModal })),
 );
@@ -88,6 +88,7 @@ export function HomePage() {
   const [isMeasurementModalOpen, setIsMeasurementModalOpen] = useState(false);
   const [isCardioModalOpen, setIsCardioModalOpen] = useState(false);
   const [isWeeklyDigestOpen, setIsWeeklyDigestOpen] = useState(false);
+  const [coachOpen, setCoachOpen] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [activeDraft, setActiveDraft] = useState<ActiveWorkoutDraftSummary | null>(null);
 
@@ -103,7 +104,7 @@ export function HomePage() {
     syncDraft();
     window.addEventListener('focus', syncDraft);
     window.addEventListener('storage', syncDraft);
-    const refresh = window.setInterval(() => setNow(Date.now()), 5 * 60_000);
+    const refresh = window.setInterval(syncDraft, 5 * 60_000);
     return () => {
       window.removeEventListener('focus', syncDraft);
       window.removeEventListener('storage', syncDraft);
@@ -111,13 +112,8 @@ export function HomePage() {
     };
   }, [programs]);
 
-  const activePrograms = programs.filter((p) => p.status === 'active');
-  const nextProgram =
-    activePrograms.length > 0
-      ? [...activePrograms].sort((a, b) => b.updatedAt - a.updatedAt)[0]
-      : programs.length > 0
-        ? programs[0]
-        : null;
+  const nextProgram = React.useMemo(() => programs.filter(p => p.status === 'active')
+    .sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null, [programs]);
 
   const todayScheduledDay = React.useMemo(
     () => resolveScheduledDayForDate(nextProgram, now),
@@ -192,45 +188,23 @@ export function HomePage() {
   );
   const topGoal = activeGoals[0] ?? null;
 
-  const { current: currentStreak, longest: bestStreak } = computeStreaks(sessions);
-  const oneWeekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
-  const weeklySessions = sessions.filter(
-    (s) => s.date && !isNaN(new Date(s.date).getTime()) && s.date >= oneWeekAgo,
-  );
-  const totalVolume = weeklySessions.reduce((sum, s) => sum + (s.totalVolume || 0), 0);
-  const newPRs = flattenPRs(weeklySessions).length;
+  const dayKey = toLocalDateKey(now);
+  const { current: currentStreak, longest: bestStreak } = React.useMemo(() => computeStreaks(sessions), [sessions, dayKey]);
+  const { recent: weeklySessions, totalVolume } = React.useMemo(() => trainingWeek(sessions, now), [sessions, now]);
+  const newPRs = React.useMemo(() => flattenPRs(weeklySessions).length, [weeklySessions]);
 
   const selectedDay =
     nextProgram && selectedDayId
       ? nextProgram.days.find((d) => d.id === selectedDayId) || nextProgram.days[0]
       : nextProgram?.days[0] || null;
-  const weeklyVolumeK = Math.round(totalVolume / 1000);
+  const weeklyVolumeK = Math.round(totalVolume / 100) / 10;
   const volumeTargetK = Math.max(weeklyVolumeK, 20);
-  const muscleRecovery = React.useMemo(
-    () => computeMuscleRecovery(sessions, { customExercises, now, resolveFallbackMuscles: getExerciseMuscleGroups }),
-    [sessions, customExercises, now],
-  );
-  const volumeLandmarks = React.useMemo(
-    () =>
-      computeWeeklyVolumeLandmarks(sessions, {
-        experienceLevel: nextProgram?.experienceLevel || settings?.trainingExperience || 'intermediate',
-        customExercises,
-        resolveFallbackMuscles: getExerciseMuscleGroups,
-      }),
-    [sessions, nextProgram?.experienceLevel, settings?.trainingExperience, customExercises],
-  );
-  const mesocycleProgress = React.useMemo(
-    () => computeMesocycleProgress(nextProgram, sessions, now),
-    [nextProgram, sessions, now],
-  );
-  const todayReadiness = React.useMemo(
-    () => getTodayReadinessCheckin(readinessCheckins, now),
-    [readinessCheckins, now],
-  );
+  const { muscleRecovery, volumeLandmarks, mesocycleProgress, todayReadiness, forecast } =
+    useTrainingRecovery(nextProgram, now);
   // Keep the scheduled rotation and manual choice intact. A preview changes only
   // the displayed day until the user explicitly starts the workout.
   const alternatives = React.useMemo(() => {
-    if (!nextProgram || !suggestedDayId || selectedDay?.id !== suggestedDayId ||
+    if (!nextProgram || !suggestedDayId || selectedDay?.id !== suggestedDayId || forecast.advisory ||
         !settings?.smartSuggestions || activeDraft || todayScheduledDay ||
         (todayReadiness && todayReadiness.score < 40) ||
         (mesocycleProgress && !mesocycleProgress.isCompleted && mesocycleProgress.currentWeekSpec.isDeload)) {
@@ -241,7 +215,7 @@ export function HomePage() {
       flaggedJoints: settings.flaggedJoints,
     });
   }, [nextProgram, suggestedDayId, selectedDay, settings?.smartSuggestions, settings?.flaggedJoints, activeDraft, todayScheduledDay,
-    todayReadiness, mesocycleProgress, sessions, muscleRecovery, customExercises, now]);
+    todayReadiness, forecast.advisory, mesocycleProgress, sessions, muscleRecovery, customExercises, now]);
   const previewContext = JSON.stringify([nextProgram?.id, suggestedDayId, toLocalDateKey(now)]);
   const previewing = preview?.context === previewContext
     ? alternatives.find(option => option.day.id === preview.dayId)
@@ -256,8 +230,8 @@ export function HomePage() {
     [nextDay, muscleRecovery, customExercises],
   );
   const avg7dReadiness = React.useMemo(
-    () => computeReadiness7dAverage(readinessCheckins),
-    [readinessCheckins],
+    () => computeReadiness7dAverage(readinessCheckins, now),
+    [readinessCheckins, now],
   );
   const bwKg = React.useMemo(
     () => extractLatestBodyweightKg(measurements),
@@ -276,13 +250,19 @@ export function HomePage() {
   );
 
   const hydrationGoalMl = settings?.hydrationGoalMl || 3000;
-  const todayFuel = React.useMemo(() => getTodayFuelLog(dailyFuelLogs), [dailyFuelLogs]);
+  const todayFuel = React.useMemo(() => getTodayFuelLog(dailyFuelLogs, now), [dailyFuelLogs, now]);
   const fuelStreaks = React.useMemo(
-    () => computeFuelStreaks(dailyFuelLogs, hydrationGoalMl),
-    [dailyFuelLogs, hydrationGoalMl],
+    () => computeFuelStreaks(dailyFuelLogs, hydrationGoalMl, now),
+    [dailyFuelLogs, hydrationGoalMl, now],
   );
   const unit = settings?.weightUnit || 'kg';
   const ui = getUiVisibility(settings);
+  const decision = dailyCoaching({
+    day: nextDay, forecast, activeGoals, draft: activeDraft?.title,
+    targets: nextDayReadiness?.targetMuscles.map(row => row.muscle) ?? [],
+    alternative: previewing ? undefined : alternatives[0]?.day.name,
+    scheduled: Boolean(todayScheduledDay && todayScheduledDay.id === nextDay?.id),
+  });
 
   if (!isHydrated) {
     return (
@@ -460,7 +440,7 @@ export function HomePage() {
                 </div>
 
                 <h2 className="text-2xl font-extrabold tracking-tight text-content line-clamp-1">
-                  {nextDay ? nextDay.name : 'Create a program'}
+                  {nextDay ? nextDay.name : programs.length ? 'Choose a program' : 'Create a program'}
                 </h2>
 
                 <div className="flex flex-wrap items-center gap-5 text-xs font-semibold text-muted">
@@ -546,6 +526,24 @@ export function HomePage() {
                 <p className="truncate text-[10px] text-muted">Zone 2 &amp; runs</p>
               </div>
             </button>
+          </div>
+        </section>
+
+        <section aria-label="Personal training">
+          <button type="button" aria-label="Training coach" aria-expanded={coachOpen} aria-controls="training-coach"
+            className="liquid-glass liquid-glass-interactive flex w-full items-center gap-3 rounded-2xl p-3.5 text-left cursor-pointer"
+            onClick={() => setCoachOpen(open => !open)}>
+            <span className="rounded-xl bg-primary-500/15 p-2 text-primary-700 dark:text-primary-300"><Compass size={20} /></span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[11px] font-bold uppercase tracking-widest text-primary-700 dark:text-primary-300">Training coach</span>
+              <span className="block break-words text-sm font-bold">{settings?.smartSuggestions || coachOpen ? decision.title : 'Weekly review and next week’s plan'}</span>
+            </span>
+            <ChevronDown size={18} className={coachOpen ? 'rotate-180' : ''} />
+          </button>
+          <div id="training-coach" hidden={!coachOpen} className="mt-4">
+            {coachOpen && <React.Suspense fallback={<p role="status">Preparing your review…</p>}>
+              <CoachingDashboard now={now} program={nextProgram} goals={activeGoals} forecast={forecast} decision={decision} />
+            </React.Suspense>}
           </div>
         </section>
 
@@ -749,7 +747,7 @@ export function HomePage() {
                   </span>
                 )}
               </div>
-              {volumeLandmarks.underTrainedMuscles.length > 0 && (
+              {!forecast.priority && volumeLandmarks.underTrainedMuscles.length > 0 && (
                 <button
                   type="button"
                   onClick={() =>

@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Calendar, Dumbbell, List, Edit2, Play, Share2, Trash2, Plus, Flame, Weight, Snowflake } from 'lucide-react';
 import { WorkoutProgram, WorkoutDay, Exercise } from '../../types';
+import { AdaptiveProgramBuilder } from './AdaptiveProgramBuilder';
+import { useTrainingRecovery } from '../home/useTrainingRecovery';
 import { motion } from 'framer-motion';
 import { cn } from '../../utils/cn';
 import { PromptModal } from '../../components/ui/PromptModal';
@@ -10,7 +12,6 @@ import { useAppStore } from '../../store/useAppStore';
 import { MesocycleCard } from '../../components/ui/MesocycleCard';
 import { WeeklyScheduleCard } from '../../components/ui/WeeklyScheduleCard';
 import { getExerciseTrackingMode } from '../../utils/exerciseModes';
-import { computeMesocycleProgress } from '../../utils/mesocycle';
 import { cleanupOrphanSupersets, toggleSupersetLink } from '../../utils/supersets';
 import { generateId } from '../../utils/uuid';
 import { PullToRefresh } from '../../components/ui/PullToRefresh';
@@ -41,6 +42,8 @@ export function ProgramDetailsPage() {
   const [isShareOpen, setIsShareOpen] = useState(false);
 
   const program = programs.find(p => p.id === programId) || null;
+  const [openedAt] = useState(Date.now);
+  const { forecast, mesocycleProgress } = useTrainingRecovery(program, openedAt);
 
   const [selectedDate, setSelectedDate] = useState(new Date());
   const [currentWeekStart, setCurrentWeekStart] = useState(() => {
@@ -476,6 +479,14 @@ export function ProgramDetailsPage() {
           </div>
         </div>
 
+        {settings && program.days.length > 0 && (
+          <div className="px-4 mb-5">
+            <AdaptiveProgramBuilder key={program.id} program={program} sessions={sessions}
+              settings={settings} customExercises={customExercises} recoveryPriority={forecast.priority}
+              onSave={saveProgram} />
+          </div>
+        )}
+
         {/* Weekly Schedule Pinning */}
         <div className="px-4 mb-5">
           <WeeklyScheduleCard
@@ -497,7 +508,7 @@ export function ProgramDetailsPage() {
           <MesocycleCard
             variant="full"
             programName={program.name}
-            progress={computeMesocycleProgress(program, sessions)}
+            progress={mesocycleProgress}
             weightUnit={settings?.weightUnit || 'kg'}
             effortScale={settings?.effortScale || 'rpe'}
             onSaveMesocycle={async (mesocycle) => {
