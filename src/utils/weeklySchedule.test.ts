@@ -42,7 +42,7 @@ describe('weeklySchedule helper', () => {
 
     const overview = buildWeekScheduleOverview(
       MOCK_PROGRAM,
-      [{ date: mondaySessionDate }],
+      [{ date: mondaySessionDate, programId: MOCK_PROGRAM.id, dayId: 'd-push' }],
       [],
       wednesday,
     );
@@ -66,6 +66,22 @@ describe('weeklySchedule helper', () => {
     const overview = buildWeekScheduleOverview(MOCK_PROGRAM, [], [], thursday);
     assert.equal(overview.days[0].status, 'missed'); // Mon
     assert.equal(overview.days[2].status, 'missed'); // Wed
+  });
+
+  it('only counts the pinned workout in this program on the local date, once', () => {
+    const date = new Date(2026, 11, 7, 23, 59).getTime();
+    const match = { date, programId: MOCK_PROGRAM.id, dayId: 'd-push' };
+    const unrelated = [
+      { ...match, programId: 'other' }, { ...match, dayId: 'd-pull' },
+      { ...match, date: date + 60_000 }, { ...match, date: date - 7 * 86400000 },
+    ];
+    const pending = buildWeekScheduleOverview(MOCK_PROGRAM, unrelated, [{ date }], date);
+    assert.equal(pending.adherencePct, 0);
+    assert.equal(pending.todayCompleted, false);
+    assert.equal(pending.days[0].status, 'today_due');
+    const done = buildWeekScheduleOverview(MOCK_PROGRAM, [...unrelated, match, match], [], date);
+    assert.equal(done.adherencePct, 33);
+    assert.equal(done.todayCompleted, true);
   });
 
   it('computes next scheduled reminder timestamp respecting pinned weekdays and HH:MM', () => {

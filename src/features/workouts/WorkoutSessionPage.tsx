@@ -3,7 +3,9 @@ import { useParams, useNavigate, useSearchParams, useLocation } from 'react-rout
 import { Calculator, ChevronLeft, RotateCcw, Dumbbell, CheckCircle2, Trophy, X, Edit2, Plus, Zap, Sparkles, Timer, Flame, Check, Pencil } from 'lucide-react';
 import type { Exercise, ExerciseTrackingMode, FormReview, Set, WorkoutDay, WorkoutProgram } from '../../types';
 import { db } from '../../storage/db';
+import { profileStorage } from '../../storage/accountScope';
 import { useWorkoutDraft } from './hooks/useWorkoutDraft';
+import { findRecoveredWorkoutKey } from '../../utils/activeWorkoutDraft';
 import { selectSessionAdjustment } from '../../utils/recoveryForecast';
 import { adjustPlateauSets, undoPlateauSets } from '../../utils/plateauAdjustment';
 import { useWorkoutCompletion } from './hooks/useWorkoutCompletion';
@@ -93,7 +95,6 @@ const ExerciseTechniqueModal = React.lazy(() =>
 export function WorkoutSessionPage() {
   const { programId, dayId } = useParams();
   const location = useLocation();
-  const navigate = useNavigate();
   const isHydrated = useAppStore(s => s.isHydrated);
   const unit = useAppStore(s => s.settings?.weightUnit ?? 'kg');
   const program = useAppStore(s => s.programs.find(p => p.id === programId));
@@ -103,24 +104,51 @@ export function WorkoutSessionPage() {
     return <div className="p-4 flex justify-center items-center h-full text-muted">Loading...</div>;
   }
   if ((programId || dayId) && (!program || !day)) {
-    return (
-      <div className="p-8 flex flex-col items-center justify-center h-[100dvh] bg-page text-content gap-4 text-center">
-        <p className="text-lg font-bold text-red-500">Workout day or program not found.</p>
-        <button
-          onClick={() => navigate('/')}
-          className="rounded-xl bg-primary-500 px-6 py-2 font-bold text-white hover:bg-primary-400"
-        >
-          Go Back Home
-        </button>
-      </div>
-    );
+    return <UnavailableWorkout message="Workout day or program not found." />;
   }
 
   // Never mount draft autosave before hydration or reuse state across workout routes.
-  return <ActiveWorkout key={location.key + unit} program={program} day={day} />;
+  const workoutKey = location.key + unit;
+  const recoveryId = !program ? new URLSearchParams(location.search).get('recovered') : null;
+  return recoveryId !== null
+    ? <RecoveredWorkout key={workoutKey} recoveryId={recoveryId} />
+    : <ActiveWorkout key={workoutKey} program={program} day={day} />;
 }
 
-function ActiveWorkout({ program, day }: { key?: React.Key; program?: WorkoutProgram; day?: WorkoutDay }) {
+function UnavailableWorkout({ message }: { message: string }) {
+  const navigate = useNavigate();
+  return (
+    <div className="p-8 flex flex-col items-center justify-center h-[100dvh] bg-page text-content gap-4 text-center">
+      <p className="text-lg font-bold text-red-500">{message}</p>
+      <button
+        onClick={() => navigate('/')}
+        className="rounded-xl bg-primary-500 px-6 py-2 font-bold text-white hover:bg-primary-400"
+      >
+        Go Back Home
+      </button>
+    </div>
+  );
+}
+
+function RecoveredWorkout({ recoveryId }: { key?: React.Key; recoveryId: string }) {
+  const [draftCacheKey] = useState(() => {
+    try {
+      return findRecoveredWorkoutKey(profileStorage(), recoveryId);
+    } catch {
+      return null;
+    }
+  });
+  return draftCacheKey
+    ? <ActiveWorkout draftCacheKey={draftCacheKey} />
+    : <UnavailableWorkout message="This workout draft is no longer available." />;
+}
+
+function ActiveWorkout({ program, day, draftCacheKey }: {
+  key?: React.Key;
+  program?: WorkoutProgram;
+  day?: WorkoutDay;
+  draftCacheKey?: string;
+}) {
   const programId = program?.id;
   const dayId = day?.id;
   const [searchParams] = useSearchParams();
@@ -149,7 +177,7 @@ function ActiveWorkout({ program, day }: { key?: React.Key; program?: WorkoutPro
     setShowReplaceDraft, newFreestyle, newProgramExercises,
     adjustmentHandled, setAdjustmentHandled,
   } = useWorkoutDraft({
-    program, day, sessions, customExercises, readinessCheckins, settings, targetMuscles, sessionUnit,
+    program, day, draftCacheKey, sessions, customExercises, readinessCheckins, settings, targetMuscles, sessionUnit,
   });
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [isAddExerciseOpen, setIsAddExerciseOpen] = useState(false);

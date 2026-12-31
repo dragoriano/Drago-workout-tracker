@@ -7,6 +7,7 @@ import {
   pruneSyncTombstones,
 } from './syncMerge.ts';
 import { getEditTimestamp, stampLocalEdit } from './editTimestamp';
+import { rateExerciseTargets, workoutVersion } from './coachFeedback';
 import { compactSession, withExerciseHistory } from './workoutHistory';
 import type { AppSettings, Goal, WorkoutProgram, WorkoutSession } from '../types/index.ts';
 
@@ -152,7 +153,41 @@ describe('syncMerge', () => {
 
     assert.deepEqual(synced[0].exercisesSnapshot[0].history, []);
     assert.deepEqual(synced[0].exercisesSnapshot[0].sets, [loggedSet]);
-    assert.deepEqual(withExerciseHistory(exercise, synced).history, [{ sessionId: 'session', date: 3000, sets: [loggedSet] }]);
+    assert.deepEqual(withExerciseHistory(exercise, synced).history, [{
+      sessionId: 'session', date: 3000, weightUnit: 'kg', sets: [loggedSet],
+    }]);
+  });
+
+  it('merges independent edits, votes and clears without reviving deleted workouts', () => {
+    const original = {
+      id: 'w', date: 1000, updatedAt: 1100,
+      exercisesSnapshot: ['a', 'b'].map(id => ({ id, name: id, sets: [{
+        id, weight: 100, reps: 5, completed: true, coachTarget: { weight: 100, reps: 5 },
+      }] })),
+    } as WorkoutSession;
+    const logged = structuredClone(original);
+    logged.updatedAt = 1300;
+    Object.assign(logged.exercisesSnapshot[0].sets[0], { weight: 110, reps: 6 });
+    const rated = rateExerciseTargets(original, 'a', 'helpful');
+    const other = rateExerciseTargets(original, 'b', 'too_easy');
+    const merge = (a: WorkoutSession, b: WorkoutSession) =>
+      mergeBackupPayloads({ sessions: [a] }, { sessions: [b] }).sessions![0];
+    const first = merge(logged, rated);
+    assert.deepEqual(merge(rated, logged), first);
+    assert.equal(workoutVersion(first), 1300);
+    assert.deepEqual(first.exercisesSnapshot[0].sets[0], {
+      ...logged.exercisesSnapshot[0].sets[0], coachTarget: rated.exercisesSnapshot[0].sets[0].coachTarget,
+    });
+    const both = merge(other, first);
+    assert.deepEqual(merge(first, other), both);
+    assert.deepEqual(both.exercisesSnapshot.map(ex => ex.sets[0].coachTarget?.feedback), ['helpful', 'too_easy']);
+    const clear = rateExerciseTargets(rated, 'a', undefined);
+    const cleared = merge(both, clear);
+    assert.deepEqual(merge(clear, both), cleared);
+    assert.deepEqual(merge(cleared, rated), cleared);
+    assert.deepEqual(cleared.exercisesSnapshot.map(ex => ex.sets[0].coachTarget?.feedback), [undefined, 'too_easy']);
+    assert.deepEqual(mergeBackupPayloads({ sessions: [rated] }, { tombstones: { 'sessions:w': 1200 } }).sessions, []);
+    assert.deepEqual(mergeBackupPayloads({ sessions: [rated] }, { sessions: [logged], tombstones: { 'sessions:w': 1200 } }).sessions, [logged]);
   });
 
   it('propagates durable deletions between devices and restores only strictly newer edits', () => {

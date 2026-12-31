@@ -223,6 +223,7 @@ const sets = keyedArray('id', shape<WorkoutSet>({
     weight: positiveNumber,
     reps: positiveNumber,
     feedback: optional(choice('helpful', 'too_easy', 'too_hard')),
+    feedbackAt: optionalTimestamp,
   })),
   completed: boolean,
   duration: optional(nonnegativeNumber),
@@ -232,10 +233,14 @@ const sets = keyedArray('id', shape<WorkoutSet>({
   formScore: optionalNumber,
 }));
 
-const exerciseHistory = array(shape<ExerciseHistory>({ sessionId: id, date: timestamp, sets }));
+const exerciseHistory = array(shape<ExerciseHistory>({
+  sessionId: id, date: timestamp, startedAt: optionalTimestamp, sets, gymId: optionalId, weightUnit: optionalWeightUnit,
+}));
 const optionalMuscleGroup = optional(strings);
 
 const exercises = keyedArray('id', shape<Exercise>({
+  needsFixedBar: optionalBoolean,
+  generatedTimedTarget: optionalBoolean,
   id,
   name: string,
   equipment,
@@ -289,6 +294,7 @@ const prs = array(shape<PR>({
 }));
 
 const sessions = keyedArray('id', shape<WorkoutSession>({
+  workoutUpdatedAt: optionalTimestamp,
   ...timestampedId,
   programId: id,
   dayId: id,

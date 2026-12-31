@@ -1,4 +1,4 @@
-# Dragoriano Workout Tracker (`v3.3.0`)
+# Dragoriano Workout Tracker (`v3.3.1`)
 
 Offline-first gym workout tracker built with React 19, TypeScript, Vite 6, Tailwind CSS v4, Three.js, Framer Motion, Zustand, and IndexedDB v10 (`idb`), with optional Supabase cloud backup and installation as a PWA.
 
@@ -44,7 +44,7 @@ Offline-first gym workout tracker built with React 19, TypeScript, Vite 6, Tailw
 - **Joint & Soreness Guard (`v2.7.0`)**: Toggle tender joints (*Shoulder, Lower Back, Knee, Elbow, Wrist*) in Home Readiness or Settings to highlight stressful movements mid-session and offer 1-tap catalog-backed joint-safe swaps.
 - **Strong / Hevy CSV Importer, Printable Monthly Report & Cloud Sync Parity (`v2.7.0`)**: Import historical logs directly from Strong, Hevy, or CSV files with duplicate protection, generate printable 30-day HTML/PDF progress reports, and sync readiness, daily fuel, and cardio stores via Supabase.
 
-- **Weekly Schedule Planner & Smart Reminders (`v2.6.0`)**: Pin program days to Monday–Sunday weekdays, track adherence (`completed / planned`), auto-queue **Scheduled Today** workouts on Home, and enable local **Workout Reminders** at your chosen time.
+- **Weekly Schedule Planner & Smart Reminders** — Pin workouts to weekdays. A scheduled workout counts once when you log that program’s matching workout on the scheduled local date. Home keeps **Scheduled Today** available if you train something else. Turn on **Workout Reminders** to get a reminder at your chosen time.
 - **Interactive Fuel, Hydration & Supplement Tracker (`v2.6.0`)**: 1-tap `+250ml / +500ml` hydration logging with daily goal progress & streaks in both UI modes, plus Protein/Calories progress bars and 1-tap **Creatine 5g** streak logging in Pro UI.
 - **Hands-Free Gym Companion (`v2.6.0`)**: On-device Web Speech **Voice Set Logging** (*"80 kg for 8 reps, RPE 8"*, *"rest 90"*, *"done"*) with Beginner/Pro effort awareness, paired with a collapsible **Mini-Pill Rest Timer** overlay.
 - **Cardio, Conditioning & 5-Min Guided Mobility Warm-Up (`v2.6.0`)**: Dedicated **Cardio / HIIT** session logging (`Run`, `Walk`, `Cycle`, `Row`, `HIIT`, `Stair Climber`, `Mobility`) with 7-day Analytics summaries, plus an interactive **5-Min Mobility Warm-Up** countdown modal inside active workouts.

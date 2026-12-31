@@ -2,6 +2,7 @@ import type { WorkoutProgram } from '../types';
 import { formatSetSummary, getExerciseTrackingMode } from './exerciseModes';
 import { cleanupOrphanSupersets } from './supersets';
 import { generateId } from './uuid';
+import { WEEKDAYS_MON_FIRST } from './weeklySchedule';
 
 export const QR_MAX_PAYLOAD_LENGTH = 4200;
 
@@ -41,10 +42,29 @@ export async function decompressFromBase64Url(b64: string): Promise<string> {
   return new TextDecoder().decode(decompressed);
 }
 
-/**
- * Produces a lightweight shareable copy of a program with workout history removed and sets reset.
- */
+function getTemplateMetadata(program: WorkoutProgram, dayIdMap: ReadonlyMap<string, string>) {
+  const { weekdaySchedule, experienceLevel, equipmentProfile } = program;
+  const schedule: NonNullable<WorkoutProgram['weekdaySchedule']> = {};
+  if (weekdaySchedule && typeof weekdaySchedule === 'object' && !Array.isArray(weekdaySchedule)) {
+    for (const { index } of WEEKDAYS_MON_FIRST) {
+      const sourceDayId = weekdaySchedule[index];
+      const dayId = typeof sourceDayId === 'string' ? dayIdMap.get(sourceDayId) : undefined;
+      if (dayId) schedule[index] = dayId;
+    }
+  }
+  return {
+    ...(Object.keys(schedule).length > 0 ? { weekdaySchedule: schedule } : {}),
+    ...(experienceLevel === 'beginner' || experienceLevel === 'intermediate' || experienceLevel === 'pro'
+      ? { experienceLevel } : {}),
+    ...(equipmentProfile === 'full_gym' || equipmentProfile === 'dumbbells_only'
+      || equipmentProfile === 'home_gym' || equipmentProfile === 'calisthenics'
+      ? { equipmentProfile } : {}),
+  };
+}
+
+/** Produces a shareable template with workout history removed and sets reset. */
 export function stripProgramForShare(program: WorkoutProgram): WorkoutProgram {
+  const dayIdMap = new Map((program.days || []).map(({ id }) => [id, id]));
   return {
     id: program.id,
     weightUnit: program.weightUnit,
@@ -54,6 +74,7 @@ export function stripProgramForShare(program: WorkoutProgram): WorkoutProgram {
     status: program.status || 'paused',
     createdAt: program.createdAt,
     updatedAt: program.updatedAt,
+    ...getTemplateMetadata(program, dayIdMap),
     days: (program.days || []).map((d, dayIdx) => ({
       id: d.id,
       name: d.name,
@@ -76,6 +97,8 @@ export function stripProgramForShare(program: WorkoutProgram): WorkoutProgram {
         ...(e.trackingMode && e.trackingMode !== 'weight_reps'
           ? { trackingMode: e.trackingMode }
           : {}),
+        ...(e.needsFixedBar === true ? { needsFixedBar: true } : {}),
+        ...(e.generatedTimedTarget === true ? { generatedTimedTarget: true } : {}),
         history: [],
         sets: (e.sets || []).map((s) => ({
           id: s.id,
@@ -220,6 +243,7 @@ export function prepareImportedProgram(
 ): WorkoutProgram {
   const createId = options.createId ?? generateId;
   const now = Date.now();
+  const dayIdMap = new Map<string, string>();
 
   return {
     id: createId(),
@@ -260,6 +284,8 @@ export function prepareImportedProgram(
           lastUpdated: now,
           history: [],
           supersetId: nextSupersetId,
+          needsFixedBar: ex.needsFixedBar === true ? true : undefined,
+          generatedTimedTarget: ex.generatedTimedTarget === true ? true : undefined,
           sets: (ex.sets || []).map((s) => ({
             id: createId(),
             weight: Number.isFinite(s.weight) ? Math.max(0, s.weight) : 0,
@@ -273,14 +299,26 @@ export function prepareImportedProgram(
         };
       });
 
+      const id = createId();
+      dayIdMap.set(day.id, id);
       return {
-        id: createId(),
+        id,
         name: day.name?.trim() || `Day ${dayIdx + 1}`,
         order: day.order ?? dayIdx,
         ...(day.isDeloadDay ? { isDeloadDay: true } : {}),
         exercises: cleanupOrphanSupersets(remappedExercises),
       };
     }),
+    ...getTemplateMetadata(program, dayIdMap),
+  };
+}
+
+export function duplicateProgram(program: WorkoutProgram): WorkoutProgram {
+  return {
+    ...prepareImportedProgram(program),
+    name: `${program.name} (Copy)`,
+    goal: program.goal,
+    mesocycle: program.mesocycle,
   };
 }
 

@@ -47,9 +47,18 @@ export function isExerciseCompatibleWithProfile(
   exerciseName: string,
   profile: GymEquipmentProfile,
   explicitEquipment?: ExerciseEquipment,
+  needsFixedBar?: boolean,
 ): boolean {
   const allowed = ALLOWED_EQUIPMENT_BY_PROFILE[profile] ?? ALLOWED_EQUIPMENT_BY_PROFILE.full_gym;
   const detected = inferExerciseEquipment(exerciseName, explicitEquipment);
+  if (profile === 'dumbbells_only') {
+    // Existing plans and catalog exercises may not have an explicit fixed-bar requirement.
+    const usesFixedBar = needsFixedBar || (
+      (detected === 'Bodyweight' || detected === 'Other')
+      && /\b(pull[\s-]?up|chin[\s-]?up|inverted\s+row|dead\s+hang)\b/i.test(exerciseName)
+    );
+    if (usesFixedBar) return false;
+  }
   return allowed.has(detected);
 }
 
@@ -65,13 +74,12 @@ export function findEquipmentMismatches(
 ): EquipmentMismatchItem[] {
   if (profile === 'full_gym') return [];
 
-  const allowed = ALLOWED_EQUIPMENT_BY_PROFILE[profile];
   const mismatches: EquipmentMismatchItem[] = [];
 
   for (const exercise of exercises) {
     if (exercise.sets.some(set => set.completed)) continue;
     const eq = inferExerciseEquipment(exercise.name, exercise.equipment);
-    if (allowed.has(eq)) continue;
+    if (isExerciseCompatibleWithProfile(exercise.name, profile, eq, exercise.needsFixedBar)) continue;
 
     const mapped = mapToMuscleGroup(exercise.primaryMuscle || '');
     const targetBroad = isTrackedMuscleGroup(mapped)
@@ -86,7 +94,7 @@ export function findEquipmentMismatches(
     for (const candidate of catalog) {
       if (candidate.name.toLowerCase().trim() === currentKey) continue;
       const candEq = inferExerciseEquipment(candidate.name, candidate.equipment);
-      if (!allowed.has(candEq)) continue;
+      if (!isExerciseCompatibleWithProfile(candidate.name, profile, candEq)) continue;
       if (evaluateExerciseJointRisk(candidate.name, flaggedJoints, candidate.equipment)) continue;
 
       const candMapped = mapToMuscleGroup(candidate.primaryMuscle || '');

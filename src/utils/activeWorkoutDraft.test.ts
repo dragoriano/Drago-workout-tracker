@@ -4,7 +4,9 @@ import type { WorkoutProgram } from '../types/index.ts';
 import {
   discardWorkoutDraft,
   findActiveWorkoutDraft,
+  findRecoveredWorkoutKey,
   parseWorkoutDraft,
+  recoverWorkoutDraft,
   serializeWorkoutDraft,
   tagLegacyDraftUnits,
   type StorageLike,
@@ -158,5 +160,91 @@ describe('activeWorkoutDraft', () => {
     const raw = discardWorkoutDraft(storage, draft.cacheKey);
     assert.ok(raw);
     assert.equal(findActiveWorkoutDraft(storage, programs, now), null);
+  });
+
+  it('offers recovery for a deleted program or removed day without changing either draft', () => {
+    const now = 1_700_000_000_000;
+    const program: WorkoutProgram = {
+      id: 'original_program', name: 'Original Program', theme: 'emerald', status: 'active',
+      createdAt: now, updatedAt: now, days: [],
+    };
+    const sourceKey = 'dragoriano_session_original_program_removed_day';
+    const freestyleKey = 'dragoriano_session_freestyle';
+    const draft = {
+      startTime: now - 120_000, weightUnit: 'lbs', workoutName: 'Training Day',
+      adjustmentHandled: true, pendingReviewIds: ['clip1'],
+      exercises: [{
+        id: 'e1', name: 'Squat', notes: 'Pause', restTimerConfig: 90, lastUpdated: now,
+        sets: [
+          { id: 's1', weight: 135, reps: 8, completed: true },
+          { id: 's2', weight: 140, reps: 8, completed: false },
+        ],
+      }],
+    } as const;
+    const sourceRaw = JSON.stringify(draft);
+    const freestyleRaw = JSON.stringify({ ...draft, startTime: now - 180_000, workoutName: 'Other workout' });
+    const storage = createMemoryStorage({ [sourceKey]: sourceRaw, [freestyleKey]: freestyleRaw });
+
+    for (const programs of [[], [program]]) {
+      const orphan = findActiveWorkoutDraft(storage, programs, now);
+      assert.ok(orphan);
+      assert.equal(orphan.cacheKey, sourceKey);
+      assert.equal(orphan.route, null);
+      assert.equal(orphan.title, 'Training Day');
+      assert.equal(orphan.completedSets, 1);
+      assert.equal(orphan.totalSets, 2);
+      assert.equal(orphan.elapsedMinutes, 2);
+      assert.equal(storage.getItem(sourceKey), sourceRaw);
+      assert.equal(storage.getItem(freestyleKey), freestyleRaw);
+    }
+
+    const route = recoverWorkoutDraft(storage, { cacheKey: sourceKey, startTime: draft.startTime }, [program], now);
+    assert.ok(route);
+    const url = new URL(route, 'https://tracker.test');
+    assert.equal(url.pathname, '/quick-workout');
+    const recoveryId = url.searchParams.get('recovered');
+    assert.ok(recoveryId);
+    const recoveredKey = findRecoveredWorkoutKey(storage, recoveryId, now);
+    assert.ok(recoveredKey);
+    assert.deepEqual(parseWorkoutDraft(storage.getItem(recoveredKey), now), parseWorkoutDraft(sourceRaw, now));
+    assert.equal(storage.getItem(sourceKey), null);
+    assert.equal(storage.getItem(freestyleKey), freestyleRaw);
+    const restoredProgram = { ...program, days: [{ id: 'removed_day', name: 'Restored', exercises: [], order: 0 }] };
+    assert.equal(findActiveWorkoutDraft(storage, [restoredProgram], now)?.route, route);
+
+    discardWorkoutDraft(storage, recoveredKey);
+    assert.equal(findRecoveredWorkoutKey(storage, recoveryId, now), null);
+    assert.equal(findActiveWorkoutDraft(storage, [program], now)?.cacheKey, freestyleKey);
+  });
+
+  it('keeps the original when recovery cannot write or the draft has been replaced', () => {
+    const now = 1_700_000_000_000;
+    const key = 'dragoriano_session_some_removed_day';
+    const raw = JSON.stringify({ startTime: now, exercises: [{ name: 'Squat', sets: [] }] });
+    const storage = createMemoryStorage({ [key]: raw });
+    const failing = { ...storage, setItem: () => { throw new Error('Storage full'); } };
+
+    assert.throws(() => recoverWorkoutDraft(failing, { cacheKey: key, startTime: now }, [], now), /Storage full/);
+    assert.equal(storage.getItem(key), raw);
+    assert.equal(recoverWorkoutDraft(storage, { cacheKey: key, startTime: now - 1 }, [], now), null);
+    assert.equal(storage.length, 1);
+  });
+
+  it('can retry a recovery interrupted after the standalone copy was written', () => {
+    const now = 1_700_000_000_000;
+    const key = 'dragoriano_session_some_removed_day';
+    const raw = JSON.stringify({ startTime: now, exercises: [{ name: 'Squat', sets: [] }] });
+    const storage = createMemoryStorage({ [key]: raw });
+    const source = { cacheKey: key, startTime: now };
+    const failing = { ...storage, removeItem: () => { throw new Error('Draft could not be removed'); } };
+
+    assert.throws(() => recoverWorkoutDraft(failing, source, [], now), /Draft could not be removed/);
+    assert.equal(storage.getItem(key), raw);
+    const resumed = findActiveWorkoutDraft(storage, [], now);
+    assert.ok(resumed?.route);
+
+    assert.equal(recoverWorkoutDraft(storage, source, [], now), resumed.route);
+    assert.equal(storage.getItem(key), null);
+    assert.equal(storage.length, 1);
   });
 });

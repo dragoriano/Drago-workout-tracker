@@ -80,7 +80,9 @@ export async function importRecords(data: Partial<LocalBackupData>, expectedProf
     }
     const id = (row: { id: string }) => row.id;
     await restore('programs', tx.objectStore('programs'), data.programs?.map(normalizeProgram), id);
-    await restore('sessions', tx.objectStore('sessions'), data.sessions?.map(normalizeSession), id);
+    // Explicit restore is a new version of the workout itself, even if the last edit was a rating.
+    await restore('sessions', tx.objectStore('sessions'),
+      data.sessions?.map(({ workoutUpdatedAt, ...session }) => normalizeSession(session)), id);
     await restore('goals', tx.objectStore('goals'), data.goals, id);
     await restore('measurements', tx.objectStore('measurements'), data.measurements, id);
     await restore('customExercises', tx.objectStore('customExercises'), data.customExercises, id);

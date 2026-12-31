@@ -64,8 +64,11 @@ export async function verifyDeviceSync(client) {
     await sync(false);
     assert.deepEqual((await client.eval('device.snapshot()')).workouts, [['pc', 'lbs']]);
     assert.deepEqual(await client.eval('device.retryFailedOpen()'), { rejected: true, workouts: ['pc'] });
-    const ratedTarget = { weight: 205, reps: 5, feedback: 'too_easy' };
-    assert.deepEqual(await client.eval("device.rateAndRestoreWorkout('pc')"), {
+    const restoreResult = await client.eval("device.rateAndRestoreWorkout('pc')");
+    const feedbackAt = restoreResult.restored.feedbackAt;
+    assert.ok(Number.isSafeInteger(feedbackAt) && feedbackAt > 0);
+    const ratedTarget = { weight: 205, reps: 5, feedback: 'too_easy', feedbackAt };
+    assert.deepEqual(restoreResult, {
       staleRejected: true, deletedRejected: true, timestampAdvanced: true, restored: ratedTarget,
     });
     await client.eval('device.recreateFuel()');
@@ -79,14 +82,24 @@ export async function verifyDeviceSync(client) {
         readiness: [75],
       });
     }
+    // Edit on PC while the phone still has the earlier sets, then clear its rating offline.
+    await client.eval("device.editLoggedSet('pc')");
+    await sync(true);
     await open(phone);
-    await sync(false);
     await client.eval("device.clearWorkoutRating('pc')");
     await sync(true);
     await open(pc);
     await sync(false);
     assert.deepEqual((await client.eval('device.snapshot()')).ratings, []);
-    assert.deepEqual(cloud.data.sessions[0].exercisesSnapshot[0].sets[0].coachTarget, { weight: 205, reps: 5 });
+    const cleared = cloud.data.sessions[0].exercisesSnapshot[0].sets[0].coachTarget;
+    assert.ok(cleared.feedbackAt > feedbackAt);
+    assert.deepEqual(cleared, { weight: 205, reps: 5, feedbackAt: cleared.feedbackAt });
+    const merged = cloud.data.sessions[0];
+    assert.equal(merged.totalVolume, 1260);
+    assert.equal(merged.exercisesSnapshot[0].sets[0].weight, 210);
+    assert.equal(merged.exercisesSnapshot[0].sets[0].reps, 6);
+    assert.deepEqual(await client.eval('device.checkConcurrentFinish()'),
+      { keptEdit: true, keptDeletion: true, savedBoth: true });
   } finally {
     for (const server of servers) server.close();
   }

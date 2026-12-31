@@ -15,7 +15,7 @@ import {
   WorkoutSession,
 } from '../types';
 import { getEditTimestamp, nextEditTimestamp, stampLocalEdit } from '../utils/editTimestamp';
-import { rateExerciseTargets } from '../utils/coachFeedback';
+import { mergeWorkoutRatings, rateExerciseTargets, reconcileEditedTargets, workoutVersion } from '../utils/coachFeedback';
 import {
   makeTombstoneKey,
   mergeBackupPayloads,
@@ -24,8 +24,10 @@ import {
   type SyncTombstoneMap,
 } from '../utils/syncMerge';
 import { getDatabaseName } from './accountScope';
-import { parseWeightUnit } from '../utils/workoutUnits';
+import { parseWeightUnit, programInUnit } from '../utils/workoutUnits';
 import { compactSession } from '../utils/workoutHistory';
+
+export class SessionConflictError extends Error {}
 
 interface WorkoutDB extends DBSchema {
   programs: {
@@ -383,6 +385,21 @@ export const db = {
     await db.put('sessions', normalized);
     return normalized;
   },
+  async editSession(session: WorkoutSession, original: WorkoutSession) {
+    const database = await initDB();
+    const tx = database.transaction('sessions', 'readwrite');
+    return commitTransaction(tx, async () => {
+      const current = await tx.store.get(session.id);
+      if (!current || current.id !== original.id || workoutVersion(current) !== workoutVersion(original)) {
+        throw new SessionConflictError('This workout changed. Review the latest version before editing it again.');
+      }
+      const merged = mergeWorkoutRatings(normalizeSession(session), current);
+      const { workoutUpdatedAt, ...edited } = reconcileEditedTargets(merged);
+      const updated = stampLocalEdit(edited, getEditTimestamp(current));
+      await tx.store.put(updated);
+      return updated;
+    });
+  },
   async rateCoachTarget(
     sessionId: string,
     exerciseId: string,
@@ -394,17 +411,15 @@ export const db = {
     return commitTransaction(tx, async () => {
       const current = await tx.store.get(sessionId);
       if (!current || current.updatedAt !== expectedUpdatedAt) {
-        throw new Error('This workout changed. Reopen it and try again.');
+        throw new SessionConflictError('This workout changed. Review the latest sets and rate again.');
       }
-      const rated = rateExerciseTargets(normalizeSession(current), exerciseId, feedback);
-      const updated = stampLocalEdit(rated, getEditTimestamp(current));
+      const updated = rateExerciseTargets(normalizeSession(current), exerciseId, feedback);
       await tx.store.put(updated);
       return updated;
     });
   },
-  async finishWorkout(session: WorkoutSession, program: WorkoutProgram | undefined, reviewIds: string[]) {
+  async finishWorkout(session: WorkoutSession, program: WorkoutProgram | undefined, reviewIds: string[], expectedVersion?: number) {
     const normalizedSession = normalizeSession(session);
-    const normalizedProgram = program ? normalizeProgram(program) : undefined;
     const database = await initDB();
     const tx = database.transaction(['sessions', 'programs', 'formReviews'], 'readwrite');
     const done = tx.done;
@@ -413,12 +428,33 @@ export const db = {
 
     try {
       await tx.objectStore('sessions').put(normalizedSession);
-      if (normalizedProgram) {
-        await tx.objectStore('programs').put(normalizedProgram);
+      let savedProgram: WorkoutProgram | undefined;
+      if (program) {
+        const programs = tx.objectStore('programs');
+        if (program.id !== session.programId) {
+          // A freestyle workout explicitly saved as a new program.
+          savedProgram = normalizeProgram(program);
+          await programs.add(savedProgram);
+        } else {
+          // The session is still valid if another tab edited or deleted the plan.
+          // Only update the workout template on the version we opened.
+          const current = await programs.get(program.id);
+          savedProgram = current && normalizeProgram(current);
+          const completed = program.days.find(d => d.id === session.dayId);
+          if (savedProgram && expectedVersion !== undefined && savedProgram.updatedAt === expectedVersion &&
+              completed && savedProgram.days.some(d => d.id === completed.id)) {
+            const latest = programInUnit(savedProgram, program.weightUnit ?? savedProgram.weightUnit ?? 'kg');
+            savedProgram = normalizeProgram({
+              ...latest, updatedAt: program.updatedAt,
+              days: latest.days.map(d => d.id === completed.id ? { ...d, exercises: completed.exercises } : d),
+            });
+            await programs.put(savedProgram);
+          }
+        }
       }
       const assignedReviewIds = await assignReviews(tx.objectStore('formReviews'), reviewIds, session.id);
       await done;
-      return { session: normalizedSession, program: normalizedProgram, assignedReviewIds };
+      return { session: normalizedSession, program: savedProgram, assignedReviewIds };
     } catch (error) {
       // A synchronous request error leaves the transaction active.
       try {

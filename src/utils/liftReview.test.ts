@@ -27,3 +27,18 @@ test('old, unrelated and incomplete work never produces a current rating link', 
   incomplete.exercisesSnapshot![0].sets[0].completed = false;
   assert.deepEqual(reviewRecentLifts([row(22), incomplete], now), []);
 });
+
+test('machine work at different gyms does not count toward the same plateau', () => {
+  const sessions = [15, 10, 5, 0].map((days, i) => {
+    const result = row(days);
+    result.gymId = i % 2 ? 'B' : 'A';
+    result.exercisesSnapshot![0].equipment = 'Machine';
+    return result;
+  });
+  const mixed = reviewRecentLifts(sessions, now);
+  assert.equal(mixed.length, 1);
+  assert.equal(mixed[0].sessionId, 's-0');
+  assert.equal(mixed[0].plateau, undefined);
+  for (const session of sessions) session.gymId = 'A';
+  assert.equal(reviewRecentLifts(sessions, now)[0].plateau?.sessions, 4);
+});

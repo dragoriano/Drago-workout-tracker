@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Exercise, WorkoutSession } from '../types';
-import { rateExerciseTargets, rateableTargets } from './coachFeedback';
+import { rateExerciseTargets, rateableTargets, reconcileEditedTargets } from './coachFeedback';
 import { withExerciseHistory } from './workoutHistory';
 import { buildRepeatedSessionExercises } from './repeatSession';
 
@@ -18,8 +18,23 @@ test('rating applies only to completed coached working sets and can be changed o
     ['too_hard', 'too_hard', undefined, undefined, undefined]);
   const edited = rateExerciseTargets(rated, 'ex', 'helpful');
   assert.equal(edited.exercisesSnapshot![0].sets[0].coachTarget?.feedback, 'helpful');
-  assert.deepEqual(rateExerciseTargets(edited, 'ex', undefined), session);
+  const cleared = rateExerciseTargets(edited, 'ex', undefined);
+  assert.equal(cleared.workoutUpdatedAt, session.date);
+  assert.ok(cleared.updatedAt! > edited.updatedAt!);
+  assert.deepEqual(cleared.exercisesSnapshot[0].sets[0].coachTarget, { ...set.coachTarget, feedbackAt: cleared.updatedAt });
   assert.deepEqual(set.coachTarget, { weight: 60, reps: 8 });
+});
+
+test('a temporarily incomplete set cannot resurrect a cleared or superseded vote', () => {
+  for (const replacement of [undefined, 'too_easy'] as const) {
+    const rated = rateExerciseTargets(session, 'ex', 'too_hard');
+    rated.exercisesSnapshot[0].sets[0].completed = false;
+    const changed = rateExerciseTargets(rated, 'ex', replacement);
+    changed.exercisesSnapshot[0].sets[0].completed = true;
+    const restored = reconcileEditedTargets(changed);
+    assert.deepEqual(rateableTargets(restored.exercisesSnapshot[0]).map(s => s.coachTarget?.feedback),
+      [replacement, replacement]);
+  }
 });
 
 test('feedback follows history but is never copied into a repeat prescription', () => {

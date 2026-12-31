@@ -32,17 +32,18 @@ interface DraftOptions {
   settings: AppSettings | null;
   targetMuscles: BroadMuscleGroup[];
   sessionUnit: 'kg' | 'lbs';
+  draftCacheKey?: string;
 }
 
 /** Called only after hydration, in a subtree keyed by route and display unit. */
 export function useWorkoutDraft({
-  program, day, sessions, customExercises, readinessCheckins, settings, targetMuscles, sessionUnit,
+  program, day, sessions, customExercises, readinessCheckins, settings, targetMuscles, sessionUnit, draftCacheKey,
 }: DraftOptions) {
   const location = useLocation();
   const isFreestyle = !program;
   const routeState = location.state as SessionRouteState | null;
   const cacheKey = isFreestyle
-    ? 'dragoriano_session_freestyle'
+    ? draftCacheKey ?? 'dragoriano_session_freestyle'
     : `dragoriano_session_${program?.id}_${day?.id}`;
   const repeatSession = sessions.find(s => s.id === routeState?.repeatSession?.id);
   const equipmentFor = (name: string) =>
@@ -133,7 +134,7 @@ export function useWorkoutDraft({
           startTime,
           adjustmentHandled,
           weightUnit: keepSource ? initialDraft.weightUnit : sessionUnit,
-          workoutName: isFreestyle ? freestyleName : undefined,
+          workoutName: isFreestyle ? freestyleName : day?.name,
           exercises: keepSource ? initialDraft.exercises : exercises,
           pendingReviewIds,
           routeKey: location.key,
@@ -148,7 +149,7 @@ export function useWorkoutDraft({
         draftWarningShown.current = true;
       }
     }
-  }, [cacheKey, exercises, startTime, freestyleName, isFreestyle, pendingReviewIds, location.key, showReplaceDraft, initialDraft, initialWorkout, sessionUnit, adjustmentHandled]);
+  }, [cacheKey, exercises, startTime, freestyleName, isFreestyle, day?.name, pendingReviewIds, location.key, showReplaceDraft, initialDraft, initialWorkout, sessionUnit, adjustmentHandled]);
 
   return {
     cacheKey, isFinishingRef, exercises, setExercises, freestyleName, setFreestyleName,

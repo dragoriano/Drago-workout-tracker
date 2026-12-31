@@ -3,6 +3,7 @@ import { Activity, Dumbbell, Flame, Trophy, ArrowRight, Clock, BarChart3, Ruler,
 import { toast } from 'sonner';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
+import { ConfirmModal } from '../../components/ui/ConfirmModal';
 import { Badge } from '../../components/ui/Badge';
 import { Progress } from '../../components/ui/Progress';
 import { useNavigate } from 'react-router-dom';
@@ -44,6 +45,7 @@ import { profileStorage } from '../../storage/accountScope';
 import {
   discardWorkoutDraft,
   findActiveWorkoutDraft,
+  recoverWorkoutDraft,
   type ActiveWorkoutDraftSummary,
 } from '../../utils/activeWorkoutDraft';
 import type { JointArea } from '../../types';
@@ -91,8 +93,10 @@ export function HomePage() {
   const [coachOpen, setCoachOpen] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [activeDraft, setActiveDraft] = useState<ActiveWorkoutDraftSummary | null>(null);
+  const [draftToRecover, setDraftToRecover] = useState<ActiveWorkoutDraftSummary | null>(null);
 
   useEffect(() => {
+    if (!isHydrated) return;
     const syncDraft = () => {
       setNow(Date.now());
       try {
@@ -110,7 +114,25 @@ export function HomePage() {
       window.removeEventListener('storage', syncDraft);
       window.clearInterval(refresh);
     };
-  }, [programs]);
+  }, [isHydrated, programs]);
+
+  function resumeRecoveredDraft() {
+    if (!draftToRecover) return;
+    try {
+      const storage = profileStorage();
+      const route = recoverWorkoutDraft(storage, draftToRecover, programs);
+      if (route) {
+        navigate(route);
+        return;
+      }
+      setActiveDraft(findActiveWorkoutDraft(storage, programs));
+      toast.error('This draft has changed or expired. Check the active workout on Home.');
+    } catch {
+      toast.error('Could not recover your workout draft. Try again from Home.');
+    } finally {
+      setDraftToRecover(null);
+    }
+  }
 
   const nextProgram = React.useMemo(() => programs.filter(p => p.status === 'active')
     .sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null, [programs]);
@@ -126,7 +148,8 @@ export function HomePage() {
     if (todayScheduledDay) {
       const todayKey = toLocalDateKey(now);
       const completedToday = sessions.some(
-        (s) => s.programId === nextProgram.id && s.date && toLocalDateKey(s.date) === todayKey,
+        (s) => s.programId === nextProgram.id && s.dayId === todayScheduledDay.id &&
+          s.date && toLocalDateKey(s.date) === todayKey,
       );
       if (!completedToday) {
         return todayScheduledDay.id;
@@ -333,7 +356,10 @@ export function HomePage() {
               <Button
                 type="button"
                 size="xs"
-                onClick={() => navigate(activeDraft.route)}
+                onClick={() => {
+                  if (activeDraft.route) navigate(activeDraft.route);
+                  else setDraftToRecover(activeDraft);
+                }}
               >
                 <Play size={12} />
                 <span>Resume</span>
@@ -344,16 +370,17 @@ export function HomePage() {
                 title="Discard draft"
                 onClick={() => {
                   const snapshotKey = activeDraft.cacheKey;
-                  const raw = discardWorkoutDraft(profileStorage(), snapshotKey);
-                  setActiveDraft(null);
+                  const storage = profileStorage();
+                  const raw = discardWorkoutDraft(storage, snapshotKey);
+                  setActiveDraft(findActiveWorkoutDraft(storage, programs));
                   if (raw) {
                     toast('Discarded workout draft', {
                       duration: 5000,
                       action: {
                         label: 'Undo',
                         onClick: () => {
-                          profileStorage().setItem(snapshotKey, raw);
-                          setActiveDraft(findActiveWorkoutDraft(profileStorage(), programs));
+                          if (storage.getItem(snapshotKey) === null) storage.setItem(snapshotKey, raw);
+                          setActiveDraft(findActiveWorkoutDraft(storage, programs));
                         },
                       },
                     });
@@ -868,6 +895,16 @@ export function HomePage() {
           setIsMeasurementModalOpen(false);
           hydrate();
         }}
+      />
+
+      <ConfirmModal
+        isOpen={draftToRecover !== null}
+        title="Resume as a standalone workout?"
+        message="The original program or workout day is unavailable. You can continue with your saved exercises and sets as a standalone workout."
+        confirmText="Resume standalone"
+        cancelText="Keep draft"
+        onConfirm={resumeRecoveredDraft}
+        onCancel={() => setDraftToRecover(null)}
       />
 
       <CardioLogModal

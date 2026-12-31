@@ -15,6 +15,7 @@ import type { EffortScale, Exercise, Set, WorkoutSession } from '../../types';
 import { toast } from 'sonner';
 import { ConfirmModal } from '../../components/ui/ConfirmModal';
 import { useAppStore } from '../../store/useAppStore';
+import { SessionConflictError } from '../../storage/db';
 import { cn } from '../../utils/cn';
 import { FREESTYLE_PROGRAM_ID } from '../../utils/customExercises';
 import { getExerciseTrackingMode } from '../../utils/exerciseModes';
@@ -208,12 +209,15 @@ export function SessionEditorModal({
     setErrorMessage(null);
     try {
       const updated = recalculateSessionMetrics(preparedDraft, allSessions);
-      await useAppStore.getState().saveSession(updated);
+      await useAppStore.getState().saveSession(updated, session);
       toast.success('Workout session updated');
       onClose();
     } catch (err) {
-      console.error('Failed to save edited session:', err);
-      setErrorMessage('Could not save session changes. Please try again.');
+      if (err instanceof SessionConflictError) setErrorMessage(err.message);
+      else {
+        console.error('Failed to save edited session:', err);
+        setErrorMessage('Could not save session changes. Please try again.');
+      }
     } finally {
       setIsSaving(false);
     }

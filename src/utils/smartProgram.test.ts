@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { getExerciseMetadata } from '../data/exercises';
 import type { GymEquipmentProfile } from '../types';
-import { isExerciseCompatibleWithProfile } from './equipmentAdapter';
+import { findEquipmentMismatches, isExerciseCompatibleWithProfile } from './equipmentAdapter';
 import { inferMovementPattern } from './exerciseTechnique';
 import { evaluateExerciseJointRisk } from './jointGuard';
 import { generateSmartProgram, type SmartProgramOptions } from './smartProgram';
@@ -16,6 +16,26 @@ const PROFILES: GymEquipmentProfile[] = ['full_gym', 'home_gym', 'dumbbells_only
 const DAY_COUNTS = [1, 2, 3, 4, 5, 6] as const;
 
 describe('generateSmartProgram', () => {
+  it('marks fixed-bar lifts so the logger can flag them after a gym switch', () => {
+    const { program } = generateSmartProgram({ ...BASE, equipmentProfile: 'calisthenics', daysPerWeek: 6 });
+    assert.ok(program);
+    const exercises = program.days.flatMap(day => day.exercises);
+    const fixedBarLifts = exercises.filter(exercise => exercise.needsFixedBar);
+    assert.deepEqual(new Set(fixedBarLifts.map(exercise => exercise.name)), new Set(['Inverted Row', 'Scapular Pull-Up']));
+    assert.deepEqual(findEquipmentMismatches(exercises, 'dumbbells_only', []).map(item => item.exercise), fixedBarLifts);
+    assert.deepEqual(findEquipmentMismatches(exercises, 'calisthenics', []), []);
+  });
+
+  it('marks timed prescriptions that contributed to the generated duration estimate', () => {
+    const { program } = generateSmartProgram({ ...BASE, goal: 'Strength', daysPerWeek: 4, minutes: 15 });
+    assert.ok(program);
+    const exercises = program.days.flatMap(day => day.exercises);
+    const plank = exercises.find(exercise => exercise.name === 'Plank');
+    assert.equal(plank?.generatedTimedTarget, true);
+    assert.equal(plank?.sets[0].duration, 20);
+    assert.ok(exercises.filter(exercise => exercise.trackingMode !== 'timed').every(exercise => !exercise.generatedTimedTarget));
+  });
+
   it('never assumes a pull-up bar for dumbbell or home rack setups and rotates the first lift', () => {
     for (const equipmentProfile of ['home_gym', 'dumbbells_only'] as const) {
       for (const experienceLevel of ['beginner', 'intermediate', 'pro'] as const) {

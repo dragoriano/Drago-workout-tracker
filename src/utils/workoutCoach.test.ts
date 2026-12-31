@@ -191,6 +191,54 @@ describe('Coach feedback and progression stalls', () => {
     assert.equal(evaluateExerciseCoach(ex, false, BASE_SETTINGS, fatigued).targetReps, 8);
   });
 
+  it('applies the extra rep to the first ordinary working set after a drop set', () => {
+    const ex = workout('too_easy', 1);
+    ex.sets[0].setType = 'drop';
+    const next = computeSmartSets(ex, false, BASE_SETTINGS, clock(ex));
+    assert.deepEqual(next.map(set => set.reps), [8, 9, 8]);
+    assert.equal(next[0].coachTarget, undefined);
+    assert.equal(next[1].coachTarget?.reps, 9);
+  });
+
+  it('uses machine history from the active gym and excludes work at other gyms', () => {
+    const ex = workout(undefined, 4, 8);
+    ex.name = 'Machine Chest Press';
+    ex.equipment = 'Machine';
+    ex.history.forEach((entry, i) => {
+      entry.gymId = i % 2 ? 'B' : 'A';
+      if (entry.gymId === 'A') {
+        entry.sets.forEach(set => { set.weight = 40; delete set.coachTarget; });
+      }
+    });
+    const evaluation = evaluateExerciseCoach(ex, false, { ...BASE_SETTINGS, activeGymId: 'A' }, clock(ex));
+    assert.equal(evaluation.plateau, undefined);
+    assert.equal(evaluation.targetWeight, 42.5);
+    assert.equal(computeSmartSets(ex, false, { ...BASE_SETTINGS, activeGymId: 'B' }, clock(ex))[0].weight, 62.5);
+    const unseen = evaluateExerciseCoach(ex, false, { ...BASE_SETTINGS, activeGymId: 'C' }, clock(ex));
+    assert.equal(unseen.status, 'first_session');
+  });
+
+  it('leaves the next prescription unchanged after a late rating of an earlier workout', () => {
+    const ex = workout();
+    const context = clock(ex);
+    const before = computeSmartSets(ex, false, BASE_SETTINGS, context);
+    ex.history[0].sets.forEach(set => {
+      Object.assign(set.coachTarget!, { feedback: 'too_hard', feedbackAt: context.now + 1 });
+    });
+    assert.deepEqual(computeSmartSets(ex, false, BASE_SETTINGS, context), before);
+    assert.doesNotMatch(evaluateExerciseCoach(ex, false, BASE_SETTINGS, context).rationale, /After your/);
+  });
+
+  it('ignores a workout that left the lift untouched', () => {
+    const ex = workout('too_easy', 1);
+    const next = workout(undefined, 2).history[1];
+    next.sets.forEach(set => { set.completed = false; });
+    ex.history.push(next);
+    const context = clock(ex);
+    assert.doesNotMatch(evaluateExerciseCoach(ex, false, BASE_SETTINGS, context).rationale, /fell short|Missed/);
+    assert.deepEqual(computeSmartSets(ex, false, BASE_SETTINGS, context).map(set => set.reps), [9, 8, 8]);
+  });
+
   it('eases a Too hard target and consolidates when the following workout meets the new prescription', () => {
     const ex = workout('too_hard');
     const context = clock(ex);
@@ -258,6 +306,22 @@ describe('Coach feedback and progression stalls', () => {
 });
 
 describe('computeSmartSets', () => {
+  it('uses prescribed hold lengths for a generated exercise and with suggestions disabled', () => {
+    const hold = { id: 'hold', reps: 1, weight: 0, duration: 20, completed: false };
+    const exercise = makeExercise({
+      name: 'Plank',
+      trackingMode: 'timed',
+      sets: [hold, { ...hold, id: 'second', duration: 25 }],
+      history: [{ sessionId: 'other', date: 1000, sets: [{ ...hold, completed: true, duration: 180 }] }],
+    });
+    const disabled = { ...BASE_SETTINGS, smartSuggestions: false };
+    const generated = { ...exercise, generatedTimedTarget: true };
+    assert.deepEqual(computeSmartSets(exercise, false, disabled).map(set => set.duration), [20, 25]);
+    assert.deepEqual(computeSmartSets(generated, false, BASE_SETTINGS).map(set => set.duration), [20, 25]);
+    assert.equal(evaluateExerciseCoach(generated, false, BASE_SETTINGS).targetDuration, 20);
+    assert.equal(computeSmartSets(exercise, false, BASE_SETTINGS)[0].duration, 180);
+  });
+
   it('resets completed status on first session with no history', () => {
     const exercise = makeExercise({ sets: makeSets(50, 10, true, 2), history: [] });
 

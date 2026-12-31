@@ -3,6 +3,7 @@ import { Check, MessageSquare } from 'lucide-react';
 import type { CoachFeedback, WorkoutSession } from '../../../types';
 import { feedbackLabels, rateableTargets } from '../../../utils/coachFeedback';
 import { useAppStore } from '../../../store/useAppStore';
+import { SessionConflictError } from '../../../storage/db';
 
 export function CoachFeedbackCard({ session, unit }: { session: WorkoutSession; unit: 'kg' | 'lbs' }) {
   const save = useAppStore(state => state.rateCoachTarget);
@@ -21,8 +22,8 @@ export function CoachFeedbackCard({ session, unit }: { session: WorkoutSession; 
     setError('');
     try {
       await save(session, id, feedback);
-    } catch {
-      setError('Couldn’t save the rating. Reopen this workout and try again.');
+    } catch (error) {
+      setError(error instanceof SessionConflictError ? error.message : 'Couldn’t save the rating. Please try again.');
     } finally {
       writing.current = false;
       setBusy(null);

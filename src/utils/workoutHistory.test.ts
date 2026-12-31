@@ -69,8 +69,8 @@ describe('withExerciseHistory', () => {
     const result = withExerciseHistory(press, [recent, old, other, recent]);
 
     assert.deepEqual(result.history, [
-      { sessionId: 'old', date: 10, sets: oldPress.sets },
-      { sessionId: 'recent', date: 50, sets: press.sets },
+      { sessionId: 'old', date: 10, sets: oldPress.sets, gymId: 'gym', weightUnit: 'lbs' },
+      { sessionId: 'recent', date: 50, sets: press.sets, gymId: 'gym', weightUnit: 'lbs' },
     ]);
     assert.strictEqual(result.history[0].sets, oldPress.sets);
     assert.deepEqual(press.history, []);
@@ -84,6 +84,11 @@ describe('withExerciseHistory', () => {
     const duplicateCurrent = session('current', 15);
     const result = withExerciseHistory(press, [future, earlier, current, sameTime, duplicateCurrent], current);
 
-    assert.deepEqual(result.history, [{ sessionId: 'earlier', date: 10, sets: press.sets }]);
+    assert.deepEqual(result.history, [{ sessionId: 'earlier', date: 10, sets: press.sets, gymId: 'gym', weightUnit: 'lbs' }]);
+  });
+
+  it('estimates when a workout began from the logged finish time and duration', () => {
+    const logged = session('logged', 1_767_225_600_000);
+    assert.equal(withExerciseHistory(press, [logged]).history[0].startedAt, logged.date - 3_600_000);
   });
 });
