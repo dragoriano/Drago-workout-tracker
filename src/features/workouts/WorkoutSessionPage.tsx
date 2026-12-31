@@ -5,6 +5,7 @@ import type { Exercise, ExerciseTrackingMode, FormReview, Set, WorkoutDay, Worko
 import { db } from '../../storage/db';
 import { useWorkoutDraft } from './hooks/useWorkoutDraft';
 import { selectSessionAdjustment } from '../../utils/recoveryForecast';
+import { adjustPlateauSets, undoPlateauSets } from '../../utils/plateauAdjustment';
 import { useWorkoutCompletion } from './hooks/useWorkoutCompletion';
 import { useSessionGym } from './hooks/useSessionGym';
 import { useSessionCoaching } from './hooks/useSessionCoaching';
@@ -36,7 +37,7 @@ import {
   resolveSupersetSetCompletion,
   toggleSupersetLink,
 } from '../../utils/supersets';
-import { computeSmartSets, roundSmartLoad } from '../../utils/workoutCoach';
+import { computeSmartSets } from '../../utils/workoutCoach';
 import { buildExerciseSwap, buildFreestyleExercise, type CatalogExerciseItem } from '../../utils/customExercises';
 import { isTrackedMuscleGroup, type BroadMuscleGroup } from '../../utils/muscleRecovery';
 import { getSuggestedFreestyleTitle, pickRecommendedExercisesForMuscles } from '../../utils/anatomicalRecovery';
@@ -319,30 +320,12 @@ function ActiveWorkout({ program, day }: { key?: React.Key; program?: WorkoutPro
     exerciseId: string,
     action: 'micro_deload' | 'rep_shift',
   ) => {
-    const factor = action === 'micro_deload' ? 0.9 : 0.93;
-    const repBump = action === 'micro_deload' ? 2 : 3;
     const snapshot = exercises.find((e) => e.id === exerciseId);
     if (!snapshot) return;
     const previousSets = snapshot.sets;
 
-    setExercises((prev) =>
-      prev.map((ex) => {
-        if (ex.id !== exerciseId) return ex;
-        return {
-          ...ex,
-          sets: ex.sets.map((s) => {
-            if (s.completed || isWarmupSet(s)) return s;
-            const nextWeight =
-              s.weight > 0 ? roundSmartLoad(s.weight * factor, ex.name, settings, 'nearest', ex.equipment) : s.weight;
-            return {
-              ...s,
-              weight: nextWeight,
-              reps: Math.max(1, (s.reps || 8) + repBump),
-            };
-          }),
-        };
-      }),
-    );
+    const adjustedSets = adjustPlateauSets(snapshot, action, settings);
+    setExercises(prev => prev.map(ex => ex === snapshot ? { ...ex, sets: adjustedSets } : ex));
 
     toast(
       action === 'micro_deload'
@@ -354,7 +337,8 @@ function ActiveWorkout({ program, day }: { key?: React.Key; program?: WorkoutPro
           label: 'Undo',
           onClick: () => {
             setExercises((prev) =>
-              prev.map((ex) => (ex.id === exerciseId ? { ...ex, sets: previousSets } : ex)),
+              prev.map((ex) => (ex.id === exerciseId
+                ? { ...ex, sets: undoPlateauSets(ex.sets, previousSets, adjustedSets) } : ex)),
             );
           },
         },

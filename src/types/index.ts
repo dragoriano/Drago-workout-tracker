@@ -104,6 +104,7 @@ export type Exercise = {
 export type SetType = 'working' | 'warmup' | 'drop' | 'failure';
 
 export type EffortScale = 'rpe' | 'rir';
+export type CoachFeedback = 'helpful' | 'too_easy' | 'too_hard';
 
 export type UiMode = 'beginner' | 'pro';
 
@@ -112,7 +113,7 @@ export type Set = {
  weight: number;
  reps: number;
  /** Original Smart Coach recommendation in the same unit as weight. */
- coachTarget?: { weight: number; reps: number };
+ coachTarget?: { weight: number; reps: number; feedback?: CoachFeedback };
  duration?: number; // in seconds for timed exercises
  completed: boolean;
  setType?: SetType;

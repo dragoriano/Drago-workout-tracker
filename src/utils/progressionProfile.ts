@@ -1,4 +1,4 @@
-import type { ExerciseHistory, Set } from '../types';
+import type { CoachFeedback, ExerciseHistory, Set } from '../types';
 import { getSetType } from './strength';
 
 export interface ProgressionProfile {
@@ -11,19 +11,38 @@ export interface ProgressionProfile {
   raised: number;
   recentLowered: number;
   cleanAtLoad: number;
+  plateau?: ProgressionPlateau;
+}
+
+export interface ProgressionPlateau {
+  sessions: number;
+  weight: number;
+}
+
+type TargetOutcome = 'met' | 'short' | 'exceeded';
+
+export interface LiftResponse {
+  latestFeedback?: CoachFeedback;
+  latestOutcome: TargetOutcome | null;
+  priorOutcome?: { feedback: CoachFeedback; outcome: TargetOutcome };
 }
 
 type LoadAdherence = 'matched' | 'lowered' | 'raised';
 
 interface ComparableSession {
+  date: number;
   weight: number;
   reps: number;
   setsAtLoad: Set[];
   metTargets: boolean;
   adherence: LoadAdherence | null;
+  comparableReps: number | null;
+  averageEffort: number | null;
 }
 
 const SESSION_LIMIT = 8;
+const PLATEAU_MIN_SESSIONS = 4;
+const DAY_MS = 24 * 60 * 60 * 1000;
 // Unit conversions round stored weights to two decimal places.
 const WEIGHT_TOLERANCE = 0.025;
 
@@ -39,6 +58,49 @@ function validLoadAndReps(set: Pick<Set, 'weight' | 'reps'>): boolean {
 function validTarget(set: Set): Set['coachTarget'] {
   const target = set.coachTarget;
   return target && validLoadAndReps(target) ? target : undefined;
+}
+
+export function isCoachFeedbackEligible(set: Set): boolean {
+  return set.completed && getSetType(set) === 'working' && validLoadAndReps(set) && Boolean(validTarget(set));
+}
+
+function readExposureResponse(entry: ExerciseHistory): { feedback?: CoachFeedback; outcome: TargetOutcome | null } {
+  const prescribed = entry.sets.filter((set) => getSetType(set) === 'working' && validTarget(set));
+  const ratings = new Set<CoachFeedback>();
+  let short = false;
+  let exceeded = false;
+  for (const set of prescribed) {
+    const target = validTarget(set)!;
+    if (!isCoachFeedbackEligible(set)) {
+      short = true;
+      continue;
+    }
+    const feedback = target.feedback;
+    if (feedback === 'helpful' || feedback === 'too_easy' || feedback === 'too_hard') ratings.add(feedback);
+    const loadChange = compareWeight(set.weight, target.weight);
+    if (loadChange < 0 || set.reps < target.reps) short = true;
+    if (loadChange > 0 || set.reps > target.reps) exceeded = true;
+  }
+  return {
+    feedback: ratings.size === 1 ? [...ratings][0] : undefined,
+    outcome: prescribed.length === 0 ? null : short ? 'short' : exceeded ? 'exceeded' : 'met',
+  };
+}
+
+/** Ratings are tied to one exposure. The next exposure provides one comparable outcome. */
+export function liftResponse(history: readonly ExerciseHistory[]): LiftResponse {
+  const latest = history.at(-1);
+  if (!latest) return { latestOutcome: null };
+  const current = readExposureResponse(latest);
+  const prior = history.slice(0, -1).reverse().find((entry) => entry.sessionId !== latest.sessionId);
+  const previousFeedback = prior && readExposureResponse(prior).feedback;
+  return {
+    latestFeedback: current.feedback,
+    latestOutcome: current.outcome,
+    priorOutcome: previousFeedback && current.outcome
+      ? { feedback: previousFeedback, outcome: current.outcome }
+      : undefined,
+  };
 }
 
 function median(values: number[]): number {
@@ -72,7 +134,34 @@ function summarizeSession(session: ExerciseHistory): ComparableSession | null {
     adherence = lowered ? 'lowered' : raised ? 'raised' : 'matched';
   }
 
-  return { weight, reps: median(setsAtLoad.map((set) => set.reps)), setsAtLoad, metTargets, adherence };
+  const reps = setsAtLoad.map((set) => set.reps);
+  const totalReps = reps.reduce((sum, repCount) => sum + repCount, 0);
+  const sameWork = working.length === setsAtLoad.length;
+  const efforts = setsAtLoad.map((set) => set.rpe ?? 0);
+  const averageEffort = efforts.every((effort) => Number.isFinite(effort) && effort > 0 && effort <= 10)
+    ? efforts.reduce((sum, effort) => sum + effort, 0) / efforts.length
+    : null;
+  return { date: session.date, weight, reps: median(reps), setsAtLoad, metTargets, adherence,
+    comparableReps: sameWork ? totalReps : null, averageEffort };
+}
+
+function detectProgressionPlateau(recent: ComparableSession[]): ProgressionPlateau | undefined {
+  const latest = recent[0];
+  if (latest.comparableReps === null || latest.adherence === 'lowered') return;
+  const comparable = [latest];
+  for (const session of recent.slice(1)) {
+    const daysSince = (comparable.at(-1)!.date - session.date) / DAY_MS;
+    if (daysSince < 1 || daysSince >= 21 || session.comparableReps !== latest.comparableReps || session.adherence === 'lowered' ||
+        compareWeight(session.weight, latest.weight) !== 0 || session.setsAtLoad.length !== latest.setsAtLoad.length) break;
+    const earlierEffort = session.averageEffort;
+    if (earlierEffort !== null && comparable.some((later) =>
+      later.averageEffort !== null && earlierEffort - later.averageEffort >= 0.5)) break;
+    comparable.push(session);
+  }
+  const daysStalled = (latest.date - comparable.at(-1)!.date) / DAY_MS;
+  if (comparable.length >= PLATEAU_MIN_SESSIONS && daysStalled >= 10) {
+    return { sessions: comparable.length, weight: latest.weight };
+  }
 }
 
 /** Learns progression from recent completed weighted work in a common display unit. */
@@ -101,6 +190,8 @@ export function progressionProfile(history: readonly ExerciseHistory[]): Progres
     recentLowered: recent.slice(0, 3).filter((session) => session.adherence === 'lowered').length,
     cleanAtLoad: 0,
   };
+  const plateau = detectProgressionPlateau(recent);
+  if (plateau) profile.plateau = plateau;
   const successfulSteps: number[] = [];
   let baseline: ComparableSession | undefined;
   let lastClean: ComparableSession | undefined;

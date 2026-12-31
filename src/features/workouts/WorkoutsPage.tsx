@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  ArrowLeft, BookOpen, Dumbbell, Calendar, Clock, ChevronRight, Edit2, Plus,
+  ArrowLeft, BookOpen, Dumbbell, Calendar, Clock, ChevronRight, Edit2, Plus, Sparkles,
   Flame, Weight, Copy, Zap, Download, Share2, MoreHorizontal,
 } from 'lucide-react';
 import {
@@ -52,6 +52,9 @@ const ImportProgramModal = React.lazy(() =>
 );
 
 // ─── Component ─────────────────────────────────────────────────────────────────
+const SmartProgramGenerator = React.lazy(() => import('./SmartProgramGenerator')
+  .then(module => ({ default: module.SmartProgramGenerator })));
+
 export function WorkoutsPage() {
   // ── Zustand store ──────────────────────────────────────────────
   const programs = useAppStore((s) => s.programs);
@@ -85,6 +88,8 @@ export function WorkoutsPage() {
   const [recommendations, setRecommendations] = useState<SplitRecommendation[]>([]);
 
   const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const generating = params.get('build') === 'smart';
 
   // ─── Handlers ─────────────────────────────────────────────────
   const handleCreateProgram = async (
@@ -352,6 +357,28 @@ export function WorkoutsPage() {
             </button>
           </div>
 
+          {settings && (
+            <div className="mb-5">
+              <button type="button" aria-expanded={generating} aria-controls="smart-builder"
+                onClick={() => {
+                  const next = new URLSearchParams(params);
+                  if (generating) next.delete('build');
+                  else next.set('build', 'smart');
+                  setParams(next, { replace: true });
+                }}
+                className="liquid-glass liquid-glass-interactive flex w-full items-center gap-3 rounded-2xl p-3.5 text-sm font-bold text-content">
+                <Sparkles className="text-primary-700 dark:text-primary-300" size={18} />
+                {generating ? 'Close program builder' : 'Build a program'}
+                <ChevronRight size={16} className={generating ? 'ml-auto rotate-90' : 'ml-auto'} />
+              </button>
+              <div id="smart-builder" className="mt-3" hidden={!generating}>
+                {generating && <React.Suspense fallback={<p role="status" className="text-sm text-muted">Loading program builder…</p>}>
+                  <SmartProgramGenerator settings={settings} onSave={storeSaveProgram} />
+                </React.Suspense>}
+              </div>
+            </div>
+          )}
+
           {programs.length === 0 ? (
             <div className="liquid-glass flex h-60 flex-col items-center justify-center rounded-3xl p-6 text-center">
               <div className="mb-4 rounded-2xl bg-content/10 p-4">
@@ -495,7 +522,7 @@ export function WorkoutsPage() {
       </PullToRefresh>
 
       {/* Mobile-Framed Floating Action Button above Persistent Bottom Nav */}
-      <div className="pointer-events-none fixed bottom-[92px] left-1/2 z-40 flex w-full max-w-[460px] -translate-x-1/2 justify-end px-4 pb-safe">
+      {!generating && <div className="pointer-events-none fixed bottom-[92px] left-1/2 z-40 flex w-full max-w-[460px] -translate-x-1/2 justify-end px-4 pb-safe">
         <button
           onClick={() => setIsAddModalOpen(true)}
           aria-label="Add Program"
@@ -503,7 +530,7 @@ export function WorkoutsPage() {
         >
           <Plus size={26} />
         </button>
-      </div>
+      </div>}
 
       <AddProgramModal
         isOpen={isAddModalOpen}

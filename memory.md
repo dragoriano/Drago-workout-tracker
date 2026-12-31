@@ -6,7 +6,7 @@ Last reviewed on 2026-12-31. Read [AGENTS.md](AGENTS.md) for working conventions
 
 **Keep the roadmap in this file.** Read it before planning the next release. Update it whenever priorities, scope or release status change. Mark a release live only after verifying the deployed PWA, then move **Next** to the first unfinished release. Record completed work in [CHANGELOG.md](CHANGELOG.md).
 
-**Live — v2.14.0** shipped to [Hostinger](https://lbw-motion.com/dragotracker/) after [PR 13](https://github.com/dragoriano/Drago-workout-tracker/pull/13) merged at `3981ac4`. A Chrome upgrade from v2.13.1 preserved a test workout draft. Offline comparison and workout launch passed on the live build.
+**Live — v3.0.0** shipped to [Hostinger](https://lbw-motion.com/dragotracker/) after [PR 14](https://github.com/dragoriano/Drago-workout-tracker/pull/14) merged at `6623a77`. A Chrome upgrade from v2.14.0 preserved a test workout draft. A fresh live installation passed screenshot preview, offline coaching, plan preview, strength trends and workout launch.
 
 | Version | Status | Focus | Planned work |
 | --- | --- | --- | --- |
@@ -16,13 +16,28 @@ Last reviewed on 2026-12-31. Read [AGENTS.md](AGENTS.md) for working conventions
 | v2.18.0 | Included in v3 | Recovery intelligence | Review 24- and 48-hour estimates, personal recovery adjustments and deload signals. |
 | v2.19.0 | Physical sync check open | Experience and reliability | Improved dashboard, backup safeguards and two-profile sync tests. Verify between two physical devices. |
 | v2.20.0 | Included in v3 | Coaching integration | Open Training coach on Home for the weekly review, goals and explanations. |
-| v3.0.0 | Release candidate | Personal Training Intelligence | Connect today's workout, effort, progress, recovery and next week's plan in one offline experience. |
+| v3.0.0 | **Live** | Personal Training Intelligence | Connect today's workout, effort, progress, recovery and next week's plan in one offline experience. |
 
 Keep core training available offline, preserve workout history and protect private data throughout. Use minor releases for features and patch releases for fixes informed by GitHub bug reports. Run the project checks before deployment.
 
+## Roadmap after v3.0.0
+
+| Version | Status | Focus | Scope |
+| --- | --- | --- | --- |
+| v3.0.1 | Included in v3.3 | Reliability | Recover from a failed IndexedDB open, protect edits during undo and filter misleading plateau alerts. |
+| v3.1.0 | Included in v3.3 | Coaching feedback | Rate a completed lift on its summary. Keep the rating with the workout across offline use, unit changes, backup and sync. |
+| v3.2.0 | Included in v3.3 | Personalized progression | Explain how a rating affects the next target. Detect repeated stalls and show the next outcome in Home → Training coach. |
+| v3.3.0 | Release candidate | Smart program generation | Workouts → Build a program. Choose goal, equipment, frequency, available minutes and experience. Preview and save a paused program. |
+| v3.4.0 | Proposed | Long-term trends | Analyze progress over longer training blocks and estimate future progress. |
+| v4.0.0 | Proposed | Adaptive training coach | Coordinate training decisions over multiple blocks using outcomes and feedback. |
+
 ## Where to resume
 
-**Next** — Verify v3.0.0 on Hostinger after CI and merge. The owner requested a single deployment covering v2.15.0 through v3.0.0. Keep v2.14.0 available for rollback. Outstanding physical sync verification is separate from the automated two-profile test.
+**Next** — Merge and deploy v3.3.0 once after checks pass, as requested. Work beyond v3.3.0 is proposed only. Keep the physical sync check open. Check the signed-in bug reporting flow and confirm only the owner can open a screenshot. The GitHub issue list was empty on 2026-12-31.
+
+**Feedback and progression** — One vote per coached exercise per session. `Set.coachTarget.feedback` is optional. Atomic edits check the stored workout timestamp and preserve source units. Existing backups and IndexedDB v10 remain compatible. Stats can flag a possible stall from three workouts. Smart Coach adapts after at least four matching exposures spanning ten days. Do not double-count an exercise, stack two adjustments or let a new prescription inherit a rating.
+
+**Smart programs** — Generated routines are separate paused copies with fresh IDs, weekday pins and blank working weights. The app uses the Home duration estimate plus a setup and rest budget. Dumbbells require a bench. Fixed bars are only assumed for calisthenics and full gyms. Joint flags can limit the available movements.
 
 **Physical sync check** — On a dedicated test account, use two physical devices with separate local profiles. Create a scheduled routine on one, a paused copy on the other and record different workouts offline. Reconnect, sync both ways and compare the workout IDs, units, schedule, active status and check-ins. Confirm local drafts and private media stay on their original devices. Delete a synthetic session, reconnect the second device and check it stays deleted. Use only test records.
 
@@ -42,7 +57,8 @@ State on 2026-12-31. Check `git status -sb`, `git branch -a` and the pull reques
 
 | Branch | Contents | Status |
 | --- | --- | --- |
-| `codex/roadmap-3.0` | v2.15.0 through v3.0.0 | Combined release for Hostinger |
+| `codex/roadmap-3.3` | v3.0.1 through v3.3.0 | Combined release for Hostinger |
+| `codex/roadmap-3.0` | v2.15.0 through v3.0.0 | Merged into `main` at `6623a77` and deployed to Hostinger |
 | `codex/adaptive-programming` | 2.14.0 | Merged into `main` at `3981ac4` and deployed to Hostinger |
 | `codex/bug-reports` | 2.13.1 (`dbf8604`) | Merged with bug reporting and Smart Coach v4 |
 | `release/v2.11.0`, `docs/release-notes-2.11.0`, `chore/security-updates` | Merged into `main` | Finished. Do not add commits |
@@ -53,9 +69,9 @@ State on 2026-12-31. Check `git status -sb`, `git branch -a` and the pull reques
 | `feat/floating-rest-timer` | 2.12.0, floating rest timer | Merged into `main` as `5d79d94` |
 | `feat/android-google-sign-in` | Google sign-in for Android (`2b05ec0`) | Abandoned. Do not merge |
 
-Local `main` and `origin/main` were aligned at `3981ac4` after the v2.14.0 release. Fetch before starting new work.
+Local `main` and `origin/main` were aligned at `6623a77` after the v3.0.0 release. Fetch before starting new work.
 
-The v2.14.0 release files are in `tmp/website-v2.14.0`. The rollback build is in `tmp/website-v2.13.1`. Give every upload its own version.
+The v3.0.0 release files are in `tmp/website-v3.0.0` and `tmp/Dragoriano-PWA-v3.0.0.zip`. The rollback build is in `tmp/website-v2.14.0`. Give every upload its own version.
 
 **Verification limits.** Two isolated Chrome origins exercise the sync protocol against a simulated cloud row. A live sync between physical devices and the updated picture-in-picture window on the owner's phone remain unverified.
 
@@ -113,4 +129,5 @@ The app uses React 19, TypeScript, Vite, Zustand and IndexedDB. Workout logging 
 - **Dependencies:** no known vulnerabilities in production packages. Four moderate ones remain in the PWA build tools.
 - **Live website 2.13.1** passed checks of all 57 assets, compressed entry files, Chrome installation, screenshot preview and offline workout start. An existing 2.12.0 browser session upgraded on reload. A synthetic queue entry with a sample screenshot was verified on the server. The [publisher](https://github.com/dragoriano/Drago-workout-tracker/actions/runs/52970884642) created [test issue 12](https://github.com/dragoriano/Drago-workout-tracker/issues/12), now closed. Anonymous screenshot access was denied. The temporary test job and fixture script were removed. A real Google sign-in, form submission and owner image retrieval still need live verification.
 - **Real account:** the owner signed in on the PC and reported that all their data was there.
-- **Unverified:** sync between two devices.
+- **v3.0.0** passed lint, 383 app tests, PHP queue tests, 9 publisher tests, both builds and mobile smoke tests. The mobile suite checked cancel and save of a paused copy, unchanged originals and no repeated recovery trim after reload. Both [PR CI](https://github.com/dragoriano/Drago-workout-tracker/actions/runs/52977032153) and [main CI](https://github.com/dragoriano/Drago-workout-tracker/actions/runs/52977381460) passed. The separate Pages workflow failed during site setup. All 71 ZIP entries and 60 live assets were verified. Only new hashed assets, index.html and sw.js were uploaded.
+- **Unverified:** sync between two physical devices.

@@ -1,9 +1,10 @@
 import { differenceInCalendarDays } from 'date-fns';
-import type { Goal, WorkoutSession } from '../types';
+import type { Goal, WorkoutSession, Exercise } from '../types';
 import { getExerciseTrackingMode, supportsEstimated1RM } from './exerciseModes';
 import { getBestSet1RM, type WeightUnit } from './strength';
 import {
   STRENGTH_TIER_LABELS,
+  convertWeight,
   type StrengthStandardsSummary,
 } from './strengthStandards';
 
@@ -32,20 +33,30 @@ export interface StrengthGoalForecast {
 interface ExercisePoint {
   date: number;
   e1rm: number;
+  effort?: number;
+  reps?: number;
+  equipment?: Exercise['equipment'];
+  gymId?: string;
 }
 
 function collectExerciseSeries(
   sessions: WorkoutSession[],
+  unit: WeightUnit, now: number, plateauOnly = false,
 ): Map<string, { displayName: string; points: ExercisePoint[] }> {
   const byKey = new Map<string, { displayName: string; points: ExercisePoint[] }>();
   const sorted = [...sessions]
-    .filter((s) => s.date && !isNaN(new Date(s.date).getTime()))
+    .filter((s) => s.date > 0 && s.date <= now)
     .sort((a, b) => a.date - b.date);
 
+  const seen = new Set<string>();
   for (const s of sorted) {
+    if (seen.has(s.id)) continue;
+    seen.add(s.id);
+    const sessionBests = new Map<string, ExercisePoint>();
     for (const ex of s.exercisesSnapshot || []) {
       if (!supportsEstimated1RM(getExerciseTrackingMode(ex))) continue;
-      const best = getBestSet1RM(ex.sets);
+      const work = plateauOnly ? ex.sets.filter(set => (!set.setType || set.setType === 'working') && set.reps <= 12) : ex.sets;
+      const best = getBestSet1RM(work);
       if (!best || best.e1rm <= 0) continue;
 
       const key = ex.name.toLowerCase().trim();
@@ -56,8 +67,12 @@ function collectExerciseSeries(
       } else {
         entry.displayName = ex.name;
       }
-      entry.points.push({ date: s.date, e1rm: best.e1rm });
+      const e1rm = Math.round(convertWeight(best.e1rm, s.weightUnit ?? unit, unit) * 10) / 10;
+      if ((sessionBests.get(key)?.e1rm ?? 0) >= e1rm) continue;
+      const effort = work.find(set => set.completed && set.weight === best.weight && set.reps === best.reps)?.rpe;
+      sessionBests.set(key, { date: s.date, e1rm, effort, reps: best.reps, equipment: ex.equipment, gymId: s.gymId });
     }
+    for (const [key, point] of sessionBests) byKey.get(key)!.points.push(point);
   }
 
   return byKey;
@@ -68,19 +83,26 @@ function collectExerciseSeries(
  */
 export function detectLiftPlateaus(
   sessions: WorkoutSession[],
-  options?: { minSessions?: number; unit?: WeightUnit },
+  options?: { minSessions?: number; unit?: WeightUnit; now?: number },
 ): PlateauAlert[] {
-  const minSessions = options?.minSessions ?? 3;
+  const minSessions = Math.max(3, options?.minSessions ?? 3);
   const unit = options?.unit ?? 'kg';
-  const seriesMap = collectExerciseSeries(sessions);
+  const now = options?.now ?? Date.now();
+  const seriesMap = collectExerciseSeries(sessions, unit, now, true);
   const alerts: PlateauAlert[] = [];
 
   for (const entry of seriesMap.values()) {
     if (entry.points.length < minSessions) continue;
 
-    // Look at trailing 3-4 sessions
-    const tail = entry.points.slice(-4);
-    const recent3 = entry.points.slice(-3);
+    const last = entry.points.at(-1)!;
+    if (differenceInCalendarDays(now, last.date) >= 21) continue;
+    const tail = entry.points.slice(-minSessions);
+    if (tail.some((point, i) => {
+      const gap = i ? differenceInCalendarDays(point.date, tail[i - 1].date) : 1;
+      return gap < 1 || gap >= 21 || point.equipment !== last.equipment || point.gymId !== last.gymId;
+    })) continue;
+    const recent3 = tail.slice(-3);
+    if (differenceInCalendarDays(last.date, recent3[0].date) < 7) continue;
     const earliestInTail = recent3[0].e1rm;
     const latest = recent3[recent3.length - 1].e1rm;
     const priorPeak = Math.max(...recent3.slice(0, -1).map((p) => p.e1rm));
@@ -89,26 +111,28 @@ export function detectLiftPlateaus(
     const isFlatOrDown = latest <= priorPeak * 1.005 && latest <= earliestInTail * 1.01;
     if (!isFlatOrDown) continue;
 
-    const sessionsStalled = tail.filter((p) => p.e1rm <= priorPeak * 1.005).length;
+    // The same work at lower effort is still progress.
+    if (last.effort && recent3[0].effort && last.effort <= recent3[0].effort - 0.5 &&
+        last.reps === recent3[0].reps && latest >= earliestInTail * 0.995) continue;
 
     let prescriptionTitle = 'Rep-Range Undulation';
     let prescriptionDetail = `Rotate working sets (+2–3 reps @ -7% load) for 2 weeks before re-testing ${unit} top weight.`;
 
     if (latest < priorPeak * 0.96) {
-      prescriptionTitle = 'Micro-Deload & Fresh Pivot';
+      prescriptionTitle = 'Try a lighter session';
       prescriptionDetail =
-        'Performance dipped >4% — take 1 light session at 65% load or Smart Swap to a joint-friendly variation.';
-    } else if (recent3.every((p) => Math.abs(p.e1rm - latest) <= 1)) {
+        'Your estimated max dropped over 4%. Consider easing the load for one session before trying to progress again.';
+    } else if (recent3.every((p) => Math.abs(p.e1rm - latest) <= latest * 0.005)) {
       prescriptionTitle = 'Add 1 Rep or Smart Swap';
       prescriptionDetail =
-        'Exact load/rep lock across 3 sessions — push +1 rep on Set 1 or swap equipment variation for fresh stimulus.';
+        'Your last three estimated maxes are within 0.5%. If recovered, try one extra rep or a familiar variation.';
     }
 
     alerts.push({
       exerciseName: entry.displayName,
       recentE1rms: recent3.map((p) => p.e1rm),
       latestE1rm: latest,
-      sessionsStalled: Math.max(3, sessionsStalled),
+      sessionsStalled: recent3.length,
       prescriptionTitle,
       prescriptionDetail,
     });
@@ -156,7 +180,7 @@ export function forecastStrengthGoals(
 ): StrengthGoalForecast[] {
   const unit = options?.unit ?? 'kg';
   const now = options?.now ?? Date.now();
-  const seriesMap = collectExerciseSeries(sessions);
+  const seriesMap = collectExerciseSeries(sessions, unit, now);
   const forecasts: StrengthGoalForecast[] = [];
 
   // 1. User's explicit exercise_e1rm Goals

@@ -1,8 +1,14 @@
-# Dragoriano Workout Tracker (`v3.0.0`)
+# Dragoriano Workout Tracker (`v3.3.0`)
 
 Offline-first gym workout tracker built with React 19, TypeScript, Vite 6, Tailwind CSS v4, Three.js, Framer Motion, Zustand, and IndexedDB v10 (`idb`), with optional Supabase cloud backup and installation as a PWA.
 
 ## Features
+
+- **Smart Program Generator (`v3.3.0`)** — Choose **Workouts → Build a program**. Pick a goal, equipment, experience, 1–6 days per week and 15–90 minutes per workout. Review the exercises, estimated times, joint flags and weekday schedule before saving. The new program starts paused. Turn it on in Workouts when ready and enter your working weights when you train.
+
+- **Lift progress (`v3.2.0`)** — Open **Home → Training coach** to review recent targets and any repeated stalls. Stats watches for flat estimated strength across three distinct workouts. Smart Coach checks for the same working weight, set count and total reps across at least four comparable workouts over ten or more days before adapting for a plateau. Lower effort at the same workload counts as progress.
+
+- **Coach feedback (`v3.1.0`)** — On a workout summary, rate a completed weighted target **Too easy**, **Helpful** or **Too hard**. Tap again to clear it. Each exercise gets one rating per workout. Smart Coach considers the rating alongside actual results, recovery and available weights. A rating can change the next rep target. Your completed sets stay unchanged.
 
 - **Training coach (`v3.0.0`)** — Open **Training coach** on Home to review today’s choice, effort, goals and the next two days of estimated recovery. The weekly review compares the last seven calendar dates with the previous seven. The forecast assumes rest and uses a conservative extra 6 or 12 hours when readiness after training averages at least 10 or 20 points lower across six weeks. It needs at least three check-ins in each group. These are estimates to help you plan. All calculations run offline.
 

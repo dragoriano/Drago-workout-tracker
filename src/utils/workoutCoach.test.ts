@@ -13,7 +13,7 @@ import {
   evaluateLiveSetAutoregulation,
   roundSmartLoad,
 } from './workoutCoach.ts';
-import { AppSettings, Exercise, Set, WorkoutDay, WorkoutSession } from '../types/index.ts';
+import { AppSettings, CoachFeedback, Exercise, Set, WorkoutDay, WorkoutSession } from '../types/index.ts';
 import { createDefaultGyms } from './gymInventory';
 
 const BASE_SETTINGS: AppSettings = {
@@ -148,6 +148,112 @@ describe('Smart Coach v4', () => {
       computeSmartSets({ ...planned, trackingMode: 'timed' }, false, BASE_SETTINGS),
       computeSmartSets({ ...planned, sets: sets.map(s => ({ ...s, setType: 'warmup' })) }, false, BASE_SETTINGS),
     ]) assert.ok(result.every(set => !set.coachTarget));
+  });
+});
+
+describe('Coach feedback and progression stalls', () => {
+  function workout(feedback?: CoachFeedback, sessions = 2, rpe?: number): Exercise {
+    const sets = makeSets(60, 8, false);
+    const history = Array.from({ length: sessions }, (_, index) => ({
+      sessionId: String(index),
+      date: 1_767_225_600_000 + index * 4 * 86_400_000,
+      sets: sets.map((set) => ({
+        ...set,
+        completed: true,
+        rpe,
+        coachTarget: {
+          weight: 60, reps: 8,
+          ...(index === sessions - 1 && feedback && { feedback }),
+        },
+      })),
+    }));
+    return makeExercise({ sets, history });
+  }
+
+  function clock(exercise: Exercise) {
+    return { now: exercise.history.at(-1)!.date };
+  }
+
+  it('uses Too easy to advance one set after a clean exposure', () => {
+    const ex = workout('too_easy', 1);
+    const context = clock(ex);
+    const hold = workout(undefined, 1);
+    assert.equal(evaluateExerciseCoach(hold, false, BASE_SETTINGS, context).status, 'maintain');
+    const next = computeSmartSets(ex, false, BASE_SETTINGS, context);
+    assert.deepEqual(next.map((set) => set.coachTarget), [
+      { weight: 60, reps: 9 }, { weight: 60, reps: 8 }, { weight: 60, reps: 8 },
+    ]);
+    const preview = evaluateExerciseCoach({ ...ex, sets: next }, false, BASE_SETTINGS, { ...context, previewGenerated: true });
+    assert.equal(preview.targetWeight, 60);
+    assert.equal(preview.targetReps, 9);
+    assert.match(preview.rationale, /“Too easy”.*one rep to the first working set/);
+    const fatigued = { ...context, todayReadinessScore: 30 };
+    assert.equal(evaluateExerciseCoach(ex, false, BASE_SETTINGS, fatigued).targetReps, 8);
+  });
+
+  it('eases a Too hard target and consolidates when the following workout meets the new prescription', () => {
+    const ex = workout('too_hard');
+    const context = clock(ex);
+    const suggested = evaluateExerciseCoach(ex, false, BASE_SETTINGS, context);
+    assert.equal(suggested.targetWeight, 60);
+    assert.equal(suggested.targetReps, 7);
+    assert.match(suggested.rationale, /“Too hard”.*one fewer rep/);
+    const next = computeSmartSets(ex, false, BASE_SETTINGS, context);
+    assert.ok(next.every((set) => set.reps === 7 && set.coachTarget?.feedback === undefined));
+    const completed = { ...ex, sets: next, history: [
+      ...ex.history,
+      { sessionId: 'next', date: context.now + 4 * 86_400_000, sets: next.map((set) => ({ ...set, completed: true })) },
+    ] };
+    const followUp = evaluateExerciseCoach(completed, false, BASE_SETTINGS, clock(completed));
+    assert.equal(followUp.targetWeight, 60);
+    assert.equal(followUp.targetReps, 7);
+    assert.match(followUp.rationale, /Repeat the load and reps.*you met the next logged target/);
+  });
+
+  it('does not increase a single-rep target rated too hard', () => {
+    const ex = workout('too_hard', 2);
+    ex.sets.forEach(set => { set.reps = 1; });
+    for (const entry of ex.history) for (const set of entry.sets) {
+      set.reps = 1;
+      set.coachTarget!.reps = 1;
+    }
+    const next = computeSmartSets(ex, false, BASE_SETTINGS, clock(ex));
+    assert.ok(next.every(set => set.weight === 60 && set.reps === 1));
+  });
+
+  it('acknowledges Helpful and preserves recovery and retry guidance', () => {
+    const ex = workout('helpful');
+    const context = clock(ex);
+    assert.deepEqual(computeSmartSets(ex, false, BASE_SETTINGS, context),
+      computeSmartSets(workout(), false, BASE_SETTINGS, context));
+    assert.match(evaluateExerciseCoach(ex, false, BASE_SETTINGS, context).rationale, /“Helpful”/);
+    assert.equal(evaluateExerciseCoach(ex, true, BASE_SETTINGS, context).status, 'deload_day');
+    const hard = workout('too_easy', 2, 9.5);
+    assert.equal(evaluateExerciseCoach(hard, false, BASE_SETTINGS, clock(hard)).status, 'rpe_hold');
+    ex.history[1].sets[0].reps = 6;
+    assert.equal(evaluateExerciseCoach(ex, false, BASE_SETTINGS, context).status, 'retry');
+  });
+
+  it('changes the next target after a plateau with actions matched to recent effort', () => {
+    const ex = workout(undefined, 4, 8);
+    const context = clock(ex);
+    const plateau = evaluateExerciseCoach(ex, false, BASE_SETTINGS, context);
+    assert.deepEqual(plateau.plateau, { sessions: 4, weight: 60 });
+    assert.match(plateau.rationale, /Plateau across 4 comparable workouts.*one rep to the first working set/);
+    assert.deepEqual(computeSmartSets(ex, false, BASE_SETTINGS, context).map((set) => [set.weight, set.reps]),
+      [[60, 9], [60, 8], [60, 8]]);
+    const higherEffort = workout(undefined, 4, 9);
+    assert.match(evaluateExerciseCoach(higherEffort, false, BASE_SETTINGS, context).rationale, /one easier session/);
+    assert.deepEqual(computeSmartSets(higherEffort, false, BASE_SETTINGS, context).map((set) => [set.weight, set.reps]),
+      [[60, 7], [60, 7], [60, 7]]);
+    const rated = workout('too_hard', 4, 8);
+    const ratedTarget = evaluateExerciseCoach(rated, false, BASE_SETTINGS, context);
+    assert.equal(ratedTarget.targetReps, 7);
+    assert.match(ratedTarget.rationale, /Plateau across 4 comparable workouts.*“Too hard”/);
+    const fatigued = evaluateExerciseCoach(ex, false, BASE_SETTINGS, { ...context, todayReadinessScore: 30 });
+    assert.equal(fatigued.status, 'fatigue_hold');
+    assert.equal(fatigued.targetWeight, 60);
+    assert.equal(fatigued.targetReps, 8);
   });
 });
 

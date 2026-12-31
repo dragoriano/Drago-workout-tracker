@@ -1013,6 +1013,41 @@ try {
   const performed = coached?.exercisesSnapshot[0].sets[0];
   assertTrue(performed?.completed && performed.weight === 67.5 && performed.coachTarget?.weight === 67.5,
     'Finished workout retains the suggested and performed load');
+  const feedbackSection = 'document.querySelector(\'section[aria-label="Coach feedback"]\')';
+  const rating = (label) => button(label, feedbackSection);
+  const savedRating = async () => {
+    const row = (await readStore('sessions')).find(session => session.id === coached.id);
+    const { feedback, ...target } = row.exercisesSnapshot[0].sets[0].coachTarget;
+    const expected = structuredClone(coached);
+    expected.updatedAt = row.updatedAt;
+    row.exercisesSnapshot[0].sets[0].coachTarget = target;
+    assertTrue(row.updatedAt > coached.updatedAt && JSON.stringify(row) === JSON.stringify(expected),
+      'Saving feedback changes only the rating and edit timestamp');
+    return feedback;
+  };
+  const coachedSummary = `/workout/summary/${coached.id}`;
+  await clickWhenReady(rating('Too hard'), 'rate the squat target');
+  await waitForUI(`${rating('Too hard')}?.getAttribute('aria-pressed') === 'true'`, 'coach feedback selected');
+  assertTrue(await savedRating() === 'too_hard', 'Coach feedback is saved in the workout history');
+  await assertNoOverflow('coach feedback Pro dark');
+  await client.eval(`${feedbackSection}?.scrollIntoView({ block: 'center' })`);
+  await client.capture('13_coach_feedback_pro_dark');
+
+  await navigateAndWait('/settings');
+  await setTheme('light');
+  await clickWhenReady(beginnerMode, 'switch feedback to Beginner UI');
+  await waitForUI(`${beginnerMode}?.getAttribute('aria-pressed') === 'true'`, 'Beginner feedback UI saved');
+  await navigateAndWait(coachedSummary);
+  await waitForUI(`${rating('Too hard')}?.getAttribute('aria-pressed') === 'true'`, 'coach feedback survives reload');
+  await assertNoOverflow('coach feedback Beginner light');
+  await client.eval(`${feedbackSection}?.scrollIntoView({ block: 'center' })`);
+  await client.capture('13_coach_feedback_beginner_light');
+  await clickWhenReady(rating('Too hard'), 'clear coach feedback');
+  await waitForUI(`${rating('Too hard')}?.getAttribute('aria-pressed') === 'false'`, 'coach feedback cleared');
+  assertTrue(await savedRating() === undefined, 'Cleared feedback is removed from the saved workout');
+  await clickWhenReady(rating('Helpful'), 'save a different coach rating');
+  await waitForUI(`${rating('Helpful')}?.getAttribute('aria-pressed') === 'true'`, 'different coach rating saved');
+  assertTrue(await savedRating() === 'helpful', 'Workout history keeps the replacement rating');
 
   // 14. Compare and preview adaptive days on Home.
   const adaptiveNow = Date.now();
@@ -1340,6 +1375,84 @@ try {
   `, ['programs', 'sessions', 'measurements', 'settings']);
   await client.eval(`for (const [key, value] of ${JSON.stringify(draftsBeforeAdaptive)}) localStorage.setItem(key, value)`);
 
+  // 17. Preview a new plan in both mobile layouts and save one paused program.
+  const programsBeforeGenerator = await readStore('programs');
+  const sessionsBeforeGenerator = await readStore('sessions');
+  const generatorPreview = 'document.querySelector(\'[data-testid="smart-program-preview"]\')';
+  const generatedName = 'Strength · 3-day plan';
+  const generatorSettings = [
+    ['Goal', 'Strength'],
+    ['Equipment', 'dumbbells_only'],
+    ['Training days per week', '3'],
+    ['Minutes per workout', '45'],
+  ];
+  const selectGeneratorOption = async (name, value) => {
+    const select = `[...document.querySelectorAll('#smart-builder label')].find(label =>
+      [...label.childNodes].some(node => node.nodeType === Node.TEXT_NODE &&
+        node.textContent.trim() === ${JSON.stringify(name)}))?.querySelector('select')`;
+    await waitForUI(`[...(${select}?.options ?? [])].some(option => option.value === ${JSON.stringify(value)})`,
+      `generator option ${name}`);
+    await client.eval(`(() => {
+      const select = ${select};
+      select.value = ${JSON.stringify(value)};
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await waitForUI(`${select}?.value === ${JSON.stringify(value)}`, `generator selected ${name}`);
+  };
+
+  for (const [theme, mode, modeControl, experience] of [
+    ['light', 'Beginner', beginnerMode, 'beginner'],
+    ['dark', 'Pro', proMode, 'intermediate'],
+  ]) {
+    const layout = `${mode} ${theme}`;
+    await navigateAndWait('/settings');
+    await setTheme(theme);
+    if (await client.eval(`${modeControl}?.getAttribute('aria-pressed') !== 'true'`)) {
+      await clickWhenReady(modeControl, `switch generator to ${mode} UI`);
+      await waitForUI(`${modeControl}?.getAttribute('aria-pressed') === 'true'`, `${mode} generator UI saved`);
+    }
+    await navigateAndWait('/workouts');
+    await clickWhenReady(button('Build a program'), `open generator in ${layout}`);
+    await waitForUI(hasCoachHeading('Smart Program Generator'), `generator form in ${layout}`);
+    for (const [name, value] of [...generatorSettings, ['Experience', experience]]) {
+      await selectGeneratorOption(name, value);
+    }
+    await clickWhenReady(button('Preview smart program'), `preview program in ${layout}`);
+    await waitForUI(`${generatorPreview}?.querySelector('h3')?.textContent === ${JSON.stringify(generatedName)} &&
+      ${generatorPreview}?.querySelectorAll('h4').length === 3`, `three-day program preview in ${layout}`);
+    assertTrue(JSON.stringify(await readStore('programs')) === JSON.stringify(programsBeforeGenerator),
+      'Previewing a generated program leaves existing programs untouched');
+    await assertNoOverflow(`smart program generator ${layout}`);
+    await client.eval(`${generatorPreview}.scrollIntoView()`);
+    await client.capture(`14_program_generator_${mode.toLowerCase()}_${theme}`);
+    if (mode === 'Beginner') {
+      await clickWhenReady(button('Close program builder'), 'close the generator preview');
+      await waitForUI(`!${generatorPreview}`, 'generator preview closed');
+    }
+  }
+
+  await clickWhenReady(button('Save paused program'), 'save the generated program');
+  await waitForUI(`document.querySelector('#smart-builder [role="status"]')?.textContent.includes('Program saved as paused.')`,
+    'paused generated program successfully saved');
+  const existingProgramIds = new Set(programsBeforeGenerator.map(row => row.id));
+  const programsAfterGenerator = await readStore('programs');
+  const createdPrograms = programsAfterGenerator.filter(row => !existingProgramIds.has(row.id));
+  const generated = createdPrograms[0];
+  assertTrue(createdPrograms.length === 1 && generated.status === 'paused' && generated.name === generatedName &&
+    generated.equipmentProfile === 'dumbbells_only' && generated.experienceLevel === 'intermediate',
+    'The generator saves exactly one paused program with the selected constraints');
+  assertTrue(generated.days.length === 3 && Object.keys(generated.weekdaySchedule).length === 3 &&
+    generated.days.every(day => Object.values(generated.weekdaySchedule).includes(day.id) &&
+      day.exercises.length > 0 && day.exercises.every(exercise => ['Dumbbell', 'Bodyweight'].includes(exercise.equipment))),
+    'The saved plan schedules three days of dumbbell and bodyweight exercises');
+  assertTrue(JSON.stringify(programsAfterGenerator.filter(row => existingProgramIds.has(row.id))) ===
+    JSON.stringify(programsBeforeGenerator), 'Saving a generated program preserves existing programs and their schedules');
+  assertTrue(JSON.stringify(await readStore('sessions')) === JSON.stringify(sessionsBeforeGenerator),
+    'Saving a generated program preserves workout history');
+  const openGenerated = `[...document.querySelectorAll('#smart-builder a')].find(a => a.textContent.trim() === 'Open program')`;
+  await clickWhenReady(openGenerated, 'open the generated program');
+  await waitForUI(`location.pathname === ${JSON.stringify(RAW_BASE + '/workout/' + generated.id)}`, 'generated program route');
+
   const consoleErrors = client.events.filter(
     (e) => e.method === 'Runtime.consoleAPICalled' && e.params?.type === 'error',
   );
@@ -1364,8 +1477,10 @@ try {
         floatingTimerOk: true,
         deviceSyncOk: true,
         personalizedCoachOk: true,
+        coachFeedbackOk: true,
         adaptiveWorkoutDayOk: true,
         trainingIntelligenceOk: true,
+        smartProgramGeneratorOk: true,
         scopedMediaReadsOk: true,
         consoleErrorCount: consoleErrors.length,
         pageErrorCount: pageErrors.length,

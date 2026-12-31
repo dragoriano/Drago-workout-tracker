@@ -1,6 +1,7 @@
 import React, { useCallback, useState, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ReportBugButton } from '../feedback/ReportBugButton';
+import { CoachFeedbackCard } from './components/CoachFeedbackCard';
 import { useAppStore } from '../../store/useAppStore';
 import { useLocalMedia } from '../../store/useLocalMedia';
 import { db } from '../../storage/db';
@@ -549,6 +550,7 @@ export function WorkoutSummaryPage() {
             </div>
           )}
 
+          <CoachFeedbackCard session={session} unit={unit} />
           <WorkoutCoachDebriefCard
             debrief={coachDebrief}
             effortScale={settings?.effortScale || 'rpe'}
