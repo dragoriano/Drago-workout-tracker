@@ -1014,7 +1014,7 @@ try {
   assertTrue(performed?.completed && performed.weight === 67.5 && performed.coachTarget?.weight === 67.5,
     'Finished workout retains the suggested and performed load');
 
-  // 14. Preview an adaptive day on Home without changing the program or its schedule.
+  // 14. Compare and preview adaptive days on Home.
   const adaptiveNow = Date.now();
   const chestExercise = {
     ...draft.exercises[0], id: 'adaptive-bench', primaryMuscle: 'Chest',
@@ -1024,11 +1024,16 @@ try {
     ...draft.exercises[0], id: 'adaptive-crunch', name: 'Cable Crunch', primaryMuscle: 'Core',
     sets: [{ ...draftSets[1], id: 'adaptive-crunch-set' }],
   };
+  const legExercise = {
+    ...draft.exercises[0], id: 'adaptive-leg-extension', name: 'Leg Extension', primaryMuscle: 'Quads',
+    sets: [1, 2].map(i => ({ ...draftSets[1], id: `adaptive-leg-set-${i}` })),
+  };
   const plannedDay = { id: 'adaptive-planned', name: 'Chest training', order: 0, exercises: [chestExercise] };
   const alternateDay = { id: 'adaptive-alternate', name: 'Core training', order: 1, exercises: [coreExercise] };
+  const legDay = { id: 'adaptive-legs', name: 'Leg training', order: 2, exercises: [legExercise] };
   const adaptiveProgram = {
     ...coachProgram, id: 'adaptive-program', status: 'active', name: 'Adaptive workout test',
-    createdAt: adaptiveNow, updatedAt: adaptiveNow, weekdaySchedule: {}, days: [plannedDay, alternateDay],
+    createdAt: adaptiveNow, updatedAt: adaptiveNow, weekdaySchedule: {}, days: [plannedDay, alternateDay, legDay],
   };
   const adaptiveHistory = {
     id: 'adaptive-history', date: adaptiveNow - 12 * 3_600_000, weightUnit: 'kg',
@@ -1057,6 +1062,22 @@ try {
 
   const previewDay = byLabel(`Preview ${alternateDay.name}`);
   const restoreDay = byLabel(`Restore ${plannedDay.name}`);
+  const compareWorkouts = byLabel('Compare workouts');
+  const comparisonDays = [plannedDay.name, alternateDay.name, legDay.name];
+  const comparisonDialog = `[...document.querySelectorAll('[role="dialog"], dialog[open]')].find(dialog =>
+    (dialog.getAttribute('aria-label') ??
+      document.getElementById(dialog.getAttribute('aria-labelledby'))?.textContent?.trim()) === 'Compare workouts')`;
+  const comparisonPreview = (name) =>
+    `${comparisonDialog}?.querySelector(${JSON.stringify('button[aria-label="Preview ' + name + '"]')})`;
+  const captureAdaptive = async (name) => {
+    await client.eval(`(async () => {
+      await new Promise(requestAnimationFrame);
+      await Promise.allSettled(document.getAnimations()
+        .filter(animation => animation instanceof CSSTransition)
+        .map(animation => animation.finished));
+    })()`);
+    await client.capture(name);
+  };
   const workoutHeadingVisible = (name) => `[...document.querySelectorAll('main h2')].some(h => h.textContent === ${JSON.stringify(name)})`;
   const startWorkout = button('Start Workout', "document.querySelector('main')");
   for (const [theme, mode, modeControl] of [
@@ -1071,10 +1092,10 @@ try {
       await waitForUI(`${modeControl}?.getAttribute('aria-pressed') === 'true'`, `${mode} UI selected`);
     }
     await navigateAndWait('/');
-    await waitForUI(`${workoutHeadingVisible(plannedDay.name)} && Boolean(${previewDay}) && Boolean(${startWorkout})`,
+    await waitForUI(`${workoutHeadingVisible(plannedDay.name)} && Boolean(${previewDay}) && Boolean(${compareWorkouts}) && Boolean(${startWorkout})`,
       `planned Home workout in ${layout}`);
     await assertNoOverflow(`adaptive suggestion in ${layout}`);
-    await client.capture(`08_adaptive_${mode}_${theme}`);
+    await captureAdaptive(`08_adaptive_${mode}_${theme}`);
 
     await clickWhenReady(previewDay, `preview ${alternateDay.name} in ${layout}`);
     await waitForUI(`${workoutHeadingVisible(alternateDay.name)} && !${workoutHeadingVisible(plannedDay.name)} && Boolean(${restoreDay}) && Boolean(${startWorkout})`,
@@ -1082,10 +1103,45 @@ try {
     await assertNoOverflow(`adaptive preview in ${layout}`);
     assertTrue(await client.eval(`document.querySelector('main').innerText.includes(${JSON.stringify(coreExercise.name)})`),
       'Preview includes the exercises before starting');
-    await client.capture(`09_preview_${mode}_${theme}`);
+    await captureAdaptive(`09_preview_${mode}_${theme}`);
     await clickWhenReady(restoreDay, `restore ${plannedDay.name} in ${layout}`);
     await waitForUI(`${workoutHeadingVisible(plannedDay.name)} && Boolean(${previewDay}) && !${restoreDay} && Boolean(${startWorkout})`,
       `restored Home workout in ${layout}`);
+
+    await clickWhenReady(compareWorkouts, `compare adaptive workouts in ${layout}`);
+    await waitForUI(`(() => {
+      const dialog = ${comparisonDialog};
+      return Boolean(dialog?.getClientRects().length) &&
+        ${JSON.stringify([...comparisonDays, '3 high-effort sets'])}
+          .every(text => dialog.innerText.includes(text)) &&
+        Boolean(${comparisonPreview(alternateDay.name)}) && Boolean(${comparisonPreview(legDay.name)});
+    })()`, `planned workout, two alternatives and recovery evidence in ${layout}`);
+    await assertNoOverflow(`workout comparison in ${layout}`);
+    assertTrue(await client.eval(`(() => {
+      const dialog = ${comparisonDialog};
+      const headings = [...dialog.querySelectorAll('h3')].map(heading => heading.textContent);
+      const expected = ${JSON.stringify(comparisonDays)};
+      return headings.length === expected.length && headings.every((heading, index) => heading === expected[index]) &&
+        ${comparisonPreview(alternateDay.name)}.closest('section').innerText.includes('1 working set') &&
+        ${comparisonPreview(legDay.name)}.closest('section').innerText.includes('2 working sets');
+    })()`), `Workout comparison shows the ranked days and their working set counts in ${layout}`);
+    assertTrue(await client.eval(`(() => {
+      const dialog = ${comparisonDialog};
+      const bounds = dialog.getBoundingClientRect();
+      return dialog.scrollWidth <= dialog.clientWidth + 1 &&
+        bounds.left >= -1 && bounds.right <= document.documentElement.clientWidth + 1 &&
+        bounds.top >= -1 && bounds.bottom <= window.innerHeight + 1;
+    })()`), `Workout comparison fits the viewport in ${layout}`);
+    await captureAdaptive(`10_compare_${mode}_${theme}`);
+
+    await clickWhenReady(comparisonPreview(legDay.name), `preview ${legDay.name} from the comparison in ${layout}`);
+    await waitForUI(`!${comparisonDialog} && ${workoutHeadingVisible(legDay.name)} &&
+      Boolean(${restoreDay}) && Boolean(${startWorkout}) &&
+      document.querySelector('main').innerText.includes(${JSON.stringify(legExercise.name)})`,
+      `Home previews the selected comparison workout in ${layout}`);
+    await clickWhenReady(restoreDay, `restore ${plannedDay.name} after comparison in ${layout}`);
+    await waitForUI(`${workoutHeadingVisible(plannedDay.name)} && Boolean(${previewDay}) && !${restoreDay} && Boolean(${startWorkout})`,
+      `planned Home workout restored after comparison in ${layout}`);
   }
   const storedAdaptive = (await readStore('programs')).find(row => row.id === adaptiveProgram.id);
   assertTrue(JSON.stringify(storedAdaptive) === JSON.stringify(adaptiveProgram),
@@ -1098,8 +1154,13 @@ try {
   const alternatePath = `${RAW_BASE}/workout/${adaptiveProgram.id}/${alternateDay.id}`;
   await waitForUI(`location.pathname === ${JSON.stringify(alternatePath)} && ${workoutHeadingVisible(coreExercise.name)}`,
     'the Start Workout button opens the selected alternate workout');
-  await navigateAndWait('/settings');
   const alternateDraftKey = `dragoriano_session_${adaptiveProgram.id}_${alternateDay.id}`;
+  await waitForUI(`Boolean(localStorage.getItem(${JSON.stringify(alternateDraftKey)}))`, 'alternate workout draft saved');
+  await navigateAndWait('/');
+  await waitForUI(`${workoutHeadingVisible(plannedDay.name)} && Boolean(${button('Resume')})`,
+    'Home offers to resume the active alternate workout');
+  assertTrue(await client.eval(`!${previewDay} && !${restoreDay} && !${compareWorkouts}`),
+    'An active draft suppresses adaptive workout previews and comparison');
   await client.eval(`localStorage.removeItem(${JSON.stringify(alternateDraftKey)})`);
 
   await editBackupFixtures(`
@@ -1109,7 +1170,7 @@ try {
   await navigateAndWait('/');
   await waitForUI(`${workoutHeadingVisible(plannedDay.name)} && document.body.innerText.includes('Scheduled Today') && Boolean(${startWorkout})`,
     'Home follows the pinned weekday workout');
-  assertTrue(await client.eval(`!${previewDay} && !${restoreDay}`),
+  assertTrue(await client.eval(`!${previewDay} && !${restoreDay} && !${compareWorkouts}`),
     'Pinning today to the planned workout suppresses the adaptive suggestion');
 
   await editBackupFixtures(`

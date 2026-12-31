@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { Exercise, Set as WorkoutSet, WorkoutDay, WorkoutProgram, WorkoutSession } from '../types';
-import { suggestAdaptiveDay } from './adaptiveDay';
+import { rankAdaptiveDays, suggestAdaptiveDay } from './adaptiveDay';
 import { computeMuscleRecovery, type MuscleRecoveryStatus } from './muscleRecovery';
 
 const NOW = new Date(2026, 11, 31, 12).getTime();
@@ -58,7 +58,7 @@ describe('suggestAdaptiveDay', () => {
 
   it('suggests the day with the strongest minimum primary recovery without changing the plan or the logs', () => {
     const input = fixture();
-    const mixed = day('Mixed', [...legs.exercises, exercise('Curl', 'Biceps')]);
+    const mixed = day('Mixed', [...legs.exercises, exercise('Curl', 'Biceps'), exercise('Leg Press', 'Quads')]);
     input.program.days = [push, mixed, pull];
     input.recovery = computeMuscleRecovery(input.sessions, { now: NOW }).map((status) => {
       if (status.muscle === 'Back') return { ...status, recoveryPercent: 96 };
@@ -67,9 +67,13 @@ describe('suggestAdaptiveDay', () => {
     });
     const original = structuredClone(input);
 
-    assert.deepEqual(suggestAdaptiveDay(input), {
-      day: pull, muscle: 'Chest', recoveryPercent: 33, hardSets: 2, lowestReadyPercent: 96,
-    });
+    const ranked = rankAdaptiveDays(input);
+    const evidence = { muscle: 'Chest', recoveryPercent: 33, hardSets: 2, highEffortSets: 2, belowTargetSets: 0 };
+    assert.deepEqual(ranked, [
+      { ...evidence, day: pull, lowestReadyPercent: 96, targetMuscles: ['Back'] },
+      { ...evidence, day: mixed, lowestReadyPercent: 90, targetMuscles: ['Legs', 'Arms'] },
+    ]);
+    assert.deepEqual(suggestAdaptiveDay(input), ranked[0]);
     assert.deepEqual(input, original);
   });
 
@@ -86,9 +90,47 @@ describe('suggestAdaptiveDay', () => {
       ] })], NOW - 72 * HOUR, 'other program'), weightUnit: 'lbs' },
     ];
 
-    assert.equal(suggestAdaptiveDay(input)?.hardSets, 2);
+    const suggestion = suggestAdaptiveDay(input);
+    assert.equal(suggestion?.hardSets, 2);
+    assert.equal(suggestion.highEffortSets, 0);
+    assert.equal(suggestion.belowTargetSets, 2);
     input.sessions.pop();
     assert.equal(suggestAdaptiveDay(input), null);
+  });
+
+  it('counts a high-effort miss once and uses the evidence for the most fatigued primary muscle', () => {
+    const input = fixture();
+    input.program.days = [{ ...push, exercises: [...push.exercises, exercise('Curl', 'Biceps')] }, pull, legs];
+    input.recovery = recovery([{ muscle: 'Arms', readiness: 'fatigued', recoveryPercent: 20 }]);
+    input.sessions[0].exercisesSnapshot.push(exercise('Curl', 'Biceps', { sets: [
+      set('1', { rpe: 9, coachTarget: { weight: 65, reps: 8 } }),
+    ] }));
+    assert.equal(suggestAdaptiveDay(input)?.muscle, 'Chest');
+
+    input.sessions[0].exercisesSnapshot[1].sets.push(set('2', { coachTarget: { weight: 60, reps: 9 } }));
+    const suggestion = suggestAdaptiveDay(input);
+    assert.equal(suggestion?.muscle, 'Arms');
+    assert.equal(suggestion.recoveryPercent, 20);
+    assert.equal(suggestion.hardSets, 2);
+    assert.equal(suggestion.highEffortSets, 1);
+    assert.equal(suggestion.belowTargetSets, 1);
+  });
+
+  it('ignores malformed effort, performance and target values', () => {
+    const input = fixture();
+    input.sessions[0].exercisesSnapshot[0].sets = [
+      hardSets[0],
+      set('invalid RPE', { rpe: 11 }),
+      set('invalid duration and reps', { rpe: 10, reps: 2.5, duration: Infinity }),
+      set('invalid logged load', { weight: NaN, coachTarget: { weight: 60, reps: 9 } }),
+      set('invalid target weight', { coachTarget: { weight: Infinity, reps: 9 } }),
+      set('invalid target reps', { coachTarget: { weight: 65, reps: 8.5 } }),
+    ];
+
+    assert.deepEqual(rankAdaptiveDays(input), []);
+
+    input.sessions[0].exercisesSnapshot[0].sets.push(set('timed', { rpe: 9, reps: 0, duration: 30 }));
+    assert.equal(suggestAdaptiveDay(input)?.highEffortSets, 2);
   });
 
   it('ignores easy, incomplete, warmup, unrelated, stale, and future evidence', () => {
@@ -156,8 +198,8 @@ describe('suggestAdaptiveDay', () => {
     input.customExercises = [{ id: 'custom', name: 'My lift', primaryMuscle: 'Lats', secondaryMuscles: [], muscleGroups: ['Lats'], createdAt: 0 }];
     input.sessions.push(session('other-today', 'Other', [], NOW - HOUR, 'other program'));
 
-    assert.equal(suggestAdaptiveDay(input)?.day, custom);
+    assert.deepEqual(rankAdaptiveDays(input).map(({ day }) => day), [custom, legs]);
     input.program.days = [push, legs, custom];
-    assert.equal(suggestAdaptiveDay(input)?.day, legs);
+    assert.deepEqual(rankAdaptiveDays(input).map(({ day }) => day), [legs, custom]);
   });
 });

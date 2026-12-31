@@ -4,7 +4,7 @@ Offline-first gym workout tracker built with React 19, TypeScript, Vite 6, Tailw
 
 ## Features
 
-- **Adaptive workout days (`v2.14.0`)** — With Smart Suggestions enabled, Home can offer another day in the active program when a planned muscle is still marked fatigued and at least two recent working sets were high effort or below target. Preview the exercises, restore the original choice, or start the alternative. Finishing it advances the normal rotation from the day you completed. Your saved program and weekday pins stay intact. All calculations run locally.
+- **Adaptive workout days (`v2.14.0`)** — With Smart Suggestions enabled, Home can offer another day when a planned muscle is marked fatigued and two or more working sets in the last 72 hours were high effort or below target. Choose **Compare** to see eligible days ranked by estimated recovery. Check exercises, working sets and duration, then preview any option, restore the original choice or start the workout. Finishing it advances the normal rotation from the day you completed. Your saved program and weekday pins stay intact. All calculations run locally.
 
 - **Report a bug (`v2.13.1`)** — Tap the bug icon in Settings, an active workout or a workout summary. Hold the Settings tab or use Alt + Shift + B to capture the current screen. Review, replace or remove the attachment. Sign in with Google and confirm before sending. The text and app details appear publicly in GitHub Issues. Only the designated owner can open the screenshot. Copy text works offline.
 

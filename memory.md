@@ -6,9 +6,9 @@ Last reviewed on 2026-12-31. Read [AGENTS.md](AGENTS.md) for working conventions
 
 **On 2026-12-31**, [PR 10](https://github.com/dragoriano/Drago-workout-tracker/pull/10) merged v2.12.1 (floating timer and sync reliability, `907e946`) and v2.13.0 (offline Smart Coach v4, `84525e0`) to main at `212ce3e`. CI passed. The separate GitHub Pages job failed. Check the owner's Hostinger upload independently. Each version has a separate `tmp/website-v<version>/` and `tmp/Dragoriano-PWA-v<version>.zip`.
 
-**v2.13.1 is live** at [lbw-motion.com/dragotracker](https://lbw-motion.com/dragotracker/) after [PR 11](https://github.com/dragoriano/Drago-workout-tracker/pull/11) merged to main at `dbf8604`. The scheduled GitHub publisher uses a dedicated Actions secret. Screenshots stay private for 90 days and only the designated signed-in owner can open the link. See [setup](README.md#bug-reporting-setup). Keep the queue directory outside public_html and never include user information in issue tests.
+**v2.14.0** adds adaptive workout days to Home. When Smart Suggestions is enabled, local recovery and recent performance can trigger a choice of alternative days. **Compare** shows duration, working sets, exercises, readiness estimates and the reason for suggesting a change. Preview and restore leave the program and history intact. Completing an alternate advances the usual rotation from that day. To verify the live version, check [the service worker](https://lbw-motion.com/dragotracker/sw.js) and Settings → About.
 
-**v2.14.0 development** is on `codex/adaptive-programming`. The first feature offers an alternate workout on Home using local recovery and recent set performance. Preview and restore leave the program and history intact. Completing an alternate advances the usual rotation from that day. Keep this version separate from the live build until released.
+**v2.13.1** deployed to [lbw-motion.com/dragotracker](https://lbw-motion.com/dragotracker/) after [PR 11](https://github.com/dragoriano/Drago-workout-tracker/pull/11) merged at `dbf8604`. The scheduled GitHub publisher uses a dedicated Actions secret. Screenshots stay private for 90 days and only the designated signed-in owner can open the link. See [setup](README.md#bug-reporting-setup). Keep the queue directory outside public_html and never include user information in issue tests.
 
 **Phone testing history.** On the owner's Galaxy S24 Ultra, rest alerts reached the notification shade on time but did not pop up over other apps, even with "Show as pop-up" on. The cause is unknown. The owner confirmed the floating timer introduced in 2.12.0 worked on that phone.
 
@@ -18,7 +18,8 @@ State on 2026-12-31. Check `git status -sb`, `git branch -a` and the pull reques
 
 | Branch | Contents | Status |
 | --- | --- | --- |
-| `origin/main` | 2.13.1 (`dbf8604`) | Live on Hostinger with bug reporting and Smart Coach v4 |
+| `codex/adaptive-programming` | 2.14.0 | Adaptive workout previews and comparison, based on `dbf8604` |
+| `codex/bug-reports` | 2.13.1 (`dbf8604`) | Merged with bug reporting and Smart Coach v4 |
 | `release/v2.11.0`, `docs/release-notes-2.11.0`, `chore/security-updates` | Merged into `main` | Finished. Do not add commits |
 | `chore/pwa-only` | Android removal | Merged into `main` as `7ea5b85` |
 | `fix/phone-alerts` | 2.11.1, alerts and reminders on phones | Merged into `main` as `d740027` |
@@ -29,7 +30,7 @@ State on 2026-12-31. Check `git status -sb`, `git branch -a` and the pull reques
 
 The local `main` branch is still at v2.9.0 (`f6a3e92`). Fetch before starting new work and check whether the local release branch has merged.
 
-The live build is archived in `tmp/website-v2.13.1`. The preceding live build is in `tmp/website-v2.12.0/dragotracker`. Give every upload its own version.
+The v2.14.0 release files are in `tmp/website-v2.14.0`. The rollback build is in `tmp/website-v2.13.1`. Give every upload its own version.
 
 **Verification limits.** Two isolated Chrome origins exercise the sync protocol against a simulated cloud row. A live sync between physical devices and the updated picture-in-picture window on the owner's phone remain unverified.
 
@@ -83,7 +84,7 @@ The app uses React 19, TypeScript, Vite, Zustand and IndexedDB. Workout logging 
 - **2.12.0:** the same checks passed with 312 tests. In desktop Chrome, the floating window kept counting while the app was hidden. The light theme was not checked by eye.
 - **2.12.1 local build** passed lint, 317 tests, the production build, mobile smoke tests and offline launch. The timer test checks captured video frames while Chrome is in the background and simulates the operating system window.
 - **2.13.0 local build** passed lint, 341 tests, the production build, mobile smoke tests and offline launch with a personalized squat target. Both ZIPs were checked against their production files.
-- **2.14.0 development** passed lint, 355 tests, the production build and the full mobile smoke suite. Preview and restore worked in both modes and themes, and a separate offline check previewed and started an alternate workout.
+- **2.14.0** passed lint, 357 tests, PHP and publisher tests, the production build and the mobile smoke suite. Comparison, preview and restore worked in both modes and themes. A separate offline check selected the second alternative from the comparison and started it.
 - **Dependencies:** no known vulnerabilities in production packages. Four moderate ones remain in the PWA build tools.
 - **Live website 2.13.1** passed checks of all 57 assets, compressed entry files, Chrome installation, screenshot preview and offline workout start. An existing 2.12.0 browser session upgraded on reload. A synthetic queue entry with a sample screenshot was verified on the server. The [publisher](https://github.com/dragoriano/Drago-workout-tracker/actions/runs/52970884642) created [test issue 12](https://github.com/dragoriano/Drago-workout-tracker/issues/12), now closed. Anonymous screenshot access was denied. The temporary test job and fixture script were removed. A real Google sign-in, form submission and owner image retrieval still need live verification.
 - **Real account:** the owner signed in on the PC and reported that all their data was there.
