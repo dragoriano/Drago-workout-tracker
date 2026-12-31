@@ -2,8 +2,10 @@ import { StrictMode } from 'react';
 import { ConfirmModal } from './components/ui/ConfirmModal';
 import { initializeAccount } from './storage/accountScope';
 import { currentUser, resolveStartupUser } from './storage/savedSession';
-import { getSavedUser, supabase } from './supabase/supabaseClient';
+import { createNativeAuthHandler, isNativeApp } from './storage/nativeAuth';
+import { getSavedUser, hasPendingSignIn, supabase } from './supabase/supabaseClient';
 import { createRoot } from 'react-dom/client';
+import { toast } from 'sonner';
 import App from './App.tsx';
 import './index.css';
 
@@ -25,6 +27,17 @@ window.onerror = function(msg, url, lineNo, columnNo, error) {
 window.onunhandledrejection = function(event) {
   console.error('Unhandled Promise Rejection:', event.reason);
 };
+
+/** Finishes Google sign-in when Android returns to the app. A new account then reloads the page. */
+async function listenForNativeSignIn(client: NonNullable<typeof supabase>) {
+  const { App: CapApp } = await import('@capacitor/app');
+  const finishSignIn = createNativeAuthHandler({
+    isPending: hasPendingSignIn,
+    exchange: (code) => client.auth.exchangeCodeForSession(code),
+    onError: (message) => toast.error(message),
+  });
+  await CapApp.addListener('appUrlOpen', ({ url }) => { void finishSignIn(url); });
+}
 
 const root = createRoot(document.getElementById('root')!);
 
@@ -56,6 +69,9 @@ async function start() {
     );
   }));
   root.render(<StrictMode><App /></StrictMode>);
+  if (supabase && isNativeApp()) {
+    listenForNativeSignIn(supabase).catch((error) => console.error('Could not listen for sign-in', error));
+  }
 }
 
 start().catch((error) => {

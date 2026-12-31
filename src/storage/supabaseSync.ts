@@ -1,4 +1,5 @@
 import { getSavedUser, supabase } from '../supabase/supabaseClient';
+import { isNativeApp, NATIVE_AUTH_REDIRECT } from './nativeAuth';
 import { currentUser } from './savedSession';
 import { db } from './db';
 import { getAccountId, profileStorage } from './accountScope';
@@ -31,7 +32,7 @@ export async function signInWithGoogle() {
   const { data, error } = await supabase.auth.signInWithOAuth({
     provider: 'google',
     options: {
-      redirectTo: window.location.origin + window.location.pathname
+      redirectTo: isNativeApp() ? NATIVE_AUTH_REDIRECT : window.location.origin + window.location.pathname
     }
   });
   if (error) throw error;
