@@ -84,6 +84,8 @@ export type ExerciseTrackingMode =
  | 'timed';
 
 export type Exercise = {
+ needsFixedBar?: boolean;
+ generatedTimedTarget?: boolean;
  equipment?: ExerciseEquipment;
  id: string;
  name: string;
@@ -113,7 +115,7 @@ export type Set = {
  weight: number;
  reps: number;
  /** Original Smart Coach recommendation in the same unit as weight. */
- coachTarget?: { weight: number; reps: number; feedback?: CoachFeedback };
+ coachTarget?: { weight: number; reps: number; feedback?: CoachFeedback; feedbackAt?: number };
  duration?: number; // in seconds for timed exercises
  completed: boolean;
  setType?: SetType;
@@ -123,6 +125,9 @@ export type Set = {
 };
 
 export type ExerciseHistory = {
+ startedAt?: number;
+ gymId?: string;
+ weightUnit?: 'kg' | 'lbs';
  sessionId: string;
  date: number;
  sets: Set[];
@@ -152,6 +157,8 @@ export type CustomExercise = {
 };
 
 export type WorkoutSession = {
+  /** Version of the logged workout when a later rating advances updatedAt. */
+  workoutUpdatedAt?: number;
   weightUnit?: 'kg' | 'lbs';
   updatedAt?: number;
  id: string;

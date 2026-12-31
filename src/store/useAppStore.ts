@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { db } from '../storage/db';
+import { db, SessionConflictError } from '../storage/db';
 import {
   AppSettings,
   CardioLog,
@@ -54,9 +54,9 @@ interface AppState {
 
   // ── Session actions ──────────────────────────────────────────────
   loadSessions: () => Promise<void>;
-  saveSession: (session: WorkoutSession) => Promise<void>;
+  saveSession: (session: WorkoutSession, original: WorkoutSession) => Promise<void>;
   rateCoachTarget: (session: WorkoutSession, exerciseId: string, feedback?: CoachFeedback) => Promise<void>;
-  finishWorkout: (session: WorkoutSession, program: WorkoutProgram | undefined, reviewIds: string[]) => Promise<void>;
+  finishWorkout: (session: WorkoutSession, program: WorkoutProgram | undefined, reviewIds: string[], expectedVersion?: number) => Promise<void>;
   deleteSession: (id: string) => Promise<void>;
 
   // ── Settings actions ─────────────────────────────────────────────
@@ -239,15 +239,21 @@ export const useAppStore = create<AppState>((set, get) => ({
     const sessions = await db.getSessions();
     set({ sessions: sessions.map(s => sessionInUnit(s, displayUnit(get()))).sort((a, b) => a.date - b.date) });
   },
-  saveSession: async (session) => {
-    const previous = get().sessions.find((s) => s.id === session.id);
+  saveSession: async (session, original) => {
     const tagged = { ...session, weightUnit: session.weightUnit ?? displayUnit(get()) };
-    const saved = await db.saveSession(stampLocalEdit(tagged, getEditTimestamp(previous)));
+    const saved = await db.editSession(tagged, original).catch(async error => {
+      if (error instanceof SessionConflictError) await get().loadSessions();
+      throw error;
+    });
     set((s) => ({ sessions: upsertSession(s.sessions, sessionInUnit(saved, displayUnit(s))) }));
     await get().syncAutoGoals();
   },
   rateCoachTarget: async (session, exerciseId, feedback) => {
-    const saved = await db.rateCoachTarget(session.id, exerciseId, feedback, session.updatedAt);
+    const saved = await db.rateCoachTarget(session.id, exerciseId, feedback, session.updatedAt)
+      .catch(async error => {
+        if (error instanceof SessionConflictError) await get().loadSessions();
+        throw error;
+      });
     // Never replace a newer edit or reinsert a session that was deleted during the write.
     set(state => {
       const current = state.sessions.find(row => row.id === session.id);
@@ -255,7 +261,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       return { sessions: upsertSession(state.sessions, sessionInUnit(saved, displayUnit(state))) };
     });
   },
-  finishWorkout: async (session, program, reviewIds) => {
+  finishWorkout: async (session, program, reviewIds, expectedVersion) => {
     const current = get();
     const previousSession = current.sessions.find((s) => s.id === session.id);
     const previousProgram = program && current.programs.find((p) => p.id === program.id);
@@ -264,10 +270,12 @@ export const useAppStore = create<AppState>((set, get) => ({
       stampLocalEdit({ ...session, weightUnit: unit }, getEditTimestamp(previousSession)),
       program ? stampLocalEdit({ ...program, weightUnit: unit }, getEditTimestamp(previousProgram)) : undefined,
       reviewIds,
+      expectedVersion,
     );
     set((s) => ({
       sessions: upsertSession(s.sessions, sessionInUnit(saved.session, displayUnit(s))),
-      programs: saved.program ? upsertProgram(s.programs, programInUnit(saved.program, displayUnit(s))) : s.programs,
+      programs: saved.program ? upsertProgram(s.programs, programInUnit(saved.program, displayUnit(s)))
+        : program ? s.programs.filter(p => p.id !== program.id) : s.programs,
       formReviewsRevision: s.formReviewsRevision + (saved.assignedReviewIds.size > 0 ? 1 : 0),
     }));
     try {

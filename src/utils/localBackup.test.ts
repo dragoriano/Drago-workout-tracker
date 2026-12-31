@@ -6,7 +6,7 @@ import { countMergedBackupClips, decodeLocalBackup, describeLocalBackup, encodeL
 const date = Date.UTC(2026, 1, 10);
 const photo = 'data:image/png;base64,AQID';
 const set = { id: 'set', weight: 20, reps: 5, completed: true };
-const coachedSet: WorkoutSet = { ...set, coachTarget: { weight: 22.5, reps: 6, feedback: 'too_easy' } };
+const coachedSet: WorkoutSet = { ...set, coachTarget: { weight: 22.5, reps: 6, feedback: 'too_easy', feedbackAt: date + 2000 } };
 const exercise: Exercise = {
   id: 'exercise',
   name: 'Squat',
@@ -208,6 +208,7 @@ test('validates coach targets and optional feedback when restoring sets', async 
     [{ weight: 22.5 }, 'reps'],
     [{ weight: 22.5, reps: 6, feedback: 'unsupported' }, 'feedback'],
     [{ weight: 22.5, reps: 6, feedback: null }, 'feedback'],
+    [{ weight: 22.5, reps: 6, feedbackAt: 'bad' }, 'feedbackAt'],
   ] as const) {
     const snapshot = { ...exercise, sets: [{ ...set, coachTarget }] };
     const backup = JSON.stringify({ sessions: [{ ...session, exercisesSnapshot: [snapshot] }] });

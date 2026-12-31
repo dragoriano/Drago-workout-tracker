@@ -169,4 +169,34 @@ describe('liftResponse', () => {
     assert.equal(liftResponse([rated, session(2, set(25, 8, { coachTarget: nextTarget }))]).priorOutcome?.outcome, 'exceeded');
     assert.equal(liftResponse([rated, next, session(3, ...next.sets)]).priorOutcome, undefined);
   });
+
+  it('requires feedback to predate the next workout, including when its start time is known', () => {
+    const rated = (feedbackAt: number) => session(100, set(60, 8, {
+      coachTarget: { weight: 60, reps: 8, feedback: 'too_hard', feedbackAt },
+    }));
+    const next = session(200, set(60, 8, { coachTarget: { weight: 60, reps: 8 } }));
+    const startedEarlier = { ...next, startedAt: 150 };
+    assert.equal(liftResponse([rated(250), next]).priorOutcome, undefined);
+    assert.equal(liftResponse([rated(175), startedEarlier]).priorOutcome, undefined);
+    assert.equal(liftResponse([rated(125), startedEarlier]).priorOutcome?.outcome, 'met');
+  });
+
+  it('skips untouched lifts and carries the vote to the next logged working exposure', () => {
+    const target = { weight: 60, reps: 8 };
+    const rated = session(100, set(60, 8, { coachTarget: { ...target, feedback: 'too_easy' } }));
+    const skipped = session(150, set(60, 8, { completed: false, coachTarget: target }));
+    const next = session(200, set(60, 8, { coachTarget: target }));
+    assert.deepEqual(liftResponse([rated, skipped]), {
+      latestFeedback: 'too_easy', latestOutcome: 'met', priorOutcome: undefined,
+    });
+    assert.equal(liftResponse([rated, skipped, next]).priorOutcome?.outcome, 'met');
+    assert.equal(liftResponse([rated, session(150, ...skipped.sets, ...next.sets)]).priorOutcome?.outcome, 'short');
+  });
+
+  it('uses the same physical load tolerance in kilograms and pounds', () => {
+    const kg = { ...session(1, set(100.02, 8, { coachTarget: { weight: 100, reps: 8 } })), weightUnit: 'kg' } as const;
+    const lbs = { ...session(1, set(220.51, 8, { coachTarget: { weight: 220.46, reps: 8 } })), weightUnit: 'lbs' } as const;
+    assert.equal(liftResponse([kg]).latestOutcome, 'met');
+    assert.equal(liftResponse([lbs]).latestOutcome, 'met');
+  });
 });

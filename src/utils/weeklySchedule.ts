@@ -84,7 +84,7 @@ export function getMondayOfWeek(referenceDate: Date | number = new Date()): Date
 
 export function buildWeekScheduleOverview(
   program: WorkoutProgram | null | undefined,
-  sessions: Pick<WorkoutSession, 'date'>[],
+  sessions: Pick<WorkoutSession, 'date' | 'programId' | 'dayId'>[],
   cardioLogs: Pick<CardioLog, 'date'>[] = [],
   referenceDate: Date | number = new Date(),
 ): WeekScheduleOverview {
@@ -94,7 +94,8 @@ export function buildWeekScheduleOverview(
 
   const sessionDateKeys = new Set<string>();
   for (const s of sessions) {
-    if (s.date && !Number.isNaN(s.date)) {
+    if (s.date && Number.isFinite(s.date) && program && s.programId === program.id &&
+        resolveScheduledDayForDate(program, s.date)?.id === s.dayId) {
       sessionDateKeys.add(toLocalDateKey(s.date));
     }
   }

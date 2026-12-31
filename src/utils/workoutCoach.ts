@@ -27,6 +27,7 @@ import {
   calculateEstimated1RM,
   DEFAULT_PLATES,
   formatEffortLabel,
+  getSetType,
   isWarmupSet,
   isWorkingSet,
   resolveBarbellWeight,
@@ -45,11 +46,13 @@ import {
 } from './gymInventory';
 import { getSmallestWeightIncrement, roundToIncrement } from './warmupGenerator';
 import {
+  hasCompletedWorkingLoad,
   liftResponse,
   progressionProfile,
   type ProgressionPlateau,
   type ProgressionProfile,
 } from './progressionProfile';
+import { exerciseHistoryEntry, usesGymSpecificLoads } from './workoutHistory';
 
 export type CoachStatus =
   | 'deload_day'
@@ -429,7 +432,35 @@ function roundDurationSeconds(value: number): number {
   return Math.max(5, Math.round(value / 5) * 5);
 }
 
+function coachHistory(exercise: Exercise, settings: AppSettings | null): Exercise['history'] {
+  const logged = getExerciseTrackingMode(exercise) === 'weight_reps'
+    ? exercise.history.filter((entry) => entry.sets.some(set =>
+      !isWarmupSet(set) && (set.completed || (set.rpe ?? 0) > 0),
+    ))
+    : exercise.history;
+  if (!usesGymSpecificLoads(exercise) || !logged.some(entry => entry.gymId)) return logged;
+  const gymId = hasExplicitGymInventory(settings)
+    ? resolveActiveGym(settings).id
+    : settings?.activeGymId ?? logged.at(-1)?.gymId;
+  return logged.filter((entry) => entry.gymId === gymId);
+}
+
+function prescribedHoldDuration(set: Set | undefined, exercise: Exercise, settings: AppSettings | null): number | undefined {
+  const duration = set?.duration;
+  if (duration && Number.isFinite(duration) && duration > 0 &&
+      (exercise.generatedTimedTarget || !settings?.smartSuggestions)) return duration;
+}
+
 export function evaluateExerciseCoach(
+  ex: Exercise,
+  isDeload: boolean,
+  settings: AppSettings | null,
+  context?: SmartCoachContext,
+): CoachEvaluation {
+  return evaluateCoach({ ...ex, history: coachHistory(ex, settings) }, isDeload, settings, context);
+}
+
+function evaluateCoach(
   ex: Exercise,
   isDeload: boolean,
   settings: AppSettings | null,
@@ -437,10 +468,8 @@ export function evaluateExerciseCoach(
 ): CoachEvaluation {
   const base = evaluateBaseCoach(ex, isDeload, settings, context);
   if (!settings?.smartSuggestions || base.trackingMode !== 'weight_reps') return base;
-  const last = ex.history.at(-1)?.sets.filter(isWorkingSet) ?? [];
-  const reference = last[0];
-  if (!reference || !Number.isFinite(reference.weight) || reference.weight <= 0 ||
-      (reference.setType && reference.setType !== 'working')) return base;
+  const reference = ex.history.at(-1)?.sets.find(hasCompletedWorkingLoad);
+  if (!reference) return base;
   const profile = progressionProfile(ex.history);
   const personalized = profile ? evaluateProfileCoach(base, profile, reference, ex, settings, context) : base;
   const response = liftResponse(ex.history);
@@ -600,9 +629,12 @@ function evaluateBaseCoach(
   const fallbackSet = plannedWorkingSets[0] ?? ex.sets[0];
   const refSet = lastWorkingSets[0] ?? fallbackSet;
   const targetWeight = refSet?.weight || 0;
-  const suggestedReps = context?.previewGenerated ? ex.sets.find(isWorkingSet)?.coachTarget?.reps : undefined;
+  const suggestedReps = context?.previewGenerated
+    ? ex.sets.find((set) => getSetType(set) === 'working')?.coachTarget?.reps
+    : undefined;
   const targetReps = suggestedReps || fallbackSet?.reps || refSet?.reps || 8;
-  const targetDuration = refSet?.duration ?? fallbackSet?.duration ?? 45;
+  const explicitHold = trackingMode === 'timed' ? prescribedHoldDuration(fallbackSet, ex, settings) : undefined;
+  const targetDuration = explicitHold ?? refSet?.duration ?? fallbackSet?.duration ?? 45;
 
   const mesocycleDeload = Boolean(
     context?.mesocycle &&
@@ -679,6 +711,20 @@ function evaluateBaseCoach(
       deloadReductionPct: 0,
       avgRecentRpe: null,
       rationale: 'No prior logs yet — build a clean technical baseline.',
+    };
+  }
+
+  if (explicitHold !== undefined) {
+    return {
+      ...baseFields,
+      status: 'maintain',
+      progressionKind: 'hold',
+      weightMultiplier: 1,
+      weightModifier: 0,
+      consecutiveFails: 0,
+      deloadReductionPct: 0,
+      avgRecentRpe: null,
+      rationale: 'Follow the prescribed hold duration.',
     };
   }
 
@@ -1048,9 +1094,9 @@ export function computeSmartSets(
   context?: SmartCoachContext,
 ): Set[] {
   let newSets = [...ex.sets];
-  const history = ex.history;
+  const history = coachHistory(ex, settings);
   const lastSession = history[history.length - 1];
-  const evaluation = evaluateExerciseCoach(ex, isDeload, settings, context);
+  const evaluation = evaluateCoach({ ...ex, history }, isDeload, settings, context);
   const mode = evaluation.trackingMode;
 
   if (evaluation.status === 'deload_day') {
@@ -1059,7 +1105,7 @@ export function computeSmartSets(
       newSets = newSets.map((s, i) => {
         const ls = baseSession.sets[i] || baseSession.sets[baseSession.sets.length - 1];
         if (mode === 'timed') {
-          const baseDuration = ls.duration ?? s.duration ?? 45;
+          const baseDuration = prescribedHoldDuration(s, ex, settings) ?? ls.duration ?? s.duration ?? 45;
           return {
             ...s,
             id: s.id || generateId(),
@@ -1093,6 +1139,8 @@ export function computeSmartSets(
   } else if (lastSession && lastSession.sets.length > 0) {
     const lastWarmups = lastSession.sets.filter(isWarmupSet);
     const lastWorking = lastSession.sets.filter(isWorkingSet);
+    const firstOrdinary = newSets.findIndex((set) => getSetType(set) === 'working');
+    const priorOrdinary = lastWorking.find(hasCompletedWorkingLoad);
     let warmupIdx = 0;
     let workingIdx = 0;
 
@@ -1106,7 +1154,7 @@ export function computeSmartSets(
           weight: prevWarmup?.weight ?? s.weight,
           reps: s.reps,
           ...(mode === 'timed'
-            ? { duration: prevWarmup?.duration ?? s.duration ?? 30 }
+            ? { duration: prescribedHoldDuration(s, ex, settings) ?? prevWarmup?.duration ?? s.duration ?? 30 }
             : {}),
           completed: false,
           setType: 'warmup',
@@ -1136,14 +1184,16 @@ export function computeSmartSets(
           id: s.id || generateId(),
           weight: ls.weight ?? s.weight,
           reps: s.reps,
-          duration: nextDuration,
+          duration: prescribedHoldDuration(s, ex, settings) ?? nextDuration,
           completed: false,
           rpe: undefined,
         };
       }
 
       const newWeight = computeExerciseTargetLoad(ls.weight, ex, settings, evaluation);
-      const nextReps = nextWorkingReps(evaluation, ls, s.reps, workingIdx === 1);
+      const firstWorking = i === firstOrdinary;
+      const repReference = firstWorking && evaluation.firstWorkingRepsModifier ? priorOrdinary : ls;
+      const nextReps = nextWorkingReps(evaluation, repReference, s.reps, firstWorking);
 
       return {
         ...s,
@@ -1166,7 +1216,7 @@ export function computeSmartSets(
   const track = settings?.smartSuggestions && mode === 'weight_reps' &&
     ['overload', 'maintain', 'retry'].includes(evaluation.status);
   return newSets.map(({ coachTarget: _old, ...set }) => {
-    if (!track || (set.setType && set.setType !== 'working') || !(set.weight > 0 && set.reps > 0)) return set;
+    if (!track || getSetType(set) !== 'working' || !(set.weight > 0 && set.reps > 0)) return set;
     // Keep the suggestion separate from logged performance. Edits and draft recovery preserve it.
     return { ...set, coachTarget: { weight: set.weight, reps: set.reps } };
   });
@@ -1331,9 +1381,12 @@ export function buildPostWorkoutCoachDebrief(
     const priorHistory = (ex.history || []).filter((h) => h.sessionId !== session.id);
     const simulatedEx: Exercise = {
       ...ex,
+      ...(ex.generatedTimedTarget && ex.sets.some(set => set.completed && set.duration)
+        ? { generatedTimedTarget: undefined }
+        : {}),
       history: [
         ...priorHistory,
-        { sessionId: session.id, date: session.date, sets: ex.sets },
+        exerciseHistoryEntry(session, ex.sets),
       ],
     };
 

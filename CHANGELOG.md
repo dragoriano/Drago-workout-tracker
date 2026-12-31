@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [3.3.1] - 2026-12-31
+
+- Sync preserves logged weights and reps when another device rates an older copy. Rating changes and clears follow the exercise through edits. Stale summaries refresh before you retry a rating.
+- Finishing a workout preserves newer program edits and deletions. If a program or day disappears, resume its draft as a standalone workout without replacing a separate Quick Workout draft.
+- Weekly adherence counts only the matching workout from the scheduled program on the scheduled local date. Duplicated and shared programs keep valid weekday assignments, equipment and experience.
+- The coach separates machine history by gym, ignores skipped lifts and late ratings when judging follow-up performance, and compares weights consistently across units. Extra reps go to the first ordinary working set. Analytics suppresses stale plateau alerts after high-rep work.
+- The logger recognizes fixed-bar requirements at dumbbell-only gyms and honors generated hold durations on first start.
+
 ## [3.3.0] - 2026-12-31
 
 - Build a program from Workouts or the Home coaching dashboard. Choose your goal, equipment, experience, training frequency and time per workout. Review the schedule, working sets, duration estimates and any gaps caused by joint flags before saving a separate paused program.

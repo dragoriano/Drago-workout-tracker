@@ -115,9 +115,34 @@ export async function retryFailedOpen() {
 }
 
 export async function clearWorkoutRating(id: string) {
+  await initializeAccount(uid, async () => false);
   const session = await db.getSession(id);
   if (!session) throw new Error('Workout fixture is missing');
   await db.rateCoachTarget(id, 'squat', undefined, session.updatedAt);
+}
+
+export async function editLoggedSet(id: string) {
+  const original = await db.getSession(id);
+  if (!original) throw new Error('Workout fixture is missing');
+  const edited = structuredClone(original);
+  Object.assign(edited.exercisesSnapshot[0].sets[0], { weight: 210, reps: 6 });
+  edited.totalVolume = 1260;
+  await db.editSession(edited, original);
+}
+
+export async function checkConcurrentFinish() {
+  const original = await db.getProgram('pc');
+  const workout = await db.getSession('pc');
+  if (!original || !workout) throw new Error('Missing concurrent finish fixture');
+  const session = { ...workout, programId: 'pc', dayId: original.days[0].id };
+  const proposed = { ...original, updatedAt: original.updatedAt + 10 };
+  await db.saveProgram({ ...original, name: 'Edited elsewhere', updatedAt: original.updatedAt + 1 });
+  await db.finishWorkout({ ...session, id: 'first' }, proposed, [], original.updatedAt);
+  const keptEdit = (await db.getProgram('pc'))?.name === 'Edited elsewhere';
+  await db.deleteProgram('pc');
+  await db.finishWorkout({ ...session, id: 'second' }, proposed, [], original.updatedAt);
+  return { keptEdit, keptDeletion: !(await db.getProgram('pc')),
+    savedBoth: Boolean(await db.getSession('first') && await db.getSession('second')) };
 }
 
 export async function snapshot() {

@@ -56,6 +56,18 @@ describe('detectLiftPlateaus', () => {
     rows[2].exercisesSnapshot![0].sets[0].rpe = 8;
     assert.deepEqual(detectLiftPlateaus(rows), []);
   });
+
+  it('ends a plateau sequence when a later completed working exposure exceeds the rep cutoff', () => {
+    const plateau = [15, 10, 5].map(n => makeWeightedSession(String(n), n, 'Bench Press', 60, 8));
+    const newer = makeWeightedSession('newer', 2, 'Bench Press', 60, 13);
+    assert.equal(detectLiftPlateaus(plateau, { now: NOW }).length, 1);
+    assert.deepEqual(detectLiftPlateaus([...plateau, newer], { now: NOW }), []);
+    const subsequent = makeWeightedSession('subsequent', 0, 'Bench Press', 60, 8);
+    assert.deepEqual(detectLiftPlateaus([...plateau, newer, subsequent], { now: NOW }), []);
+    newer.exercisesSnapshot![0].sets[0].completed = false;
+    assert.equal(detectLiftPlateaus([...plateau, newer], { now: NOW }).length, 1);
+  });
+
   it('flags exercises stalled across 3+ sessions while ignoring progressing lifts', () => {
     const sessions = [
       // Bench stuck at 100x5 across 3 sessions

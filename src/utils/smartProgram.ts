@@ -146,7 +146,7 @@ function pickExercise(movement: Movement, options: SmartProgramOptions, used: Re
     if (candidate.needsFixedBar && options.equipmentProfile !== 'calisthenics' && options.equipmentProfile !== 'full_gym') return [];
     if (candidate.avoidWith?.some((joint) => options.flaggedJoints?.includes(joint))) return [];
     if (options.equipmentProfile === 'dumbbells_only' && equipment !== 'Bodyweight' && equipment !== 'Dumbbell') return [];
-    if (!isExerciseCompatibleWithProfile(candidate.name, options.equipmentProfile, equipment)
+    if (!isExerciseCompatibleWithProfile(candidate.name, options.equipmentProfile, equipment, candidate.needsFixedBar)
       || evaluateExerciseJointRisk(candidate.name, options.flaggedJoints, equipment)) return [];
     return [{ candidate, metadata, equipment }];
   });
@@ -169,6 +169,8 @@ function planExercise(pick: NonNullable<ReturnType<typeof pickExercise>>, option
   const setLimit = beginner ? 2 : options.experienceLevel === 'pro' && main && options.daysPerWeek < 4 ? 4 : 3;
   const exercise: Exercise = {
     id: generateId(), name: metadata.name, equipment, trackingMode,
+    ...(candidate.needsFixedBar ? { needsFixedBar: true } : {}),
+    ...(trackingMode === 'timed' ? { generatedTimedTarget: true } : {}),
     muscleGroup: [...metadata.muscleGroups], primaryMuscle: metadata.primaryMuscle,
     secondaryMuscles: [...metadata.secondaryMuscles],
     notes: [candidate.perSide && 'Reps per side.', candidate.notes].filter(Boolean).join(' '),

@@ -11,6 +11,7 @@ import type {
   WorkoutSession,
 } from '../types';
 import { getEditTimestamp } from './editTimestamp';
+import { mergeWorkoutRatings, workoutVersion } from './coachFeedback';
 
 export type SyncStoreName =
   | 'programs'
@@ -121,9 +122,23 @@ export function mergeCollectionsByKey<T>(
   return Array.from(byKey.values(), ({ item }) => item);
 }
 
-/**
- * Performs bidirectional timestamp-aware merge across all backed-up IndexedDB stores.
- */
+function mergeSessions(local: WorkoutSession[], remote: WorkoutSession[], tombstones: SyncTombstoneMap) {
+  const byId = new Map<string, WorkoutSession>();
+  for (const row of [...local, ...remote]) {
+    const deleted = tombstones[makeTombstoneKey('sessions', row.id)] ?? 0;
+    if (!row.id || (deleted > 0 && deleted >= workoutVersion(row))) continue;
+    const prior = byId.get(row.id);
+    if (!prior) {
+      byId.set(row.id, row);
+      continue;
+    }
+    const newer = isNewer(row, prior, workoutVersion(row), workoutVersion(prior));
+    byId.set(row.id, newer ? mergeWorkoutRatings(row, prior) : mergeWorkoutRatings(prior, row));
+  }
+  return [...byId.values()];
+}
+
+/** Performs bidirectional timestamp-aware merge across all backed-up IndexedDB stores. */
 export function mergeBackupPayloads(
   local: SyncBackupPayload,
   remote: SyncBackupPayload | null | undefined,
@@ -150,14 +165,7 @@ export function mergeBackupPayloads(
       'programs',
       mergedTombstones,
     ),
-    sessions: mergeCollectionsByKey(
-      local.sessions || [],
-      safeRemote.sessions || [],
-      (s) => s.id,
-      getEditTimestamp,
-      'sessions',
-      mergedTombstones,
-    ),
+    sessions: mergeSessions(local.sessions ?? [], safeRemote.sessions ?? [], mergedTombstones),
     goals: mergeCollectionsByKey(
       local.goals || [],
       safeRemote.goals || [],

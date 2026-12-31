@@ -23,6 +23,7 @@ import {
   EXPERIENCE_LEVEL_META,
 } from '../../utils/programBlueprints';
 import { generateWorkoutDays } from '../../utils/workoutGenerator';
+import { duplicateProgram } from '../../utils/programShare';
 import { PullToRefresh } from '../../components/ui/PullToRefresh';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
@@ -179,24 +180,7 @@ export function WorkoutsPage() {
   };
 
   const handleDuplicateProgram = async (program: WorkoutProgram) => {
-    const newProgram: WorkoutProgram = {
-      ...program,
-      id: generateId(),
-      name: `${program.name} (Copy)`,
-      status: 'paused',
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-      days: program.days.map((day) => ({
-        ...day,
-        id: generateId(),
-        exercises: day.exercises.map((ex) => ({
-          ...ex,
-          id: generateId(),
-          sets: ex.sets.map((set) => ({ ...set, id: generateId() })),
-        })),
-      })),
-    };
-    await storeSaveProgram(newProgram);
+    await storeSaveProgram(duplicateProgram(program));
   };
 
   const closeAllModals = () => {

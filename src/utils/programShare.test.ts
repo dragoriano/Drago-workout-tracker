@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 import type { WorkoutProgram } from '../types/index.ts';
 import {
   decodeProgramSharePayload,
+  duplicateProgram,
   encodeProgramShareCode,
   encodeProgramsShareCode,
   formatProgramPlainText,
   prepareImportedProgram,
 } from './programShare.ts';
+import { generateSmartProgram } from './smartProgram.ts';
 
 const SAMPLE_PROGRAM: WorkoutProgram = {
   id: 'prog-orig',
@@ -31,6 +33,7 @@ const SAMPLE_PROGRAM: WorkoutProgram = {
           secondaryMuscles: ['Biceps'],
           muscleGroup: ['Lats', 'Biceps'],
           trackingMode: 'bodyweight_reps',
+          needsFixedBar: true,
           supersetId: 'sup-a',
           supersetOrder: 0,
           notes: 'Chest to bar',
@@ -43,7 +46,10 @@ const SAMPLE_PROGRAM: WorkoutProgram = {
               sets: [{ id: 'hs-1', weight: 10, reps: 8, completed: true }],
             },
           ],
-          sets: [{ id: 's-1', weight: 10, reps: 8, completed: true }],
+          sets: [{
+            id: 's-1', weight: 10, reps: 8, completed: true,
+            coachTarget: { weight: 10, reps: 8, feedback: 'helpful' },
+          }],
         },
         {
           id: 'ex-2',
@@ -51,6 +57,7 @@ const SAMPLE_PROGRAM: WorkoutProgram = {
           primaryMuscle: 'Abdominals',
           secondaryMuscles: [],
           trackingMode: 'timed',
+          generatedTimedTarget: true,
           supersetId: 'sup-a',
           supersetOrder: 1,
           notes: '',
@@ -90,10 +97,30 @@ describe('programShare encode/decode roundtrip', () => {
     assert.equal(prog.name, 'Upper Lower Power');
     assert.equal(prog.days[0].exercises[0].history.length, 0);
     assert.equal(prog.days[0].exercises[0].trackingMode, 'bodyweight_reps');
+    assert.equal(prog.days[0].exercises[0].needsFixedBar, true);
     assert.equal(prog.days[0].exercises[0].sets[0].completed, false);
+    assert.equal(prog.days[0].exercises[0].sets[0].coachTarget, undefined);
     assert.equal(prog.days[0].exercises[1].trackingMode, 'timed');
+    assert.equal(prog.days[0].exercises[1].generatedTimedTarget, true);
     assert.equal(prog.days[0].exercises[1].sets[0].duration, 45);
     assert.equal(prog.days[0].exercises[0].supersetId, prog.days[0].exercises[1].supersetId);
+  });
+
+  it('shares generated plan metadata and pins in both single and multi-program codes', async () => {
+    const { program } = generateSmartProgram({
+      goal: 'Muscle Building', equipmentProfile: 'dumbbells_only',
+      experienceLevel: 'pro', daysPerWeek: 3, minutes: 30,
+    });
+    assert.ok(program);
+    const encodings = await Promise.all([encodeProgramShareCode(program), encodeProgramsShareCode([program])]);
+    for (const { code } of encodings) {
+      const { programs } = await decodeProgramSharePayload(code);
+      const imported = prepareImportedProgram(programs[0]);
+      assert.equal(imported.experienceLevel, 'pro');
+      assert.equal(imported.equipmentProfile, 'dumbbells_only');
+      assert.deepEqual(imported.weekdaySchedule, { 1: imported.days[0].id, 3: imported.days[1].id, 5: imported.days[2].id });
+      assert.ok(imported.days.every((day, index) => day.id !== program.days[index].id));
+    }
   });
 
   it('decodes legacy multi-program DRG2 payloads and plain JSON payloads', async () => {
@@ -131,6 +158,40 @@ describe('prepareImportedProgram & formatProgramPlainText', () => {
     assert.equal(ex1.supersetId, ex2.supersetId);
     assert.equal(ex2.supersetOrder, 1);
     assert.equal(ex1.sets[0].completed, false);
+    assert.equal(ex1.sets[0].coachTarget, undefined);
+    assert.equal(ex1.needsFixedBar, true);
+    assert.equal(ex2.generatedTimedTarget, true);
+  });
+
+  it('ignores invalid imported metadata and keeps only pins that match a copied day', async () => {
+    const raw = structuredClone({
+      ...SAMPLE_PROGRAM, experienceLevel: 'unknown', equipmentProfile: 1,
+      weekdaySchedule: { 1: 'day-1', 2: 'missing-day', 3: 1, 7: 'day-1' },
+    });
+    const { programs } = await decodeProgramSharePayload(JSON.stringify(raw));
+    const imported = prepareImportedProgram(programs[0]);
+    assert.equal(imported.experienceLevel, undefined);
+    assert.equal(imported.equipmentProfile, undefined);
+    assert.deepEqual(imported.weekdaySchedule, { 1: imported.days[0].id });
+  });
+
+  it('duplicates valid weekday pins onto fresh day IDs and resets the copied training record', () => {
+    const original: WorkoutProgram = {
+      ...SAMPLE_PROGRAM, experienceLevel: 'pro', equipmentProfile: 'full_gym',
+      weekdaySchedule: { 1: 'day-1', 5: 'day-1', 6: 'missing-day' },
+    };
+    const copy = duplicateProgram(original);
+    assert.equal(copy.name, `${original.name} (Copy)`);
+    assert.equal(copy.status, 'paused');
+    assert.notEqual(copy.days[0].id, original.days[0].id);
+    assert.deepEqual(copy.weekdaySchedule, { 1: copy.days[0].id, 5: copy.days[0].id });
+    assert.equal(copy.experienceLevel, original.experienceLevel);
+    assert.equal(copy.equipmentProfile, original.equipmentProfile);
+    const copiedExercise = copy.days[0].exercises[0];
+    assert.deepEqual(copiedExercise.history, []);
+    assert.equal(copiedExercise.sets[0].completed, false);
+    assert.equal(copiedExercise.sets[0].coachTarget, undefined);
+    assert.equal(original.days[0].exercises[0].sets[0].coachTarget?.feedback, 'helpful');
   });
 
   it('formats a readable plain-text program summary', () => {

@@ -417,16 +417,18 @@ try {
 
   // 7. Abort after both writes succeed but before commit. Neither row should survive.
   await client.eval(`(() => {
-    const put = IDBObjectStore.prototype.put;
     window.sessionWriteAttempts = 0;
-    IDBObjectStore.prototype.put = function (...args) {
-      const request = put.apply(this, args);
-      if (this.name === 'sessions') window.sessionWriteAttempts++;
-      if (this.name === 'programs' && window.sessionWriteAttempts === 1) {
-        request.addEventListener('success', () => this.transaction.abort(), { once: true });
-      }
-      return request;
-    };
+    for (const method of ['put', 'add']) {
+      const write = IDBObjectStore.prototype[method];
+      IDBObjectStore.prototype[method] = function (...args) {
+        const request = write.apply(this, args);
+        if (this.name === 'sessions') window.sessionWriteAttempts++;
+        if (this.name === 'programs' && window.sessionWriteAttempts === 1) {
+          request.addEventListener('success', () => this.transaction.abort(), { once: true });
+        }
+        return request;
+      };
+    }
   })()`);
   await clickWhenReady(button('Finish Workout'), 'open finish workout confirmation');
   await clickWhenReady(
@@ -1017,7 +1019,10 @@ try {
   const rating = (label) => button(label, feedbackSection);
   const savedRating = async () => {
     const row = (await readStore('sessions')).find(session => session.id === coached.id);
-    const { feedback, ...target } = row.exercisesSnapshot[0].sets[0].coachTarget;
+    const { feedback, feedbackAt, ...target } = row.exercisesSnapshot[0].sets[0].coachTarget;
+    assertTrue(feedbackAt === row.updatedAt && row.workoutUpdatedAt === coached.updatedAt,
+      'Rating changes have a timestamp independent of the logged workout');
+    delete row.workoutUpdatedAt;
     const expected = structuredClone(coached);
     expected.updatedAt = row.updatedAt;
     row.exercisesSnapshot[0].sets[0].coachTarget = target;
@@ -1452,6 +1457,29 @@ try {
   const openGenerated = `[...document.querySelectorAll('#smart-builder a')].find(a => a.textContent.trim() === 'Open program')`;
   await clickWhenReady(openGenerated, 'open the generated program');
   await waitForUI(`location.pathname === ${JSON.stringify(RAW_BASE + '/workout/' + generated.id)}`, 'generated program route');
+  await waitForUI("document.body.innerText.includes('0/3 scheduled workouts')", 'new plan excludes other programs from adherence');
+  await assertNoOverflow('generated program schedule');
+  // A deleted program's draft must be recoverable without overwriting a separate freestyle session.
+  const missingProgramKey = 'dragoriano_session_removed-program_removed-day';
+  const orphan = JSON.stringify({ startTime: Date.now(), weightUnit: 'kg', workoutName: 'Recovered legs',
+    exercises: [{ ...legExercise, sets: legExercise.sets.map((s, i) => ({ ...s, completed: i === 0 })) }] });
+  const freeKey = 'dragoriano_session_freestyle';
+  const existingFree = JSON.stringify({ startTime: Date.now() - 360000, weightUnit: 'kg', exercises: [chestExercise] });
+  await client.eval(`localStorage.setItem('${freeKey}', ${JSON.stringify(existingFree)});
+    localStorage.setItem('${missingProgramKey}', ${JSON.stringify(orphan)})`);
+  await navigateAndWait('/');
+  await clickWhenReady(button('Resume'), 'open missing program draft');
+  await clickWhenReady(button('Keep draft'), 'cancel draft recovery');
+  assertTrue(await client.eval(`localStorage.getItem('${missingProgramKey}')`) === orphan, 'Cancel preserves original draft');
+  await clickWhenReady(button('Resume'), 'retry draft recovery');
+  await clickWhenReady(button('Resume standalone'), 'recover standalone workout');
+  await waitForUI("location.search.includes('recovered=') && document.body.innerText.includes('Leg Extension')", 'recovered sets');
+  await clickWhenReady(button('Finish Workout'), 'finish recovered workout');
+  await clickWhenReady(button('Finish'), 'save recovered workout');
+  await waitForUI("location.pathname.includes('/workout/summary/')", 'recovered workout saved');
+  const recovered = (await readStore('sessions')).find(row => row.workoutName === 'Recovered legs');
+  assertTrue(recovered?.exercisesSnapshot[0].sets[0].completed &&
+    await client.eval(`localStorage.getItem('${freeKey}')`) === existingFree, 'Recovered logged set and separate freestyle draft survive');
 
   const consoleErrors = client.events.filter(
     (e) => e.method === 'Runtime.consoleAPICalled' && e.params?.type === 'error',

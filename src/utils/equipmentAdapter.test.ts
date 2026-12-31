@@ -27,6 +27,20 @@ describe('equipmentAdapter', () => {
     assert.equal(isExerciseCompatibleWithProfile('Barbell Back Squat', 'home_gym'), true);
   });
 
+  it('rejects fixed-bar replacements in dumbbells-only gyms and recognizes existing plans', () => {
+    const lift: Exercise = {
+      id: 'pull', name: 'Scapular Pull-Up', equipment: 'Bodyweight', primaryMuscle: 'Lats',
+      notes: '', sets: [], history: [], restTimerConfig: 90, lastUpdated: 1000,
+    };
+    const pullUp = { name: 'Pull-Up', primaryMuscle: 'Lats', secondaryMuscles: [], muscleGroups: ['Lats'] };
+    const row = { ...pullUp, name: 'Single Arm Dumbbell Row' };
+    const mismatches = findEquipmentMismatches([lift], 'dumbbells_only', [pullUp, row]);
+    assert.equal(mismatches[0].exercise.id, lift.id);
+    assert.equal(mismatches[0].replacement?.name, row.name);
+    assert.equal(isExerciseCompatibleWithProfile('Custom Hang', 'dumbbells_only', 'Bodyweight', true), false);
+    assert.equal(isExerciseCompatibleWithProfile('Custom Hang', 'calisthenics', 'Bodyweight', true), true);
+  });
+
   it('finds mismatches and suggests joint-safe compatible swaps', () => {
     const exercises: Exercise[] = [
       {

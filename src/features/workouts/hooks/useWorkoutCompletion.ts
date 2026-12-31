@@ -34,6 +34,7 @@ export function useWorkoutCompletion({
   const [showFinishConfirm, setShowFinishConfirm] = useState(false);
   const pendingSessionId = useRef<string | null>(null);
   const [isFinishing, setIsFinishing] = useState(false);
+  const openedVersion = useRef(program?.updatedAt);
   const finishNavTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => () => {
@@ -74,8 +75,11 @@ export function useWorkoutCompletion({
       let updatedProgram: WorkoutProgram | undefined;
       if (program && day) {
         // The recorded session owns its recommendations. The next workout gets a fresh prescription.
-        const templates = updatedExercises.map(ex => ({
-          ...ex, sets: ex.sets.map(({ coachTarget, ...set }) => set),
+        const templates = updatedExercises.map(({ generatedTimedTarget, ...ex }) => ({
+          ...ex,
+          ...(generatedTimedTarget && !ex.sets.some(s => s.completed && s.duration) &&
+            { generatedTimedTarget: true }),
+          sets: ex.sets.map(({ coachTarget, ...set }) => set),
         }));
         updatedProgram = {
           ...program,
@@ -90,7 +94,10 @@ export function useWorkoutCompletion({
         updatedProgram = buildProgramFromFreestyle(finalTitle, exercises, hasActiveProgram ? 'paused' : 'active');
       }
 
-      await useAppStore.getState().finishWorkout(session, updatedProgram, pendingReviewIds);
+      // A resumed draft can predate the program loaded on this page.
+      const expectedVersion = openedVersion.current !== undefined && openedVersion.current <= startTime
+        ? openedVersion.current : undefined;
+      await useAppStore.getState().finishWorkout(session, updatedProgram, pendingReviewIds, expectedVersion);
     } catch (error) {
       isFinishingRef.current = false;
       setIsFinishing(false);

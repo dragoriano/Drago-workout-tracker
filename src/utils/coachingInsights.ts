@@ -1,7 +1,8 @@
 import { differenceInCalendarDays } from 'date-fns';
 import type { Goal, WorkoutSession, Exercise } from '../types';
 import { getExerciseTrackingMode, supportsEstimated1RM } from './exerciseModes';
-import { getBestSet1RM, type WeightUnit } from './strength';
+import { getBestSet1RM, getSetType, type WeightUnit } from './strength';
+import { hasCompletedWorkingLoad } from './progressionProfile';
 import {
   STRENGTH_TIER_LABELS,
   convertWeight,
@@ -55,9 +56,12 @@ function collectExerciseSeries(
     const sessionBests = new Map<string, ExercisePoint>();
     for (const ex of s.exercisesSnapshot || []) {
       if (!supportsEstimated1RM(getExerciseTrackingMode(ex))) continue;
-      const work = plateauOnly ? ex.sets.filter(set => (!set.setType || set.setType === 'working') && set.reps <= 12) : ex.sets;
+      const working = plateauOnly ? ex.sets.filter(set => getSetType(set) === 'working') : ex.sets;
+      const work = plateauOnly ? working.filter(set => set.reps <= 12) : working;
       const best = getBestSet1RM(work);
-      if (!best || best.e1rm <= 0) continue;
+      const hasEstimate = best && best.e1rm > 0;
+      // Keep a break in the plateau series when real work falls outside the rep cap.
+      if (!hasEstimate && !(plateauOnly && working.some(hasCompletedWorkingLoad))) continue;
 
       const key = ex.name.toLowerCase().trim();
       let entry = byKey.get(key);
@@ -67,10 +71,10 @@ function collectExerciseSeries(
       } else {
         entry.displayName = ex.name;
       }
-      const e1rm = Math.round(convertWeight(best.e1rm, s.weightUnit ?? unit, unit) * 10) / 10;
-      if ((sessionBests.get(key)?.e1rm ?? 0) >= e1rm) continue;
-      const effort = work.find(set => set.completed && set.weight === best.weight && set.reps === best.reps)?.rpe;
-      sessionBests.set(key, { date: s.date, e1rm, effort, reps: best.reps, equipment: ex.equipment, gymId: s.gymId });
+      const e1rm = hasEstimate ? Math.round(convertWeight(best.e1rm, s.weightUnit ?? unit, unit) * 10) / 10 : 0;
+      if ((sessionBests.get(key)?.e1rm ?? -1) >= e1rm) continue;
+      const effort = best && work.find(set => set.completed && set.weight === best.weight && set.reps === best.reps)?.rpe;
+      sessionBests.set(key, { date: s.date, e1rm, effort: effort ?? undefined, reps: best?.reps, equipment: ex.equipment, gymId: s.gymId });
     }
     for (const [key, point] of sessionBests) byKey.get(key)!.points.push(point);
   }
@@ -99,7 +103,7 @@ export function detectLiftPlateaus(
     const tail = entry.points.slice(-minSessions);
     if (tail.some((point, i) => {
       const gap = i ? differenceInCalendarDays(point.date, tail[i - 1].date) : 1;
-      return gap < 1 || gap >= 21 || point.equipment !== last.equipment || point.gymId !== last.gymId;
+      return point.e1rm <= 0 || gap < 1 || gap >= 21 || point.equipment !== last.equipment || point.gymId !== last.gymId;
     })) continue;
     const recent3 = tail.slice(-3);
     if (differenceInCalendarDays(last.date, recent3[0].date) < 7) continue;

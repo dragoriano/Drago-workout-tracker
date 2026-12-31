@@ -50,11 +50,14 @@ export const WeeklyScheduleCard: React.FC<WeeklyScheduleCardProps> = ({
           </span>
           <div className="min-w-0">
             <h3 className="text-sm font-extrabold text-content leading-tight">Weekly Schedule</h3>
-            <p className="text-[11px] text-muted truncate tabular-nums">
+            <p className="text-[11px] text-muted tabular-nums">
               {overview.plannedCount > 0
-                ? `${overview.completedPlannedCount}/${overview.plannedCount} planned · ${overview.adherencePct}% adherence`
+                ? `${overview.completedPlannedCount}/${overview.plannedCount} scheduled workouts · ${overview.adherencePct}% adherence`
                 : 'Pin days to automate Today’s workout & reminders'}
             </p>
+            {overview.plannedCount > 0 && (
+              <p className="text-[11px] text-muted">Complete this program’s workout on its scheduled day to count.</p>
+            )}
           </div>
         </div>
         <button

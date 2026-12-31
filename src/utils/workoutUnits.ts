@@ -27,7 +27,9 @@ export function exerciseInUnit(exercise: Exercise, from: WeightUnit, to: WeightU
   return {
     ...exercise,
     sets: exercise.sets?.map(convertSet),
-    history: exercise.history?.map((entry) => ({ ...entry, sets: entry.sets?.map(convertSet) })),
+    history: exercise.history?.map((entry) => ({
+      ...entry, ...(entry.weightUnit && { weightUnit: to }), sets: entry.sets?.map(convertSet),
+    })),
   };
 }
 

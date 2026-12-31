@@ -2,9 +2,8 @@ import type { Exercise, WorkoutProgram } from '../types';
 
 export interface ActiveWorkoutDraftSummary {
   cacheKey: string;
-  route: string;
+  route: string | null;
   title: string;
-  isFreestyle: boolean;
   startTime: number;
   elapsedMinutes: number;
   exerciseCount: number;
@@ -13,6 +12,8 @@ export interface ActiveWorkoutDraftSummary {
 }
 
 const SESSION_PREFIX = 'dragoriano_session_';
+const FREESTYLE_KEY = `${SESSION_PREFIX}freestyle`;
+const RECOVERED_PREFIX = `${SESSION_PREFIX}recovered:`;
 const MAX_DRAFT_AGE_MS = 16 * 60 * 60 * 1000;
 
 export interface WorkoutDraft {
@@ -84,6 +85,70 @@ export function tagLegacyDraftUnits(storage: StorageLike, weightUnit: 'kg' | 'lb
   }
 }
 
+function findDraftProgramDay(cacheKey: string, programs: readonly WorkoutProgram[]) {
+  const suffix = cacheKey.slice(SESSION_PREFIX.length);
+  for (const program of programs) {
+    const prefix = `${program.id}_`;
+    if (!suffix.startsWith(prefix)) continue;
+    const day = program.days.find((item) => item.id === suffix.slice(prefix.length));
+    if (day) return { day, route: `/workout/${program.id}/${day.id}` };
+  }
+  return null;
+}
+
+function recoveredWorkoutRoute(id: string) {
+  return `/quick-workout?recovered=${encodeURIComponent(id)}`;
+}
+
+function recoveredWorkoutId(cacheKey: string, startTime: number) {
+  return `${startTime}:${cacheKey.slice(SESSION_PREFIX.length)}`;
+}
+
+export function findRecoveredWorkoutKey(
+  storage: Pick<StorageLike, 'getItem'>,
+  id: string,
+  nowMs = Date.now(),
+): string | null {
+  if (!id) return null;
+  const cacheKey = RECOVERED_PREFIX + id;
+  return parseWorkoutDraft(storage.getItem(cacheKey), nowMs) ? cacheKey : null;
+}
+
+/** Move an orphaned draft into its own standalone slot after the user confirms recovery. */
+export function recoverWorkoutDraft(
+  storage: Pick<StorageLike, 'getItem' | 'setItem' | 'removeItem'>,
+  source: Pick<ActiveWorkoutDraftSummary, 'cacheKey' | 'startTime'>,
+  programs: readonly WorkoutProgram[],
+  nowMs = Date.now(),
+): string | null {
+  const { cacheKey, startTime } = source;
+  if (!cacheKey.startsWith(SESSION_PREFIX) || cacheKey === FREESTYLE_KEY ||
+      cacheKey.startsWith(RECOVERED_PREFIX)) return null;
+
+  const raw = storage.getItem(cacheKey);
+  const draft = parseWorkoutDraft(raw, nowMs);
+  if (draft?.startTime !== startTime) return null;
+
+  const programDay = findDraftProgramDay(cacheKey, programs);
+  if (programDay) return programDay.route;
+
+  const id = recoveredWorkoutId(cacheKey, startTime);
+  const destination = RECOVERED_PREFIX + id;
+  const recovered = serializeWorkoutDraft({
+    ...draft,
+    workoutName: draft.workoutName?.trim() || 'Recovered Workout',
+  });
+  const existing = storage.getItem(destination);
+  if (existing === null) {
+    storage.setItem(destination, recovered);
+  } else if (existing !== recovered) {
+    return null;
+  }
+  // The source is only safe to remove once an exact copy is in the standalone slot.
+  if (storage.getItem(cacheKey) === raw) storage.removeItem(cacheKey);
+  return recoveredWorkoutRoute(id);
+}
+
 /**
  * Scans localStorage for active workout drafts created within the last 16 hours.
  */
@@ -106,33 +171,14 @@ export function findActiveWorkoutDraft(
       const { startTime } = parsed;
       const ageMs = nowMs - startTime;
 
-      const isFreestyle = key === `${SESSION_PREFIX}freestyle`;
-      let route = '/quick-workout';
-      let title = (parsed.workoutName || '').trim() || 'Quick Workout';
-
-      if (!isFreestyle) {
-        const suffix = key.slice(SESSION_PREFIX.length);
-        const matchedProg = programs.find((p) => suffix.startsWith(`${p.id}_`));
-        if (matchedProg) {
-          const dayId = suffix.slice(matchedProg.id.length + 1);
-          const matchedDay = matchedProg.days.find((d) => d.id === dayId);
-          if (matchedDay) {
-            route = `/workout/${matchedProg.id}/${matchedDay.id}`;
-            title = matchedDay.name;
-          } else {
-            continue;
-          }
-        } else {
-          // Fallback split on first underscore when program metadata is unavailable
-          const sep = suffix.indexOf('_');
-          if (sep > 0) {
-            const progId = suffix.slice(0, sep);
-            const dayId = suffix.slice(sep + 1);
-            route = `/workout/${progId}/${dayId}`;
-            title = 'Active Workout';
-          }
-        }
-      }
+      const isFreestyle = key === FREESTYLE_KEY;
+      const isRecovered = key.startsWith(RECOVERED_PREFIX);
+      const programDay = isFreestyle || isRecovered ? null : findDraftProgramDay(key, programs);
+      const route = isFreestyle ? '/quick-workout'
+        : isRecovered ? recoveredWorkoutRoute(key.slice(RECOVERED_PREFIX.length))
+        : programDay?.route ?? null;
+      const title = programDay?.day.name || parsed.workoutName?.trim() ||
+        (isFreestyle ? 'Quick Workout' : isRecovered ? 'Recovered Workout' : 'Active Workout');
 
       const completedSets = parsed.exercises.reduce(
         (sum, ex) => sum + (ex.sets || []).filter((s) => s.completed).length,
@@ -143,12 +189,13 @@ export function findActiveWorkoutDraft(
         0,
       );
 
-      if (!latest || startTime > latest.startTime) {
+      if (!latest || startTime > latest.startTime ||
+          (startTime === latest.startTime && isRecovered &&
+            key === RECOVERED_PREFIX + recoveredWorkoutId(latest.cacheKey, startTime))) {
         latest = {
           cacheKey: key,
           route,
           title,
-          isFreestyle,
           startTime,
           elapsedMinutes: Math.max(0, Math.round(ageMs / 60_000)),
           exerciseCount: parsed.exercises.length,

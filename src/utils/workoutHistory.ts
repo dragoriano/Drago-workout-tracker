@@ -1,4 +1,22 @@
 import type { Exercise, ExerciseHistory, WorkoutSession } from '../types';
+import { classifyExerciseLoadSource } from './gymInventory';
+
+export function usesGymSpecificLoads(exercise: Pick<Exercise, 'name' | 'equipment'>): boolean {
+  const source = classifyExerciseLoadSource(exercise.name, exercise.equipment);
+  return source === 'pin_machine' || source === 'plate_loaded_machine' || source === 'cable';
+}
+
+export function exerciseHistoryEntry(session: WorkoutSession, sets: ExerciseHistory['sets']): ExerciseHistory {
+  const startedAt = session.date - session.duration * 1000;
+  return {
+    sessionId: session.id,
+    date: session.date,
+    ...(session.duration > 0 && startedAt > 0 && { startedAt }),
+    ...(session.gymId && { gymId: session.gymId }),
+    ...(session.weightUnit && { weightUnit: session.weightUnit }),
+    sets,
+  };
+}
 
 /** A completed session only needs the sets logged in that session. */
 export function compactSession(session: WorkoutSession): WorkoutSession {
@@ -33,7 +51,7 @@ export function withExerciseHistory(
       (!entry.equipment || !exercise.equipment || entry.equipment === exercise.equipment),
     );
     if (match) {
-      history.push({ sessionId: session.id, date: session.date, sets: match.sets || [] });
+      history.push(exerciseHistoryEntry(session, match.sets || []));
       seen.add(session.id);
     }
   }
