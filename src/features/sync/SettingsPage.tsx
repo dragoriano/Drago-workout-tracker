@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { ReportBugButton } from '../feedback/ReportBugButton';
 import { 
   ArrowLeft, BellRing, Cloud, Moon, Palette, Sparkles, AlertTriangle, 
   TrendingDown, Download, RefreshCw, Trash2, ChevronRight, X, QrCode, Upload, Camera, ScanLine, Volume2, ShieldAlert, Activity,
@@ -358,7 +359,7 @@ export function SettingsPage() {
             <ArrowLeft size={20} />
           </button>
           <h1 className="text-lg font-extrabold tracking-tight text-content">Settings</h1>
-          <div className="w-10" />
+          <ReportBugButton />
         </div>
 
         <div className="mt-4 space-y-6 px-4">
@@ -537,7 +538,7 @@ export function SettingsPage() {
                       <div className="h-12 w-12 overflow-hidden rounded-full bg-zinc-100 dark:bg-elevated">
                         <img src={user.user_metadata?.avatar_url || `https://ui-avatars.com/api/?name=${user.user_metadata?.full_name || 'User'}`} alt="Profile" className="h-full w-full object-cover" />
                       </div>
-                      <div>
+                      <div data-report-private>
                         <h3 className="font-bold text-content ">{user.user_metadata?.full_name || 'User'}</h3>
                         <p className="text-sm text-muted">{user.email}</p>
                       </div>
@@ -1094,6 +1095,8 @@ export function SettingsPage() {
             <div className="liquid-glass rounded-3xl p-6 text-center">
               <h3 className="font-black text-primary-400 tracking-widest uppercase">Dragoriano</h3>
               <p className="text-sm text-muted mt-1">Workout Tracker v{__APP_VERSION__}</p>
+              <div className="mt-4"><ReportBugButton labeled /></div>
+              <p className="mt-2 text-xs text-muted">Hold the Settings tab or press Alt + Shift + B to report the screen you’re on.</p>
             </div>
           </section>
         </div>

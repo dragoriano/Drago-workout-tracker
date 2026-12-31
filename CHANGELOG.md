@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [2.13.1] - 2026-12-31
+
+- Report a bug from Settings, a workout, its summary or a routing error. Hold the Settings tab to capture the screen you are on, or use Alt + Shift + B.
+- Preview, replace or remove a screenshot before sending. Signed-in users can publish the report text and app details to GitHub Issues. Only the designated owner can open the private screenshot link for 90 days.
+- The server queues reports for GitHub Actions. If offline, you can copy the text and keep logging workouts.
+
 ## [2.13.0] - 2026-12-31
 
 - Smart Coach v4 learns from up to eight recent sessions per weighted lift. After two successful increases it uses their median size, capped by the existing progression and equipment rules. Repeated misses and lighter overrides can lead to smaller steps, extra reps or a hold.

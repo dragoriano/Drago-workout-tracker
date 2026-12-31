@@ -27,7 +27,8 @@ export default defineConfig(({mode}) => {
           cleanupOutdatedCaches: true,
           clientsClaim: true,
           importScripts: ['notification-click.js'],
-          globIgnores: ['notification-click.js'],
+          globIgnores: ['notification-click.js', '**/*.php'],
+          navigateFallbackDenylist: [/\/bug-reports\.php$/],
           skipWaiting: true,
           runtimeCaching: [
             {

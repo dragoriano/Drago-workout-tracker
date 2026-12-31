@@ -962,6 +962,37 @@ try {
     await client.eval("document.querySelector('details[open]').scrollIntoView({ block: 'center' })");
     await assertNoOverflow('personalized coach ' + theme);
     await client.capture('06_smart_coach_' + theme);
+    // The workout remains open while a signed-out user previews or replaces an attachment.
+    await clickWhenReady(byLabel('Report a bug'), 'open bug report');
+    const preview = "document.querySelector('img[alt=\"Screenshot preview\"]')";
+    await waitForUI(`${preview}?.naturalWidth > 0`, 'automatic screenshot');
+    assertTrue(await client.eval(`(() => {
+      const image = ${preview};
+      const canvas = document.createElement('canvas');
+      canvas.width = 100; canvas.height = 200;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      const red = pixels.filter((_, index) => index % 4 === 0);
+      return image.src.startsWith('data:image/jpeg;') && image.naturalHeight <= 1600 &&
+        Math.max(...red) - Math.min(...red) > 90 && ${button('Send report')}.disabled &&
+        !document.querySelector('[role="dialog"] input[type="checkbox"]').checked;
+    })()`), 'nonblank JPEG and explicit opt-in before sending');
+    await assertNoOverflow('bug report ' + theme);
+    await client.capture('07_report_' + theme);
+    await client.eval(`(async () => {
+      const file = new File([await (await fetch(${preview}.src)).blob()], 'example.jpg', {type:'image/jpeg'});
+      const input = document.querySelector('[role="dialog"] input[type="file"]');
+      const transfer = new DataTransfer();
+      transfer.items.add(file);
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await waitForUI(`${preview}?.naturalWidth > 0`, 'replacement image preview');
+    await clickWhenReady(byLabel('Remove screenshot'), 'remove screenshot');
+    await waitForUI(`!${preview} && Boolean(${button('Attach image')})`, 'no attachment');
+    await clickWhenReady("document.querySelector('[role=\"dialog\"] [aria-label=\"Close\"]')", 'return to workout');
+    await waitForUI(`!${button('Send report')} && ${coachWeight}?.value === '67.5'`, 'workout unchanged');
     await client.eval(`(() => {
       const input = ${coachWeight};
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '65');

@@ -1,6 +1,7 @@
 import { useRouteError, isRouteErrorResponse, useNavigate } from 'react-router-dom';
 import { AlertCircle, Home, RefreshCcw } from 'lucide-react';
 import { Button } from './Button';
+import { ReportBugButton } from '../../features/feedback/ReportBugButton';
 
 export function ErrorBoundary() {
   const error = useRouteError();
@@ -34,7 +35,7 @@ export function ErrorBoundary() {
       </p>
 
       {/* Diagnostics for Debugging */}
-      <div className="mb-8 w-full max-w-sm rounded-2xl bg-surface border border-content/5 p-4 text-left font-mono text-[10px] text-muted opacity-60">
+      <div data-report-private className="mb-8 w-full max-w-sm rounded-2xl bg-surface border border-content/5 p-4 text-left font-mono text-[10px] text-muted opacity-60">
         <p className="font-bold border-b border-content/5 pb-1 mb-2">DEBUG DIAGNOSTICS</p>
         <p>URL: {window.location.pathname}</p>
         <p>BASE: {baseUrl}</p>
@@ -58,6 +59,7 @@ export function ErrorBoundary() {
           <RefreshCcw size={20}className="mr-2" />
           Retry Loading
         </Button>
+        <ReportBugButton labeled />
       </div>
     </div>
   );
