@@ -111,6 +111,8 @@ export type Set = {
  id: string;
  weight: number;
  reps: number;
+ /** Original Smart Coach recommendation in the same unit as weight. */
+ coachTarget?: { weight: number; reps: number };
  duration?: number; // in seconds for timed exercises
  completed: boolean;
  setType?: SetType;

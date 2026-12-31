@@ -9,6 +9,7 @@ import {
   tagLegacyDraftUnits,
   type StorageLike,
 } from './activeWorkoutDraft.ts';
+import { exerciseInUnit } from './workoutUnits';
 
 function createMemoryStorage(initial: Record<string, string> = {}): StorageLike {
   const map = new Map<string, string>(Object.entries(initial));
@@ -62,6 +63,23 @@ describe('activeWorkoutDraft', () => {
     assert.deepEqual(restored?.pendingReviewIds, ['clip1']);
     assert.deepEqual(restored?.exercises[0].sets, sets);
     assert.equal(restored?.exercises[0].notes, 'Pause');
+  });
+
+  it('preserves the original coach target and converts it when resuming in a different unit', () => {
+    const startTime = 1_700_000_000_000;
+    const loggedSet = { id: 's1', weight: 20, reps: 8, completed: true, coachTarget: { weight: 22.5, reps: 10 } };
+    const raw = serializeWorkoutDraft({
+      startTime,
+      weightUnit: 'kg',
+      exercises: [{ id: 'e1', name: 'Press', sets: [loggedSet], restTimerConfig: 90, lastUpdated: startTime, notes: '' }],
+    });
+    const draft = parseWorkoutDraft(raw, startTime + 30_000);
+    assert.ok(draft?.weightUnit);
+    const exercise = { ...draft.exercises[0], history: [] };
+    const resumed = exerciseInUnit(exercise, draft.weightUnit, 'lbs');
+
+    assert.deepEqual(exercise.sets, [loggedSet]);
+    assert.deepEqual(resumed.sets, [{ ...loggedSet, weight: 44.09, coachTarget: { weight: 49.6, reps: 10 } }]);
   });
 
   it('supports legacy drafts and applies the same expiration rules on Home and resume', () => {

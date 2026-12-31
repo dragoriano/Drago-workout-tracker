@@ -17,11 +17,14 @@ function makeExercise(trackingMode: ExerciseTrackingMode, weight = 20): Exercise
 }
 
 test('session conversion scales all loads, volume, and weight-based PRs', () => {
+  const weights = makeExercise('weight_reps');
+  weights.sets[0].coachTarget = { weight: 22.5, reps: 10 };
+  weights.history[0].sets[0].coachTarget = { weight: 12.5, reps: 8 };
   const session: WorkoutSession = {
     id: 'session', programId: 'p', dayId: 'd1', date: 9, updatedAt: 10, duration: 2700,
     weightUnit: 'kg', totalVolume: 1200,
     exercisesSnapshot: [
-      makeExercise('weight_reps'),
+      weights,
       makeExercise('assisted_reps', 15),
       makeExercise('bodyweight_reps', 5),
       makeExercise('bodyweight_reps', 0),
@@ -44,7 +47,10 @@ test('session conversion scales all loads, volume, and weight-based PRs', () => 
   assert.equal(converted.updatedAt, 10);
   assert.deepEqual(converted.exercisesSnapshot.map((exercise) => exercise.sets[0].weight), [44.09, 33.07, 11.02, 0, 22.05]);
   assert.deepEqual(converted.exercisesSnapshot[4].sets[0], { ...session.exercisesSnapshot[4].sets[0], weight: 22.05 });
-  assert.deepEqual(converted.exercisesSnapshot[0].history[0].sets[0], { id: 's2', weight: 22.05, reps: 6, completed: true });
+  assert.deepEqual(converted.exercisesSnapshot[0].sets[0].coachTarget, { weight: 49.6, reps: 10 });
+  assert.deepEqual(converted.exercisesSnapshot[0].history[0].sets[0], {
+    id: 's2', weight: 22.05, reps: 6, completed: true, coachTarget: { weight: 27.56, reps: 8 },
+  });
   assert.deepEqual(converted.PRs.map(({ value, previousValue }) => [value, previousValue]), [
     [44.09, 22.05], [440.92, 220.46], [66.14, 55.12], [45, 30], [8, 6],
   ]);
@@ -54,6 +60,7 @@ test('session conversion scales all loads, volume, and weight-based PRs', () => 
 
 test('program conversion includes historical sets and preserves existing timestamps and source values', () => {
   const exercise = makeExercise('weight_reps', 220.46);
+  exercise.sets[0].coachTarget = { weight: 225, reps: 8 };
   const program: WorkoutProgram = {
     id: 'p', name: 'Program', theme: 'blue', status: 'active', createdAt: 1, updatedAt: 2, weightUnit: 'lbs',
     days: [{ id: 'd1', name: 'Day one', order: 1, exercises: [exercise] }],
@@ -63,6 +70,7 @@ test('program conversion includes historical sets and preserves existing timesta
   assert.equal(converted.weightUnit, 'kg');
   assert.equal(converted.updatedAt, 2);
   assert.equal(converted.days[0].exercises[0].sets[0].weight, 100);
+  assert.deepEqual(converted.days[0].exercises[0].sets[0].coachTarget, { weight: 102.06, reps: 8 });
   assert.equal(converted.days[0].exercises[0].history[0].sets[0].weight, 4.54);
   assert.equal(exercise.sets[0].weight, 220.46);
   assert.equal(exercise.history[0].sets[0].weight, 10);

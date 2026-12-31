@@ -17,7 +17,13 @@ export function parseWeightUnit(unit: unknown): WeightUnit | undefined {
 export function exerciseInUnit(exercise: Exercise, from: WeightUnit, to: WeightUnit): Exercise {
   if (from === to) return exercise;
 
-  const convertSet = (set: Set): Set => ({ ...set, weight: displayWeight(set.weight, from, to) });
+  const convertSet = (set: Set): Set => ({
+    ...set,
+    weight: displayWeight(set.weight, from, to),
+    ...(set.coachTarget && {
+      coachTarget: { ...set.coachTarget, weight: displayWeight(set.coachTarget.weight, from, to) },
+    }),
+  });
   return {
     ...exercise,
     sets: exercise.sets?.map(convertSet),

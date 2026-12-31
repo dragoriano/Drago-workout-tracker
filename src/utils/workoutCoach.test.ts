@@ -14,6 +14,7 @@ import {
   roundSmartLoad,
 } from './workoutCoach.ts';
 import { AppSettings, Exercise, Set, WorkoutDay, WorkoutSession } from '../types/index.ts';
+import { createDefaultGyms } from './gymInventory';
 
 const BASE_SETTINGS: AppSettings = {
   theme: 'dark',
@@ -49,6 +50,106 @@ function makeExercise(overrides: Partial<Exercise> = {}): Exercise {
     ...overrides,
   };
 }
+
+describe('Smart Coach v4', () => {
+  function lift(weights: number[], reps = 8): Exercise {
+    return makeExercise({
+      name: 'Barbell Back Squat', equipment: 'Barbell',
+      sets: makeSets(weights.at(-1)!, reps, false),
+      history: weights.map((weight, i) => ({
+        sessionId: String(i), date: 1000 + i, sets: makeSets(weight, reps, true),
+      })),
+    });
+  }
+
+  it('uses learned load steps in the card, prefilled workout and post-workout projection', () => {
+    const ex = lift([60, 62.5, 65]);
+    const settings = { ...BASE_SETTINGS, gyms: createDefaultGyms('kg') };
+    const sets = computeSmartSets(ex, false, settings);
+    const recommendation = evaluateExerciseCoach({ ...ex, sets }, false, settings, { previewGenerated: true });
+    assert.equal(recommendation.profile?.typicalStep, 2.5);
+    assert.equal(recommendation.targetWeight, 67.5);
+    assert.match(recommendation.rationale, /2 successful increases/);
+    assert.ok(sets.every(set => set.weight === 67.5 && set.coachTarget?.weight === 67.5 && set.coachTarget.reps === 8));
+    const debrief = buildPostWorkoutCoachDebrief({
+      id: '2', programId: 'p', dayId: 'd', date: 1002, duration: 60, PRs: [], totalVolume: 1560,
+      exercisesSnapshot: [{ ...ex, sets: ex.history[2].sets }],
+    }, settings);
+    assert.equal(debrief.overloadReady[0].nextTargetSummary, '67.5 kg × 8');
+    assert.equal(evaluateExerciseCoach(lift([90, 100, 110]), false, settings).targetWeight, 115);
+  });
+
+  it('uses a rep instead of an unavailable jump and does not treat the new rep as an old miss', () => {
+    const ex = lift([58, 59, 60]);
+    const settings = { ...BASE_SETTINGS, gyms: createDefaultGyms('kg') };
+    const sets = computeSmartSets(ex, false, settings);
+    assert.deepEqual(sets[0].coachTarget, { weight: 60, reps: 9 });
+    const preview = evaluateExerciseCoach({ ...ex, sets }, false, settings, { previewGenerated: true });
+    assert.equal(preview.progressionKind, 'double_reps');
+    assert.equal(preview.targetReps, 9);
+    assert.equal(preview.targetWeight, 60);
+    assert.equal(evaluateExerciseCoach(lift([58, 59, 60], 10), false, settings).status, 'maintain');
+  });
+
+  it('holds after repeated lighter choices and leaves completed performance untouched', () => {
+    const ex = lift([60, 60, 60]);
+    for (const row of ex.history.slice(1)) {
+      for (const set of row.sets) set.coachTarget = { weight: 65, reps: 8 };
+    }
+    const before = structuredClone(ex);
+    const result = evaluateExerciseCoach(ex, false, BASE_SETTINGS);
+    assert.equal(result.status, 'maintain');
+    assert.equal(result.profile?.recentLowered, 2);
+    assert.deepEqual(computeSmartSets(ex, false, BASE_SETTINGS)[0].coachTarget, { weight: 60, reps: 8 });
+    assert.deepEqual(ex, before);
+  });
+
+  it('recognizes repeated heavier misses even after two successful lighter sessions', () => {
+    const ex = lift([60, 65, 65, 60, 60]);
+    for (const row of ex.history.slice(1, 3)) {
+      for (const set of row.sets) { set.coachTarget = { weight: 65, reps: 8 }; set.reps = 6; }
+    }
+    const result = evaluateExerciseCoach(ex, false, BASE_SETTINGS);
+    assert.equal(result.profile?.missedIncreases, 2);
+    assert.equal(result.targetWeight, 60);
+    assert.equal(result.targetReps, 9);
+    assert.match(result.rationale, /2 heavier attempts/);
+    const missed = { ...ex, history: ex.history.slice(0, 3), sets: makeSets(65, 6, false) };
+    assert.equal(evaluateExerciseCoach(missed, false, BASE_SETTINGS).status, 'auto_deload');
+  });
+
+  it('retries the original goal when a missed performance became the program template', () => {
+    const ex = lift([60, 60, 65]);
+    ex.sets = makeSets(65, 6, false);
+    ex.history[2].sets = ex.sets.map(set => ({ ...set, completed: true, coachTarget: { weight: 65, reps: 8 } }));
+    const result = evaluateExerciseCoach(ex, false, BASE_SETTINGS);
+    assert.equal(result.status, 'retry');
+    assert.equal(result.targetReps, 8);
+    assert.deepEqual(computeSmartSets(ex, false, BASE_SETTINGS)[0].coachTarget, { weight: 65, reps: 8 });
+  });
+
+  it('keeps prefilled reps visible when the current program uses a different target', () => {
+    const ex = lift([60, 62.5, 65]);
+    ex.sets = makeSets(65, 6, false);
+    const sets = computeSmartSets(ex, false, BASE_SETTINGS);
+    assert.equal(sets[0].coachTarget?.reps, 6);
+    assert.equal(evaluateExerciseCoach({ ...ex, sets }, false, BASE_SETTINGS, { previewGenerated: true }).targetReps, 6);
+  });
+
+  it('preserves recovery gates and clears targets on disabled, special and non-weighted sets', () => {
+    const ex = lift([60, 62.5, 65]);
+    const sets = computeSmartSets(ex, false, BASE_SETTINGS);
+    const planned = { ...ex, sets };
+    assert.equal(evaluateExerciseCoach(planned, false, BASE_SETTINGS, { todayReadinessScore: 20 }).status, 'fatigue_hold');
+    assert.equal(evaluateExerciseCoach(planned, true, BASE_SETTINGS).status, 'deload_day');
+    for (const result of [
+      computeSmartSets(planned, true, BASE_SETTINGS),
+      computeSmartSets(planned, false, { ...BASE_SETTINGS, smartSuggestions: false }),
+      computeSmartSets({ ...planned, trackingMode: 'timed' }, false, BASE_SETTINGS),
+      computeSmartSets({ ...planned, sets: sets.map(s => ({ ...s, setType: 'warmup' })) }, false, BASE_SETTINGS),
+    ]) assert.ok(result.every(set => !set.coachTarget));
+  });
+});
 
 describe('computeSmartSets', () => {
   it('resets completed status on first session with no history', () => {

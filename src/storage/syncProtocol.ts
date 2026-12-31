@@ -27,12 +27,12 @@ export async function syncProfile(
   for (let attempt = 0; attempt < 4; attempt++) {
     await checkAccount();
     const previous = await transport.read();
-    if (!previous && !upload) return false;
     await checkAccount();
+    if (!previous && !upload) return false;
     const merged = await transport.merge(previous?.data ?? null);
+    await checkAccount();
     if (!upload) return true;
 
-    await checkAccount();
     const previousMs = Date.parse(previous?.updated_at ?? '') || 0;
     const version = new Date(Math.max(Date.now(), previousMs + 1)).toISOString();
     if (await transport.write(previous, merged, version)) return true;

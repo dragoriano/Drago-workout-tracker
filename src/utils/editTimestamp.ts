@@ -1,5 +1,12 @@
 let lastEditTimestamp = 0;
 
+export function getEditTimestamp(record?: { updatedAt?: number; date?: number; createdAt?: number }): number {
+  const updatedAt = record?.updatedAt;
+  if (typeof updatedAt === 'number' && Number.isFinite(updatedAt)) return updatedAt;
+  const legacyTimestamp = record?.date ?? record?.createdAt;
+  return typeof legacyTimestamp === 'number' && Number.isFinite(legacyTimestamp) ? legacyTimestamp : 0;
+}
+
 function validTimestamp(value: number | undefined): number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value < Number.MAX_SAFE_INTEGER
     ? value

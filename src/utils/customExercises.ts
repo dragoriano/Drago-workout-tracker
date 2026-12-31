@@ -9,6 +9,7 @@ import type {
 } from '../types';
 import { inferTrackingModeFromName } from './exerciseModes';
 import { computeSmartSets, type SmartCoachContext } from './workoutCoach';
+import { withExerciseHistory } from './workoutHistory';
 import { isWarmupSet } from './strength';
 import { generateId } from './uuid';
 
@@ -141,23 +142,6 @@ export function buildFreestyleExercise(
     5,
     Math.min(1800, Math.round(options.defaultDuration ?? 45)),
   );
-  const normalizedTarget = meta.name.toLowerCase().trim();
-
-  const globalHistory = sessions
-    .filter((s) =>
-      s.exercisesSnapshot?.some((e) => e.name.toLowerCase().trim() === normalizedTarget),
-    )
-    .map((s) => {
-      const matchingEx = s.exercisesSnapshot.find(
-        (e) => e.name.toLowerCase().trim() === normalizedTarget,
-      );
-      return {
-        sessionId: s.id,
-        date: s.date,
-        sets: matchingEx?.sets || [],
-      };
-    })
-    .sort((a, b) => a.date - b.date);
 
   const templateSets = Array.from({ length: setsCount }, () => ({
     id: generateId(),
@@ -168,7 +152,7 @@ export function buildFreestyleExercise(
     setType: 'working' as const,
   }));
 
-  const baseEx: Exercise = {
+  const baseEx = withExerciseHistory({
     id: generateId(),
     name: meta.name.trim(),
     equipment: meta.equipment,
@@ -180,11 +164,10 @@ export function buildFreestyleExercise(
     secondaryMuscles: meta.secondaryMuscles || [],
     notes: meta.notes || '',
     sets: templateSets,
-    history: globalHistory,
     restTimerConfig: meta.defaultRestTimer || 90,
     lastUpdated: Date.now(),
     trackingMode,
-  };
+  }, sessions);
 
   return {
     ...baseEx,

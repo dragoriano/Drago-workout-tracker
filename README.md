@@ -1,8 +1,12 @@
-# Dragoriano Workout Tracker (`v2.12.0`)
+# Dragoriano Workout Tracker (`v2.13.0`)
 
 Offline-first gym workout tracker built with React 19, TypeScript, Vite 6, Tailwind CSS v4, Three.js, Framer Motion, Zustand, and IndexedDB v10 (`idb`), with optional Supabase cloud backup and installation as a PWA.
 
 ## Features
+
+- **Smart Coach v4 (`v2.13.0`)** — With Smart Suggestions enabled, weighted lifts use up to eight recent comparable sessions. After three sessions, the coach can explain when to increase weight, add reps or maintain. Open **Why this target?** for the evidence. Edit a pending set to override the suggestion or choose **Use coach target** to restore it. The coach compares completed working sets with their original targets offline.
+
+- **Floating rest timer (`v2.12.1`)** — During a rest, tap **Float timer over other apps** in a browser with video picture-in-picture. The window shows the countdown and next set, and stays available between rests. Use **Close floating timer** to dismiss it.
 
 - **Workout performance (`v2.11.0`)** — Home and active workouts start without loading the photo and video libraries. Summaries fetch reviews for the selected session. The rest timer updates independently of the workout form.
 

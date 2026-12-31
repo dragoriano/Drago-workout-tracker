@@ -10,6 +10,7 @@ import type {
   WorkoutProgram,
   WorkoutSession,
 } from '../types';
+import { getEditTimestamp } from './editTimestamp';
 
 export type SyncStoreName =
   | 'programs'
@@ -58,12 +59,6 @@ export function pruneSyncTombstones(
   return next;
 }
 
-function editTimestamp(updatedAt?: number, legacyTimestamp?: number): number {
-  if (typeof updatedAt === 'number' && Number.isFinite(updatedAt)) return updatedAt;
-  if (typeof legacyTimestamp === 'number' && Number.isFinite(legacyTimestamp)) return legacyTimestamp;
-  return 0;
-}
-
 function combineTombstones(...maps: (SyncTombstoneMap | undefined)[]): SyncTombstoneMap {
   const combined = new Map<string, number>();
   for (const map of maps) {
@@ -108,7 +103,8 @@ export function mergeCollectionsByKey<T>(
   const consider = (item: T) => {
     const key = getKey(item);
     if (!key) return;
-    const updatedAt = editTimestamp(getUpdatedAt(item));
+    const timestamp = getUpdatedAt(item);
+    const updatedAt = Number.isFinite(timestamp) ? timestamp : 0;
     const deletedAt = tombstones[makeTombstoneKey(storeName, key)] ?? 0;
     if (deletedAt > 0 && deletedAt >= updatedAt) {
       return;
@@ -139,8 +135,8 @@ export function mergeBackupPayloads(
   if (local.settings && safeRemote.settings && isNewer(
     safeRemote.settings,
     local.settings,
-    editTimestamp(safeRemote.settings.updatedAt),
-    editTimestamp(local.settings.updatedAt),
+    getEditTimestamp(safeRemote.settings),
+    getEditTimestamp(local.settings),
   )) {
     settings = safeRemote.settings;
   }
@@ -150,7 +146,7 @@ export function mergeBackupPayloads(
       local.programs || [],
       safeRemote.programs || [],
       (p) => p.id,
-      (p) => editTimestamp(p.updatedAt, p.createdAt),
+      getEditTimestamp,
       'programs',
       mergedTombstones,
     ),
@@ -158,7 +154,7 @@ export function mergeBackupPayloads(
       local.sessions || [],
       safeRemote.sessions || [],
       (s) => s.id,
-      (s) => editTimestamp(s.updatedAt, s.date),
+      getEditTimestamp,
       'sessions',
       mergedTombstones,
     ),
@@ -166,7 +162,7 @@ export function mergeBackupPayloads(
       local.goals || [],
       safeRemote.goals || [],
       (g) => g.id,
-      (g) => editTimestamp(g.updatedAt, g.createdAt),
+      getEditTimestamp,
       'goals',
       mergedTombstones,
     ),
@@ -174,7 +170,7 @@ export function mergeBackupPayloads(
       local.measurements || [],
       safeRemote.measurements || [],
       (m) => m.id,
-      (m) => editTimestamp(m.updatedAt, m.date),
+      getEditTimestamp,
       'measurements',
       mergedTombstones,
     ),
@@ -182,7 +178,7 @@ export function mergeBackupPayloads(
       local.customExercises || [],
       safeRemote.customExercises || [],
       (c) => c.id,
-      (c) => editTimestamp(c.updatedAt, c.createdAt),
+      getEditTimestamp,
       'customExercises',
       mergedTombstones,
     ),
@@ -190,7 +186,7 @@ export function mergeBackupPayloads(
       local.readinessCheckins || [],
       safeRemote.readinessCheckins || [],
       (r) => r.id,
-      (r) => editTimestamp(r.updatedAt, r.date),
+      getEditTimestamp,
       'readinessCheckins',
       mergedTombstones,
     ),
@@ -198,7 +194,7 @@ export function mergeBackupPayloads(
       local.dailyFuelLogs || [],
       safeRemote.dailyFuelLogs || [],
       (f) => f.dateKey,
-      (f) => editTimestamp(f.updatedAt, f.date),
+      getEditTimestamp,
       'dailyFuelLogs',
       mergedTombstones,
     ),
@@ -206,7 +202,7 @@ export function mergeBackupPayloads(
       local.cardioLogs || [],
       safeRemote.cardioLogs || [],
       (c) => c.id,
-      (c) => editTimestamp(c.updatedAt, c.date),
+      getEditTimestamp,
       'cardioLogs',
       mergedTombstones,
     ),

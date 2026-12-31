@@ -22,6 +22,7 @@ import { PlateCalculatorModal } from '../../components/ui/PlateCalculatorModal';
 import { formatGymSummary, resolveActiveGym } from '../../utils/gymInventory';
 import { EXERCISE_DATABASE, getExerciseMuscleGroups } from '../../data/exercises';
 import { generateId } from '../../utils/uuid';
+import { withExerciseHistory } from '../../utils/workoutHistory';
 import { useAppStore } from '../../store/useAppStore';
 import {
   calculateSetWorkingVolume,
@@ -266,18 +267,20 @@ function ActiveWorkout({ program, day }: { key?: React.Key; program?: WorkoutPro
     setExercises((prev) =>
       prev.map((ex) => {
         if (ex.id !== exerciseId) return ex;
-        return {
+        if (getExerciseTrackingMode(ex) === mode) return ex;
+        const sets = ex.sets.map(({ coachTarget, ...set }) => set);
+        return withExerciseHistory({
           ...ex,
           trackingMode: mode,
           sets:
             mode === 'timed'
-              ? ex.sets.map((s) => ({
+              ? sets.map((s) => ({
                   ...s,
                   duration: s.duration ?? 45,
                   reps: s.reps || 1,
                 }))
-              : ex.sets,
-        };
+              : sets,
+        }, sessions);
       }),
     );
   };
@@ -406,8 +409,9 @@ function ActiveWorkout({ program, day }: { key?: React.Key; program?: WorkoutPro
         sets: ex.sets.map(s => {
           if (s.id !== setId) return s;
           if (field === 'setType' && value === 'warmup') {
-            return { ...s, setType: 'warmup', rpe: undefined };
+            return { ...s, setType: 'warmup', rpe: undefined, coachTarget: undefined };
           }
+          if (field === 'setType' && value !== 'working') return { ...s, [field]: value, coachTarget: undefined };
           return { ...s, [field]: value };
         })
       };
@@ -1564,7 +1568,7 @@ function ActiveWorkout({ program, day }: { key?: React.Key; program?: WorkoutPro
             setExercises((prev) =>
               prev.map((ex) => ({
                 ...ex,
-                sets: ex.sets.map((s) => ({ ...s, completed: false, rpe: undefined })),
+                sets: ex.sets.map(({ coachTarget, ...s }) => ({ ...s, completed: false, rpe: undefined })),
               })),
             );
             toast.success('Workout restarted');

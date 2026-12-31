@@ -4,6 +4,8 @@ Last reviewed on 2026-12-31. Read [AGENTS.md](AGENTS.md) for working conventions
 
 ## Where to resume
 
+**Local work on 2026-12-31** is on `codex/workout-2.13`, based on `origin/main` at `35a1253`. It contains v2.12.1 (floating timer and sync reliability, commit `907e946`) followed by v2.13.0 (offline Smart Coach v4). These local builds have not been published. Continue from this branch until the changes merge. Each version has a separate `tmp/website-v<version>/` and `tmp/Dragoriano-PWA-v<version>.zip`. The newest build includes both releases.
+
 **The 2.11.0 website release is finished:** merged, live and tested with the owner's account. Version 2.12.0 has been live since 2026-12-31. On the owner's Galaxy S24 Ultra, rest alerts are sent on time and reach the notification shade, but they don't pop up over other apps, even with "Show as pop-up" on. The cause is unknown. Version 2.12.0 adds a floating timer window instead, and the owner confirmed that it works on that phone.
 
 **PWA only since 2026-12-31:** the owner dropped the Android app. Do not propose Android work. [Pull request 3](https://github.com/dragoriano/Drago-workout-tracker/pull/3) removed the Android project, Capacitor packages and APK workflow. The code remains in Git history up to `eb0acc4`.
@@ -21,11 +23,11 @@ State on 2026-12-31. Check `git status -sb`, `git branch -a` and the pull reques
 | `feat/floating-rest-timer` | 2.12.0, floating rest timer | Merged into `main` as `5d79d94` |
 | `feat/android-google-sign-in` | Google sign-in for Android (`2b05ec0`) | Abandoned. Do not merge |
 
-The local `main` branch is still at v2.9.0 (`f6a3e92`). Run `git fetch` and start new work from `origin/main`.
+The local `main` branch is still at v2.9.0 (`f6a3e92`). Fetch before starting new work and check whether the local release branch has merged.
 
 The live website runs the 2.12.0 build from `5d79d94`, kept in `tmp/website-v2.12.0`. Give every upload its own version.
 
-**Next steps:** none are required. Sync between two devices is still untested. A push service is not needed while alerts arrive on time.
+**Verification limits.** Two isolated Chrome origins exercise the sync protocol against a simulated cloud row. A live sync between physical devices and the updated picture-in-picture window on the owner's phone remain unverified.
 
 The ignored `android/` folder on this PC holds only old build output.
 
@@ -47,6 +49,8 @@ The app uses React 19, TypeScript, Vite, Zustand and IndexedDB. Workout logging 
 | Unreleased | Open the saved account's profile at startup without waiting for Supabase, even with an expired token. An empty session is a sign-out only when the saved account is gone too. | [Saved session](src/storage/savedSession.ts), [startup](src/main.tsx) |
 | 2.11.1 | Show alerts with the service worker registration, because Chrome on Android blocks `new Notification()`. The countdown hands its alert over when it finishes. Reminders are rescheduled at startup. A phone can still pause a background app, so alerts may be late or missing without a push server. | [Alerts](src/utils/nativeHardware.ts), [reminder](src/features/workouts/components/WorkoutReminder.tsx), [tap handler](public/notification-click.js) |
 | 2.12.0 | Draw the countdown on a canvas and float it as a picture-in-picture video, because a web app cannot force a notification pop-up. Browsers only open the window from a tap, so it stays open between rests. | [Floating timer](src/utils/floatingTimer.ts), [rest timer](src/features/workouts/components/SessionRestTimer.tsx) |
+
+**Smart Coach v4** uses [progression profiles](src/utils/progressionProfile.ts) and [workout coaching](src/utils/workoutCoach.ts). The original `Set.coachTarget` is optional and uses the logged set's weight unit. Keep it when a user edits a suggestion, converts units, saves, restores or syncs. Older lifts inform progression without counting as accepted suggestions. Profiles are computed on demand from three to eight comparable sessions.
 
 **Backup privacy** matters because exported JSON can include progress photos, recorded videos and readiness check-ins. Photos and form reviews stay out of cloud sync. Active drafts stay on the device. Restoring a backup preserves unrelated records and rejects the entire import if the merged library would exceed 15 video clips.
 
@@ -73,6 +77,8 @@ The app uses React 19, TypeScript, Vite, Zustand and IndexedDB. Workout logging 
 - **2.11.2:** the same checks passed with 305 tests. On the owner's phone, the test alert appeared and a background rest was sent on time.
 - **2.11.3:** the same checks passed with 308 tests. The browser check for a paused app failed once on the final build, then passed five times on the same files. The cause is unknown. The new wording is not yet tested on a phone.
 - **2.12.0:** the same checks passed with 312 tests. In desktop Chrome, the floating window kept counting while the app was hidden. The light theme was not checked by eye.
+- **2.12.1 local build** passed lint, 317 tests, the production build, mobile smoke tests and offline launch. The timer test checks captured video frames while Chrome is in the background and simulates the operating system window.
+- **2.13.0 local build** passed lint, 341 tests, the production build, mobile smoke tests and offline launch with a personalized squat target. Both ZIPs were checked against their production files.
 - **Dependencies:** no known vulnerabilities in production packages. Four moderate ones remain in the PWA build tools.
 - **Live website:** every file except the two icons matches the `57add7d` build. A clean browser opened it online and offline.
 - **Real account:** the owner signed in on the PC and reported that all their data was there.

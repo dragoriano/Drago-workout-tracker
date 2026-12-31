@@ -51,6 +51,16 @@ describe('compactSession', () => {
 });
 
 describe('withExerciseHistory', () => {
+  it('keeps named lifts separate by equipment and tracking mode while accepting legacy history', () => {
+    const barbell = { ...press, equipment: 'Barbell', trackingMode: 'weight_reps' } as const;
+    const history = withExerciseHistory(barbell, [
+      session('legacy', 1), session('matching', 2, [barbell]),
+      session('other-gear', 3, [{ ...barbell, equipment: 'Dumbbell' }]),
+      session('other-mode', 4, [{ ...barbell, trackingMode: 'timed' }]),
+    ]).history;
+    assert.deepEqual(history.map(row => row.sessionId), ['legacy', 'matching']);
+  });
+
   it('uses canonical sets and matches normalized names once per session in date order', () => {
     const oldPress = { ...press, name: '  bEnCh pReSs ', sets: [{ ...press.sets[0], weight: 110 }] };
     const recent = session('recent', 50);

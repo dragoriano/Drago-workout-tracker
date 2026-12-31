@@ -27,7 +27,11 @@ export function withExerciseHistory(
     if (before && (session.id === before.id || session.date >= before.date)) continue;
     if (seen.has(session.id)) continue;
 
-    const match = session.exercisesSnapshot?.find((entry) => entry.name.trim().toLowerCase() === name);
+    const match = session.exercisesSnapshot?.find((entry) =>
+      entry.name.trim().toLowerCase() === name &&
+      (!entry.trackingMode || !exercise.trackingMode || entry.trackingMode === exercise.trackingMode) &&
+      (!entry.equipment || !exercise.equipment || entry.equipment === exercise.equipment),
+    );
     if (match) {
       history.push({ sessionId: session.id, date: session.date, sets: match.sets || [] });
       seen.add(session.id);

@@ -928,7 +928,7 @@ export function SettingsPage() {
                   <PremiumIcon icon={Sparkles} color="amber" variant="soft" size="sm" />
                   <div>
                     <h3 className="font-bold text-content ">Smart Suggestions</h3>
-                    <p className="text-xs text-muted">AI-powered weight suggestions</p>
+                    <p className="text-xs text-muted">Smart Coach v4 learns from your last 8 sessions per lift. It compares suggested weights and reps with what you log, even offline.</p>
                   </div>
                 </div>
                 <Switch 

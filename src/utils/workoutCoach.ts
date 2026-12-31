@@ -44,6 +44,7 @@ import {
   type SnapDirection,
 } from './gymInventory';
 import { getSmallestWeightIncrement, roundToIncrement } from './warmupGenerator';
+import { progressionProfile, type ProgressionProfile } from './progressionProfile';
 
 export type CoachStatus =
   | 'deload_day'
@@ -71,6 +72,8 @@ export type ProgressionKind =
   | 'ramp_in';
 
 export interface SmartCoachContext {
+  /** A live card is displaying a prefilled prescription, not a new program template. */
+  previewGenerated?: boolean;
   now?: number;
   mesocycle?: MesocycleProgressSummary | null;
   muscleReadiness?: MuscleRecoveryStatus | null;
@@ -78,6 +81,8 @@ export interface SmartCoachContext {
 }
 
 export interface CoachEvaluation {
+  profile?: ProgressionProfile;
+  repeatLastReps?: boolean;
   status: CoachStatus;
   trackingMode: ExerciseTrackingMode;
   liftClass: LiftProgressionClass;
@@ -309,8 +314,9 @@ function didSessionMeetTargets(
       continue;
     }
 
-    const plannedReps = planned.reps || 0;
-    const plannedWeight = planned.weight || 0;
+    const original = trackingMode === 'weight_reps' ? set.coachTarget : undefined;
+    const plannedReps = original?.reps ?? planned.reps;
+    const plannedWeight = original?.weight ?? planned.weight;
     // Skip rep-miss check on unconfigured placeholder sets (e.g. freestyle default reps with weight 0)
     // and allow heavier low-rep top sets to pass without triggering a false rep miss.
     const hasConfiguredTarget = trackingMode !== 'weight_reps' || plannedWeight > 0;
@@ -319,7 +325,7 @@ function didSessionMeetTargets(
       hasConfiguredTarget &&
       plannedReps > 0 &&
       !isSignificantlyHeavier &&
-      set.reps > 0 &&
+      (original || set.reps > 0) &&
       set.reps < plannedReps
     ) {
       return false;
@@ -383,6 +389,13 @@ function computeExerciseTargetLoad(
   evaluation: CoachEvaluation,
 ): number {
   const { weightMultiplier, weightModifier, trackingMode } = evaluation;
+  if (evaluation.profile && weightModifier === 0) {
+    return roundSmartLoad(weight, exercise.name, settings, 'down', exercise.equipment);
+  }
+  if (evaluation.profile && weightModifier > 0) {
+    const step = Math.min(weightModifier, computeSmartWeightIncrement(exercise.name, settings, weight, exercise.equipment));
+    return roundSmartLoad(weight + step, exercise.name, settings, 'nearest', exercise.equipment);
+  }
   if (!hasExplicitGymInventory(settings)) {
     return Math.max(0, roundSmartLoad(weight * weightMultiplier, exercise.name, settings) + weightModifier);
   }
@@ -415,21 +428,90 @@ export function evaluateExerciseCoach(
   settings: AppSettings | null,
   context?: SmartCoachContext,
 ): CoachEvaluation {
+  const base = evaluateBaseCoach(ex, isDeload, settings, context);
+  if (!settings?.smartSuggestions || base.trackingMode !== 'weight_reps') return base;
+  const last = ex.history.at(-1)?.sets.filter(isWorkingSet) ?? [];
+  const reference = last[0];
+  if (!reference || reference.weight <= 0 || (reference.setType && reference.setType !== 'working')) return base;
+  const profile = progressionProfile(ex.history);
+  if (!profile) return base;
+  const repeatedMisses = profile.missedIncreases >= 2;
+  // Deloads, recovery holds, missed sessions and return-from-break rules take priority.
+  if (base.status !== 'overload' && base.status !== 'maintain') {
+    if (repeatedMisses && (base.status === 'auto_deload' || base.status === 'retry')) {
+      return { ...base, rationale: `${profile.missedIncreases} heavier attempts fell short. ${base.rationale}` };
+    }
+    return base;
+  }
+
+  const result = { ...base, profile };
+  const unit = settings.weightUnit ?? 'kg';
+  const holdWeight = roundSmartLoad(reference.weight, ex.name, settings, 'down', ex.equipment);
+  const stayAtLoad = (reason: string, addRep = false): CoachEvaluation => ({
+    ...result, status: addRep ? 'overload' : 'maintain', progressionKind: addRep ? 'double_reps' : 'hold',
+    weightModifier: 0, repsModifier: addRep ? 1 : 0, resetTargetReps: undefined, fastTracked: false,
+    targetWeight: holdWeight, targetReps: reference.reps + (addRep ? 1 : 0), repeatLastReps: !addRep, rationale: reason,
+  });
+  if (Math.abs(holdWeight - reference.weight) > 0.025) {
+    return stayAtLoad(holdWeight > reference.weight
+      ? 'Your previous weight is below this gym’s minimum. Check the equipment or swap this exercise.'
+      : 'Your previous weight is unavailable here. Check this gym’s closest lower load before starting.');
+  }
+  if (profile.recentLowered >= 2) {
+    return stayAtLoad('You chose a lighter load in two or more recent workouts. Repeat your last working load.');
+  }
+  if (base.status === 'maintain') return result;
+  const maxReps = getTargetRepRange(base.liftClass, context?.mesocycle?.config?.goalFocus).max;
+  if (repeatedMisses && profile.cleanAtLoad < 3) {
+    const addRep = profile.cleanAtLoad > 0 && reference.reps < maxReps;
+    return stayAtLoad(`${profile.missedIncreases} heavier attempts fell short. ${addRep
+      ? 'Build one more rep before increasing the load.' : 'Repeat this load before the next increase.'}`, addRep);
+  }
+  if (base.weightModifier <= 0) return result;
+  // Learn the size of a successful jump without exceeding the normal step for this lift.
+  const step = Math.min(profile.typicalStep ?? base.weightModifier, base.weightModifier);
+  const personalized = { ...result, weightModifier: step };
+  const weight = computeExerciseTargetLoad(reference.weight, ex, settings, personalized);
+  if (weight <= holdWeight || (profile.typicalStep !== null && weight - holdWeight > profile.typicalStep + 0.05)) {
+    const addRep = reference.reps < maxReps;
+    return stayAtLoad(addRep
+      ? 'The next available load exceeds your usual increase. Add one rep at this load.'
+      : 'Your usual increase is unavailable here. Keep the current load and reps.', addRep);
+  }
+  const delta = Number((weight - holdWeight).toFixed(2));
+  return {
+    ...personalized, targetWeight: weight,
+    rationale: profile.typicalStep !== null
+      ? `Based on ${profile.successfulIncreases} successful increases, try adding ${delta} ${unit}${base.resetTargetReps ? ` and reset to ${base.resetTargetReps} reps` : ''}.`
+      : base.rationale,
+  };
+}
+
+function evaluateBaseCoach(
+  ex: Exercise,
+  isDeload: boolean,
+  settings: AppSettings | null,
+  context?: SmartCoachContext,
+): CoachEvaluation {
   const trackingMode = getExerciseTrackingMode(ex);
   const liftClass = classifyLiftForProgression(ex.name);
   const unit: WeightUnit = settings?.weightUnit === 'lbs' ? 'lbs' : 'kg';
   const unitLabel = unit;
   const effortScale = settings?.effortScale || 'rpe';
-  const plannedWorkingSets = ex.sets.filter(isWorkingSet);
-  const fallbackSet = ex.sets.find(isWorkingSet) ?? ex.sets[0];
   const history = ex.history;
   const lastSession = history[history.length - 1];
   const secondLastSession = history[history.length - 2];
 
   const lastWorkingSets = lastSession ? getRelevantSetsForCoach(lastSession.sets) : [];
+  // Do not compare older sessions to the extra rep we just suggested in the live form.
+  const plannedWorkingSets = ex.sets.filter(isWorkingSet).map((set, i) =>
+    context?.previewGenerated && set.coachTarget && lastWorkingSets[i] ? lastWorkingSets[i] : set,
+  );
+  const fallbackSet = plannedWorkingSets[0] ?? ex.sets[0];
   const refSet = lastWorkingSets[0] ?? fallbackSet;
   const targetWeight = refSet?.weight || 0;
-  const targetReps = fallbackSet?.reps || refSet?.reps || 8;
+  const suggestedReps = context?.previewGenerated ? ex.sets.find(isWorkingSet)?.coachTarget?.reps : undefined;
+  const targetReps = suggestedReps || fallbackSet?.reps || refSet?.reps || 8;
   const targetDuration = refSet?.duration ?? fallbackSet?.duration ?? 45;
 
   const mesocycleDeload = Boolean(
@@ -463,12 +545,7 @@ export function evaluateExerciseCoach(
       trackingMode === 'timed'
         ? roundToHalf(targetWeight * (ev.status === 'deload_day' ? 0.6 : 1))
         : computeExerciseTargetLoad(targetWeight, ex, settings, ev);
-    const computedReps =
-      ev.resetTargetReps !== undefined
-        ? ev.resetTargetReps
-        : ev.repsModifier !== 0
-          ? Math.max(1, (refSet?.reps || targetReps) + ev.repsModifier)
-          : targetReps;
+    const computedReps = nextWorkingReps(ev, refSet, targetReps);
     const computedDuration =
       trackingMode === 'timed'
         ? ev.status === 'deload_day'
@@ -857,6 +934,20 @@ export function evaluateExerciseCoach(
   });
 }
 
+function nextWorkingReps(evaluation: CoachEvaluation, previous: Set | undefined, planned: number): number {
+  if (evaluation.repeatLastReps && previous) return previous.reps;
+  if (evaluation.resetTargetReps !== undefined) return evaluation.resetTargetReps;
+  if (evaluation.repsModifier !== 0) {
+    return Math.max(1, (previous?.reps || planned || 8) + evaluation.repsModifier);
+  }
+  // A missed set can become the next program template. Retain the goal that was missed.
+  if (evaluation.status === 'retry' && previous?.coachTarget &&
+      previous.reps < previous.coachTarget.reps && previous.weight === previous.coachTarget.weight) {
+    return previous.coachTarget.reps;
+  }
+  return planned;
+}
+
 export function computeSmartSets(
   ex: Exercise,
   isDeload: boolean,
@@ -959,12 +1050,7 @@ export function computeSmartSets(
       }
 
       const newWeight = computeExerciseTargetLoad(ls.weight, ex, settings, evaluation);
-      const nextReps =
-        evaluation.resetTargetReps !== undefined
-          ? evaluation.resetTargetReps
-          : evaluation.repsModifier !== 0
-            ? Math.max(1, (ls.reps || s.reps || 8) + evaluation.repsModifier)
-            : s.reps;
+      const nextReps = nextWorkingReps(evaluation, ls, s.reps);
 
       return {
         ...s,
@@ -984,7 +1070,13 @@ export function computeSmartSets(
     }));
   }
 
-  return newSets;
+  const track = settings?.smartSuggestions && mode === 'weight_reps' &&
+    ['overload', 'maintain', 'retry'].includes(evaluation.status);
+  return newSets.map(({ coachTarget: _old, ...set }) => {
+    if (!track || (set.setType && set.setType !== 'working') || !(set.weight > 0 && set.reps > 0)) return set;
+    // Keep the suggestion separate from logged performance. Edits and draft recovery preserve it.
+    return { ...set, coachTarget: { weight: set.weight, reps: set.reps } };
+  });
 }
 
 /**

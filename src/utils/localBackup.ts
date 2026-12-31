@@ -143,6 +143,12 @@ const nonnegativeNumber: Decoder<number> = (value, path) => {
   return parsed;
 };
 
+const positiveNumber: Decoder<number> = (value, path) => {
+  const parsed = number(value, path);
+  if (parsed <= 0) invalid(path, 'a positive number');
+  return parsed;
+};
+
 const timestamp: Decoder<number> = (value, path) => {
   const parsed = number(value, path);
   if (!Number.isInteger(parsed) || Math.abs(parsed) > 8.64e15) invalid(path, 'a timestamp in milliseconds');
@@ -180,6 +186,7 @@ const sets = keyedArray('id', shape<WorkoutSet>({
   id,
   weight: number,
   reps: nonnegativeNumber,
+  coachTarget: optional(shape({ weight: positiveNumber, reps: positiveNumber })),
   completed: boolean,
   duration: optional(nonnegativeNumber),
   setType: optional(choice('working', 'warmup', 'drop', 'failure')),
