@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [2.11.1] - 2026-12-31
+
+- Rest alerts and workout reminders now use the service worker, which phones require. Tapping one returns to the app.
+- A rest alert no longer gets cancelled when the on-screen countdown finishes first in the background.
+- Workout reminders are scheduled again each time the app starts. They need the app to be open or in the background.
 - Opening the app offline with an expired sign-in now opens that account's local profile immediately. Previously startup waited for Supabase and then showed the empty guest profile. A failed token refresh no longer counts as a sign-out.
 - Updated dependencies to clear all known vulnerabilities in shipped packages, including Capacitor, React Router and Vite.
 - Removed the Android app and Capacitor. The app is now a PWA only. Keep Screen Awake, rest alerts, vibration and sounds still use browser features.

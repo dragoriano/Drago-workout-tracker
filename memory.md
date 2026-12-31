@@ -4,9 +4,9 @@ Last reviewed on 2026-12-31. Read [AGENTS.md](AGENTS.md) for working conventions
 
 ## Where to resume
 
-**The 2.11.0 website release is finished:** merged, live and tested with the owner's account. No work is open.
+**The 2.11.0 website release is finished:** merged, live and tested with the owner's account. Version 2.11.1 with the phone alert fix is on `fix/phone-alerts`. It is not live yet.
 
-**PWA only since 2026-12-31:** the owner dropped the Android app. Do not propose Android work. Branch `chore/pwa-only` removes the Android project, Capacitor packages and APK workflow. The code remains in Git history up to `eb0acc4`.
+**PWA only since 2026-12-31:** the owner dropped the Android app. Do not propose Android work. [Pull request 3](https://github.com/dragoriano/Drago-workout-tracker/pull/3) removed the Android project, Capacitor packages and APK workflow. The code remains in Git history up to `eb0acc4`.
 
 State on 2026-12-31. Check `git status -sb`, `git branch -a` and the pull request before relying on it.
 
@@ -14,15 +14,17 @@ State on 2026-12-31. Check `git status -sb`, `git branch -a` and the pull reques
 | --- | --- | --- |
 | `main` | v2.11.0, offline sign-in fix, dependency updates (`57add7d`), then notes only | [Pull request 1](https://github.com/dragoriano/Drago-workout-tracker/pull/1) and [pull request 2](https://github.com/dragoriano/Drago-workout-tracker/pull/2) merged on 2026-12-31 |
 | `release/v2.11.0`, `docs/release-notes-2.11.0`, `chore/security-updates` | Merged into `main` | Finished. Do not add commits |
-| `feat/android-google-sign-in` | Google sign-in for Android (`2b05ec0`), on top of `aa0401a` | Abandoned. Do not merge |
+| `chore/pwa-only` | Android removal | Merged into `main` as `7ea5b85` |
+| `fix/phone-alerts` | 2.11.1, alerts and reminders on phones | Pull request open until merged |
+| `feat/android-google-sign-in` | Google sign-in for Android (`2b05ec0`) | Abandoned. Do not merge |
 
 The local `main` branch is still at v2.9.0 (`f6a3e92`). Run `git fetch` and start new work from `origin/main`.
 
-The package version is still 2.11.0. Later changes are under "Unreleased" in the changelog. The live website has run the `57add7d` build since 2026-12-31. An earlier 2.11.0 build was live from 2026-12-24, so the version number alone does not identify a build. Use a new version for the next release.
+The live website has run the `57add7d` build since 2026-12-31. An earlier 2.11.0 build was live from 2026-12-24, so the version number alone does not identify a build. Give every upload its own version.
 
-**Next step:** none selected. Ask the owner what to work on in the PWA.
+**Next steps:** merge 2.11.1, build it, have the owner upload it and clear the CDN cache, then have the owner test a rest alert on a phone.
 
-The live website still runs the build in `tmp/website-v2.11.0`, from before the Android removal. That removal changes nothing for users, so it can go out with the next PWA update.
+The live website still runs the build in `tmp/website-v2.11.0`, from before the Android removal. The 2.11.1 upload will include that removal.
 
 The ignored `android/` folder on this PC holds only old build output.
 
@@ -42,7 +44,7 @@ The app uses React 19, TypeScript, Vite, Zustand and IndexedDB. Workout logging 
 | 2.10.1 | IndexedDB v10 stores compact workout snapshots. Rebuild prior exercise history from saved sessions. Validate and preview JSON imports before committing all changes in one transaction. | [History](src/utils/workoutHistory.ts), [backup format](src/utils/localBackup.ts), [import and export](src/storage/localBackup.ts) |
 | 2.11.0 | Keep media reads out of startup. Fetch reviews by session and load photos on demand. Keep rest timer ticks independent of the workout form. | [Local media](src/store/useLocalMedia.ts), [coaching](src/features/workouts/hooks/useSessionCoaching.ts), [rest timer](src/features/workouts/components/SessionRestTimer.tsx) |
 | Unreleased | Open the saved account's profile at startup without waiting for Supabase, even with an expired token. An empty session is a sign-out only when the saved account is gone too. | [Saved session](src/storage/savedSession.ts), [startup](src/main.tsx) |
-| Abandoned Android branch | Return from Google through a custom link and redeem its code with PKCE. Ignore links without a sign-in pending on this device. The link must match in code, the Android manifest and Supabase. | `src/storage/nativeAuth.ts` on that branch |
+| 2.11.1 | Show alerts with the service worker registration, because Chrome on Android blocks `new Notification()`. The countdown hands its alert over when it finishes. Reminders are rescheduled at startup. A phone can still pause a background app, so alerts may be late or missing without a push server. | [Alerts](src/utils/nativeHardware.ts), [reminder](src/features/workouts/components/WorkoutReminder.tsx), [tap handler](public/notification-click.js) |
 
 **Backup privacy** matters because exported JSON can include progress photos, recorded videos and readiness check-ins. Photos and form reviews stay out of cloud sync. Active drafts stay on the device. Restoring a backup preserves unrelated records and rejects the entire import if the merged library would exceed 15 video clips.
 
@@ -65,6 +67,7 @@ The app uses React 19, TypeScript, Vite, Zustand and IndexedDB. Workout logging 
 
 - **Release branch:** lint, 297 tests, web and Android asset builds, mobile smoke checks, offline launch with an expired sign-in, GitHub checks and a debug APK build passed.
 - **Android removal:** lint, 299 tests, the PWA build, mobile smoke checks and offline launch passed.
+- **2.11.1:** lint, 304 tests, the PWA build, smoke checks and offline launch passed. A browser with `new Notification()` blocked showed rest alerts and a reminder after a restart. Not yet tested on a phone.
 - **Dependencies:** no known vulnerabilities in production packages. Four moderate ones remain in the PWA build tools.
 - **Live website:** every file except the two icons matches the `57add7d` build. A clean browser opened it online and offline.
 - **Real account:** the owner signed in on the PC and reported that all their data was there.
