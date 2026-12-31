@@ -296,12 +296,16 @@ function reportSubmit(PDO $db, string $account, string $clientId, array $report)
         $now = time();
         $accountCount = $db->prepare('SELECT COUNT(*) FROM reports WHERE account_hash = ? AND received_at > ?');
         $accountCount->execute([$account, $now - 86400]);
-        if ((int) $accountCount->fetchColumn() >= 5) {
+        $accountTotal = (int) $accountCount->fetchColumn();
+        $accountCount->closeCursor();
+        if ($accountTotal >= 5) {
             reportFail(429, 'You have reached the daily report limit. Try again tomorrow.');
         }
         $recentCount = $db->prepare('SELECT COUNT(*) FROM reports WHERE received_at > ?');
         $recentCount->execute([$now - 86400]);
-        if ((int) $recentCount->fetchColumn() >= 100) {
+        $recentTotal = (int) $recentCount->fetchColumn();
+        $recentCount->closeCursor();
+        if ($recentTotal >= 100) {
             reportFail(429, 'The daily report limit has been reached. Try again tomorrow.');
         }
         if ((int) $db->query('SELECT COUNT(*) FROM reports WHERE issue_number IS NULL')->fetchColumn() >= 100) {
@@ -348,6 +352,7 @@ function reportImage(PDO $db, string $id): string
     $statement = $db->prepare('SELECT screenshot FROM reports WHERE id = ?');
     $statement->execute([$id]);
     $image = $statement->fetchColumn();
+    $statement->closeCursor();
     if (!is_string($image) || strlen($image) > REPORT_MAX_IMAGE_BYTES || !reportIsJpeg($image)) {
         reportFail(404, 'Screenshot was not found.');
     }
@@ -381,6 +386,9 @@ function reportAck(PDO $db, string $id, int $issueNumber): void
     $find = $db->prepare('SELECT issue_number FROM reports WHERE id = ?');
     $find->execute([$id]);
     $existing = $find->fetchColumn();
+    // Release the reader before throwing. An exception trace can retain the
+    // statement and block the next connection's write on some PHP versions.
+    $find->closeCursor();
     if ($existing === false) {
         reportFail(404, 'Report was not found.');
     }
