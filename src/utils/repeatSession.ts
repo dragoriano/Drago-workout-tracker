@@ -1,5 +1,6 @@
 import type { Exercise, WorkoutSession } from '../types';
 import { generateId } from './uuid';
+import { withExerciseHistory } from './workoutHistory';
 
 /**
  * Clones a historical WorkoutSession into fresh uncompleted Exercise entries
@@ -16,22 +17,7 @@ export function buildRepeatedSessionExercises(
   const now = Date.now();
 
   return snapshot.map((ex) => {
-    const normalizedName = ex.name.toLowerCase().trim();
-    const globalHistory = allSessions
-      .filter((s) =>
-        s.exercisesSnapshot?.some((e) => e.name.toLowerCase().trim() === normalizedName),
-      )
-      .map((s) => {
-        const match = s.exercisesSnapshot.find(
-          (e) => e.name.toLowerCase().trim() === normalizedName,
-        );
-        return {
-          sessionId: s.id,
-          date: s.date,
-          sets: match?.sets || [],
-        };
-      })
-      .sort((a, b) => a.date - b.date);
+    const { history } = withExerciseHistory(ex, allSessions);
 
     let nextSupersetId: string | undefined;
     if (ex.supersetId) {
@@ -58,7 +44,7 @@ export function buildRepeatedSessionExercises(
         clonedSets.length > 0
           ? clonedSets
           : [{ id: generateId(), weight: 0, reps: 10, completed: false, setType: 'working' }],
-      history: globalHistory,
+      history,
       lastUpdated: now,
     };
   });

@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [2.13.0] - 2026-12-31
+
+- Smart Coach v4 learns from up to eight recent sessions per weighted lift. After two successful increases it uses their median size, capped by the existing progression and equipment rules. Repeated misses and lighter overrides can lead to smaller steps, extra reps or a hold.
+- **Why this target?** shows the recent evidence behind the recommendation. **Use coach target** restores eligible pending sets while leaving completed work untouched.
+- Suggested weights and reps travel with logged sets through draft recovery, unit conversion, JSON backups and sync. The coach works offline. Older workouts still contribute without counting as accepted suggestions.
+
 ## [2.12.1] - 2026-12-31
 
 - The floating rest timer keeps the set number visible for long exercise names. You can close the window from the workout, and pausing preserves fractional seconds.

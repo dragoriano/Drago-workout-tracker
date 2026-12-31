@@ -7,6 +7,7 @@ import {
   pruneSyncTombstones,
 } from './syncMerge.ts';
 import { getEditTimestamp, stampLocalEdit } from './editTimestamp';
+import { compactSession, withExerciseHistory } from './workoutHistory';
 import type { AppSettings, Goal, WorkoutProgram, WorkoutSession } from '../types/index.ts';
 
 describe('syncMerge', () => {
@@ -133,6 +134,25 @@ describe('syncMerge', () => {
     assert.ok(edited.updatedAt! > legacy.date);
     assert.deepEqual(mergeBackupPayloads({ sessions: [edited] }, { sessions: [legacy] }).sessions, [edited]);
     assert.deepEqual(mergeBackupPayloads({ sessions: [legacy] }, { sessions: [edited] }).sessions, [edited]);
+  });
+
+  it('keeps coach targets when syncing compact sessions and rebuilding history', () => {
+    const loggedSet = { id: 's1', weight: 20, reps: 8, completed: true, coachTarget: { weight: 22.5, reps: 10 } };
+    const exercise = {
+      id: 'e1', name: 'Press', sets: [loggedSet], restTimerConfig: 90, lastUpdated: 3000, notes: '',
+      history: [{ sessionId: 'older', date: 2000, sets: [] }],
+    };
+    const session: WorkoutSession = {
+      id: 'session', programId: 'program', dayId: 'day', date: 3000, totalVolume: 160,
+      PRs: [], duration: 120, exercisesSnapshot: [exercise], weightUnit: 'kg',
+    };
+    const compacted = compactSession(session);
+    const remote = JSON.parse(JSON.stringify({ sessions: [compacted] }));
+    const synced = mergeBackupPayloads({}, remote).sessions ?? [];
+
+    assert.deepEqual(synced[0].exercisesSnapshot[0].history, []);
+    assert.deepEqual(synced[0].exercisesSnapshot[0].sets, [loggedSet]);
+    assert.deepEqual(withExerciseHistory(exercise, synced).history, [{ sessionId: 'session', date: 3000, sets: [loggedSet] }]);
   });
 
   it('propagates durable deletions between devices and restores only strictly newer edits', () => {

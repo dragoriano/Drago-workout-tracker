@@ -67,7 +67,9 @@ import {
 } from '../../../utils/supersets';
 import {
   classifyExerciseLoadSource,
+  hasExplicitGymInventory,
   resolveActiveGym,
+  snapWeightToGym,
   stepWeightInGym,
 } from '../../../utils/gymInventory';
 import {
@@ -77,6 +79,7 @@ import {
 import {
   evaluateExerciseCoach,
   evaluateLiveSetAutoregulation,
+  roundSmartLoad,
 } from '../../../utils/workoutCoach';
 import type { MesocycleProgressSummary } from '../../../utils/mesocycle';
 import {
@@ -256,7 +259,7 @@ export const DraggableExerciseItem = React.memo(function DraggableExerciseItem({
   );
   const resolvedGym = React.useMemo(() => activeGym ?? resolveActiveGym(settings), [activeGym, settings]);
   const effortScale: EffortScale = settings?.effortScale || 'rpe';
-  const coachSnapshotKey = `${exercise.id}:${exercise.history.length}`;
+  const coachSnapshotKey = `${exercise.id}:${exercise.name}:${mode}:${exercise.history.length}`;
   const coachSetsSnapshotRef = React.useRef<{ key: string; sets: Set[] }>({
     key: coachSnapshotKey,
     sets: exercise.sets,
@@ -279,6 +282,7 @@ export const DraggableExerciseItem = React.memo(function DraggableExerciseItem({
       muscleReadiness,
       todayReadinessScore,
       now: coachNow,
+      previewGenerated: true,
     }) : null,
     [coachBaseExercise, isExpanded, isDeloadDay, settings, mesocycleProgress, muscleReadiness, todayReadinessScore, coachNow],
   );
@@ -296,6 +300,26 @@ export const DraggableExerciseItem = React.memo(function DraggableExerciseItem({
   const equipment = mode === 'timed' || mode === 'bodyweight_reps'
     ? 'Bodyweight'
     : exercise.equipment ?? (mode === 'assisted_reps' ? 'Machine' : undefined);
+  const firstCoachTarget = workingSets.find((set) => getSetType(set) === 'working')?.coachTarget;
+  const currentRecommendationMatches = !coach?.profile || !firstCoachTarget ||
+    (Math.abs(firstCoachTarget.weight - coach.targetWeight) < 1e-6 && firstCoachTarget.reps === coach.targetReps);
+  const coachTargetsToRestore = mode === 'weight_reps' && settings?.smartSuggestions &&
+    currentRecommendationMatches && (coach?.status === 'maintain' || coach?.status === 'overload' || coach?.status === 'retry')
+    ? workingSets.flatMap((set) => {
+        const target = set.coachTarget;
+        if (set.completed || getSetType(set) !== 'working' || !target ||
+          !Number.isFinite(target.weight) || target.weight <= 0 ||
+          !Number.isInteger(target.reps) || target.reps <= 0 ||
+          (set.weight === target.weight && set.reps === target.reps)) {
+          return [];
+        }
+
+        const canLoad = hasExplicitGymInventory(settings)
+          ? snapWeightToGym(target.weight, exercise.name, resolvedGym, unit, { explicitEquipment: equipment }).exact
+          : Math.abs(roundSmartLoad(target.weight, exercise.name, settings, 'nearest', equipment) - target.weight) < 1e-6;
+        return canLoad ? [{ set, target }] : [];
+      })
+    : [];
   const source = classifyExerciseLoadSource(exercise.name, equipment);
   const currentLoad = quickTarget?.set.weight ?? 0;
   const hasQuickTarget = quickTarget !== null;
@@ -882,7 +906,19 @@ export const DraggableExerciseItem = React.memo(function DraggableExerciseItem({
                 />
               )}
 
-              {coach && <ExerciseCoachBanner coach={coach} mode={mode} unit={unit} />}
+              {coach && (
+                <ExerciseCoachBanner
+                  coach={coach}
+                  mode={mode}
+                  unit={unit}
+                  onRestoreTarget={coachTargetsToRestore.length > 0 ? () => {
+                    for (const { set, target } of coachTargetsToRestore) {
+                      if (set.weight !== target.weight) onSetUpdate(exercise.id, set.id, 'weight', target.weight);
+                      if (set.reps !== target.reps) onSetUpdate(exercise.id, set.id, 'reps', target.reps);
+                    }
+                  } : undefined}
+                />
+              )}
 
               {ui.showLiveAutoregulation && showLiveNudge && liveNudge && (
                 <div

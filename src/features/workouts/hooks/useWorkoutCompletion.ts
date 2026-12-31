@@ -73,10 +73,14 @@ export function useWorkoutCompletion({
 
       let updatedProgram: WorkoutProgram | undefined;
       if (program && day) {
+        // The recorded session owns its recommendations. The next workout gets a fresh prescription.
+        const templates = updatedExercises.map(ex => ({
+          ...ex, sets: ex.sets.map(({ coachTarget, ...set }) => set),
+        }));
         updatedProgram = {
           ...program,
           updatedAt: date,
-          days: program.days.map(d => d.id === day.id ? { ...d, exercises: updatedExercises } : d),
+          days: program.days.map(d => d.id === day.id ? { ...d, exercises: templates } : d),
         };
         if (settings?.overloadWarnings) {
           overload = computeOverloadSpikePercent(totalVolume, sessions.filter(s => s.dayId === day.id));

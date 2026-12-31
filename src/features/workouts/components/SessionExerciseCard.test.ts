@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import { createElement, type ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { AppSettings, Exercise } from '../../../types';
+import { createDefaultGyms } from '../../../utils/gymInventory';
+import { computeSmartSets } from '../../../utils/workoutCoach';
 import { DraggableExerciseItem } from './SessionExerciseCard';
 
 const noop = () => {};
@@ -100,4 +102,123 @@ test('a timed exercise renders the duration field and the first-session coach cu
 
   assert.match(markup, /type="number"[^>]*placeholder="45"[^>]*value="60"/);
   assert.match(markup, /First session! Aim for 1:00/);
+});
+
+function exerciseWithCoachTarget(settings: AppSettings): Exercise {
+  const recorded = { id: 'logged', weight: 40, reps: 8, completed: true, rpe: 7.5 };
+  const trained: Exercise = {
+    ...exercise,
+    sets: [exercise.sets[1]],
+    history: [3, 2, 1].map((daysAgo) => ({
+      sessionId: `squat-${daysAgo}`,
+      date: Date.now() - daysAgo * 86_400_000,
+      sets: [{ ...recorded, coachTarget: { weight: 40, reps: 8 } }],
+    })),
+  };
+  return { ...trained, sets: computeSmartSets(trained, false, settings) };
+}
+
+test('a personalized target and its history are visible in both UI modes', () => {
+  const trained = exerciseWithCoachTarget(proSettings);
+  const target = trained.sets[0].coachTarget;
+  assert.ok(target);
+
+  const uiModes = ['beginner', 'pro'] as const;
+  const themes = ['light', 'dark'] as const;
+  for (const uiMode of uiModes) {
+    for (const theme of themes) {
+      const settings = { ...proSettings, uiMode, theme };
+      const markup = renderToStaticMarkup(createElement(DraggableExerciseItem, { ...cardProps, exercise: trained, settings }));
+
+      assert.match(markup, /Smart Coach v4/);
+      assert.ok(markup.includes(`${target.weight} kg × ${target.reps} reps`));
+      assert.match(markup, /<details[^>]*>.*<summary[^>]*>.*Why this target\?<\/summary>/);
+      assert.match(markup, /3 logged/);
+      assert.match(markup, /3 matched · 0 lowered · 0 raised/);
+      assert.doesNotMatch(markup, /Use coach target/);
+    }
+  }
+});
+
+test('a resumed workout can restore an edited working target with suggestions enabled', () => {
+  const trained = exerciseWithCoachTarget(proSettings);
+  const edited = { ...trained.sets[0], weight: 35, reps: 6 };
+  const resumed = { ...trained, sets: [edited] };
+  const props = { ...cardProps, exercise: resumed, settings: proSettings };
+  const markup = renderToStaticMarkup(createElement(DraggableExerciseItem, props));
+
+  assert.match(markup, /Use coach target<\/button>/);
+  assert.match(markup, /type="number"[^>]*value="35"/);
+  assert.match(markup, /type="number"[^>]*value="6"/);
+
+  const disabled = renderToStaticMarkup(createElement(DraggableExerciseItem, {
+    ...props,
+    settings: { ...proSettings, smartSuggestions: false },
+  }));
+  assert.doesNotMatch(disabled, /Smart Coach v4|Use coach target/);
+});
+
+test('a retry can restore its target from the legacy coach banner', () => {
+  const missed: Exercise = {
+    ...exercise,
+    history: [{
+      ...exercise.history[0],
+      sets: [{ ...exercise.history[0].sets[0], reps: 6, coachTarget: { weight: 35, reps: 8 } }],
+    }],
+  };
+  const [warmup, working] = computeSmartSets(missed, false, proSettings);
+  assert.ok(working.coachTarget);
+  const markup = renderToStaticMarkup(createElement(DraggableExerciseItem, {
+    ...cardProps,
+    exercise: { ...missed, sets: [warmup, { ...working, reps: 6 }] },
+    settings: proSettings,
+  }));
+
+  assert.match(markup, /Try again/);
+  assert.match(markup, /Use coach target/);
+  assert.doesNotMatch(markup, /Smart Coach v4/);
+});
+
+test('the restore action skips completed and special sets and unavailable gym loads', () => {
+  const trained = exerciseWithCoachTarget(proSettings);
+  const edited = { ...trained.sets[0], weight: 35, reps: 6 };
+  const excluded = [
+    { ...edited, id: 'logged', completed: true },
+    { ...edited, id: 'warm', setType: 'warmup' as const },
+    { ...edited, id: 'drop', setType: 'drop' as const },
+    { ...edited, id: 'failure', setType: 'failure' as const },
+  ];
+  const skippedMarkup = renderToStaticMarkup(createElement(DraggableExerciseItem, {
+    ...cardProps,
+    exercise: { ...trained, sets: [...trained.sets, ...excluded] },
+    settings: proSettings,
+  }));
+  assert.doesNotMatch(skippedMarkup, /Use coach target/);
+
+  const [gym] = createDefaultGyms('kg', { barbellWeight: 20, availablePlates: [25] });
+  const settings = { ...proSettings, gyms: [gym], activeGymId: gym.id };
+  const gymWorkout = exerciseWithCoachTarget(settings);
+  const unavailableMarkup = renderToStaticMarkup(createElement(DraggableExerciseItem, {
+    ...cardProps,
+    exercise: { ...gymWorkout, sets: [...gymWorkout.sets, { ...edited, id: 'old-backoff' }] },
+    settings,
+  }));
+  assert.match(unavailableMarkup, /Smart Coach v4/);
+  assert.doesNotMatch(unavailableMarkup, /Use coach target/);
+});
+
+test('a changed gym recommendation suppresses an outdated but still loadable target', () => {
+  const trained = exerciseWithCoachTarget(proSettings);
+  const [gym] = createDefaultGyms('kg', { barbellWeight: 25, availablePlates: [10] });
+  const markup = renderToStaticMarkup(createElement(DraggableExerciseItem, {
+    ...cardProps,
+    exercise: {
+      ...trained,
+      sets: [{ ...trained.sets[0], weight: 35, coachTarget: { weight: 45, reps: 8 } }],
+    },
+    settings: { ...proSettings, gyms: [gym], activeGymId: gym.id },
+  }));
+
+  assert.match(markup, /25 kg × 8 reps/);
+  assert.doesNotMatch(markup, /Use coach target/);
 });

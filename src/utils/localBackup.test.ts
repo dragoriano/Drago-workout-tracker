@@ -6,6 +6,7 @@ import { decodeLocalBackup, encodeLocalBackup, type LocalBackupData } from './lo
 const date = Date.UTC(2026, 1, 10);
 const photo = 'data:image/png;base64,AQID';
 const set = { id: 'set', weight: 20, reps: 5, completed: true };
+const coachedSet = { ...set, coachTarget: { weight: 22.5, reps: 6 } };
 const exercise: Exercise = {
   id: 'exercise',
   name: 'Squat',
@@ -62,9 +63,10 @@ const review: FormReview = {
 test('round trips every backup collection and a multi-chunk form video', async () => {
   const bytes = Uint8Array.from({ length: 25 * 1024 }, (_, index) => index % 256);
   const videoBlob = new Blob([bytes], { type: 'video/webm;codecs=vp8' });
+  const coachedExercise = { ...exercise, sets: [coachedSet] };
   const data: LocalBackupData = {
     programs: [{ ...program, weightUnit: 'kg' }],
-    sessions: [{ ...session, weightUnit: 'lbs' }],
+    sessions: [{ ...session, weightUnit: 'lbs', exercisesSnapshot: [coachedExercise] }],
     goals: [{
       id: 'goal', title: 'Squat 60 kg', targetValue: 60, currentValue: 20,
       unit: 'kg', deadline: null, completed: false, createdAt: date,
@@ -140,6 +142,7 @@ test('fills omitted legacy data and normalizes old muscle groups and weight unit
   assert.equal(restored.sessions[0].weightUnit, 'lbs');
   assert.deepEqual(restored.sessions[0].exercisesSnapshot[0].muscleGroup, ['Quads']);
   assert.deepEqual(restored.sessions[0].exercisesSnapshot[0].history, []);
+  assert.deepEqual(restored.sessions[0].exercisesSnapshot[0].sets, [set]);
   assert.deepEqual(restored.formReviews, []);
   assert.deepEqual(restored.readinessCheckins, []);
   assert.equal(restored.settings?.theme, 'light');
@@ -175,6 +178,24 @@ test('rejects unknown formats, invalid collection shapes and malformed workout d
   await assert.rejects(decodeLocalBackup(JSON.stringify({
     settings: { theme: 'light', availablePlates: ['20'] },
   }), 'kg'), /settings\.availablePlates/);
+});
+
+test('validates both coach target values when restoring sets', async () => {
+  for (const [coachTarget, field] of [
+    [{ weight: 0, reps: 6 }, 'weight'],
+    [{ weight: 22.5, reps: -1 }, 'reps'],
+    [{ weight: null, reps: 6 }, 'weight'],
+    [{ weight: 22.5, reps: '6' }, 'reps'],
+    [{ weight: 22.5 }, 'reps'],
+  ] as const) {
+    const snapshot = { ...exercise, sets: [{ ...set, coachTarget }] };
+    const backup = JSON.stringify({ sessions: [{ ...session, exercisesSnapshot: [snapshot] }] });
+    await assert.rejects(decodeLocalBackup(backup, 'kg'), new RegExp(`sets\\[0\\]\\.coachTarget\\.${field}`));
+  }
+
+  const snapshot = { ...exercise, sets: [coachedSet] };
+  const backup = JSON.stringify({ sessions: [{ ...session, exercisesSnapshot: [snapshot] }] });
+  await assert.rejects(decodeLocalBackup(backup.replace('"weight":22.5', '"weight":1e400'), 'kg'), /coachTarget\.weight/);
 });
 
 test('rejects corrupt photo and form-review media before returning decoded backup data', async () => {

@@ -598,12 +598,12 @@ try {
     reps: [], faults: [], frames: [], videoMimeType: 'video/webm', videoSizeBytes: recordedBytes.length,
   };
   const mediaStores = ['readinessCheckins', 'progressPhotos', 'formReviews'];
-  const editBackupFixtures = (edits) => client.eval(`new Promise((resolve, reject) => {
+  const editBackupFixtures = (edits, stores = mediaStores) => client.eval(`new Promise((resolve, reject) => {
     const open = indexedDB.open(${JSON.stringify(dbName)});
     open.onerror = () => reject(open.error);
     open.onsuccess = () => {
       const db = open.result;
-      const tx = db.transaction(${JSON.stringify(mediaStores)}, 'readwrite');
+      const tx = db.transaction(${JSON.stringify(stores)}, 'readwrite');
       tx.oncomplete = () => resolve();
       tx.onabort = () => reject(tx.error);
       ${edits}
@@ -925,6 +925,64 @@ try {
       `floating timer released the stream in ${layout}`);
   }
 
+  // 13. Learn a smaller squat increase, adjust it, reload the draft and return to the plan.
+  const coachPath = '/workout/coach-program/coach-day';
+  const coachKey = 'dragoriano_session_coach-program_coach-day';
+  const coachExercise = {
+    ...draft.exercises[0], id: 'coach-lift', name: 'Barbell Back Squat', equipment: 'Barbell',
+    primaryMuscle: 'Quads', sets: [{ id: 'coach-set', weight: 65, reps: 8, completed: false }],
+  };
+  const coachProgram = {
+    id: 'coach-program', status: 'paused', name: 'Progression test', weightUnit: 'kg', theme: 'indigo',
+    createdAt: startTime, updatedAt: startTime,
+    days: [{ id: 'coach-day', name: 'Squat day', order: 0, exercises: [coachExercise] }],
+  };
+  const coachSessions = [60, 62.5, 65].map((weight, i) => ({
+    id: 'coach-history-' + i, date: startTime - (12 - i * 3) * 86400000, programId: 'coach-program',
+    dayId: 'coach-day', weightUnit: 'kg', totalVolume: 8 * weight, PRs: [], duration: 120,
+    exercisesSnapshot: [{ ...coachExercise, sets: [{ ...coachExercise.sets[0], weight, completed: true }] }],
+  }));
+  await editBackupFixtures(`
+    tx.objectStore('programs').put(${JSON.stringify(coachProgram)});
+    for (const row of ${JSON.stringify(coachSessions)}) tx.objectStore('sessions').put(row);
+  `, ['programs', 'sessions']);
+  const savedCoachSet = `JSON.parse(localStorage.getItem('${coachKey}'))?.exercises[0].sets[0]`;
+  const coachWeight = `document.querySelector('main input[type="number"][placeholder="0"]')`;
+  for (const [theme, modeControl] of [['light', beginnerMode], ['dark', proMode]]) {
+    await navigateAndWait('/settings');
+    await setTheme(theme);
+    await clickWhenReady(modeControl, 'choose coach UI mode');
+    await waitForUI(`${modeControl}?.getAttribute('aria-pressed') === 'true'`, 'coach UI mode');
+    await navigateAndWait(coachPath);
+    await waitForUI(`document.body.innerText.includes('Smart Coach v4') &&
+      ${savedCoachSet}?.coachTarget?.weight === 67.5 && ${coachWeight}?.value === '67.5'`, 'personal squat step');
+    await clickWhenReady(`[...document.querySelectorAll('summary')].find(el => el.textContent.includes('Why this target?'))`,
+      'coach reasoning');
+    await waitForUI("document.body.innerText.includes('3 logged')", 'coach evidence');
+    await client.eval("document.querySelector('details[open]').scrollIntoView({ block: 'center' })");
+    await assertNoOverflow('personalized coach ' + theme);
+    await client.capture('06_smart_coach_' + theme);
+    await client.eval(`(() => {
+      const input = ${coachWeight};
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '65');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await waitForUI(`${savedCoachSet}?.weight === 65 && ${savedCoachSet}?.coachTarget?.weight === 67.5`,
+      'draft separates logged and recommended loads');
+    await navigateAndWait(coachPath);
+    await clickWhenReady(button('Use coach target'), 'restore original coach target after reload');
+    await waitForUI(`${savedCoachSet}?.weight === 67.5 && ${coachWeight}?.value === '67.5'`, 'restored coach weight');
+  }
+  await clickWhenReady(byLabel('Complete set 1'), 'complete prescribed set');
+  await clickWhenReady(button('Finish Workout'), 'finish coached workout');
+  await clickWhenReady(button('Finish'), 'save coached workout');
+  await waitForUI("location.pathname.includes('/workout/summary/')", 'coached workout saved');
+  const coached = (await readStore('sessions')).find(row => row.programId === 'coach-program' &&
+    !row.id.startsWith('coach-history-'));
+  const performed = coached?.exercisesSnapshot[0].sets[0];
+  assertTrue(performed?.completed && performed.weight === 67.5 && performed.coachTarget?.weight === 67.5,
+    'Finished workout retains the suggested and performed load');
+
   const consoleErrors = client.events.filter(
     (e) => e.method === 'Runtime.consoleAPICalled' && e.params?.type === 'error',
   );
@@ -948,6 +1006,7 @@ try {
         restTimerAndHistoryEditorOk: true,
         floatingTimerOk: true,
         deviceSyncOk: true,
+        personalizedCoachOk: true,
         scopedMediaReadsOk: true,
         consoleErrorCount: consoleErrors.length,
         pageErrorCount: pageErrors.length,
