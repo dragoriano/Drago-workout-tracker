@@ -1,6 +1,8 @@
 import { memo, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
+import { toast } from 'sonner';
 import { useAppStore } from '../../../store/useAppStore';
 import { cancelBackgroundRestAlert, finishBackgroundRestAlert, scheduleBackgroundRestAlert } from '../../../utils/nativeHardware';
+import { canFloatTimer, closeFloatingTimer, openFloatingTimer, updateFloatingTimer } from '../../../utils/floatingTimer';
 import { playCountdownTick, playRestFinishChime, triggerHaptic } from '../../../utils/workoutAudio';
 import { RestTimerOverlay } from './RestTimerOverlay';
 
@@ -35,6 +37,18 @@ export const SessionRestTimer = memo(function SessionRestTimer({ ref }: { ref: R
       cancelBackgroundRestAlert();
     };
   }, [restEndTime, isRestPaused, nextUp, notificationsEnabled]);
+
+  // The window stays open between rests, so one tap covers the whole workout.
+  useEffect(() => {
+    updateFloatingTimer({ endTimeMs: restEndTime, pausedSeconds: isRestPaused ? pausedRestRemaining : null, nextUp });
+  }, [restEndTime, isRestPaused, pausedRestRemaining, nextUp]);
+  useEffect(() => closeFloatingTimer, []);
+
+  const handleFloat = () => {
+    openFloatingTimer().catch((error: unknown) => {
+      toast.error(`The floating timer could not open: ${error instanceof Error ? error.message : String(error)}`);
+    });
+  };
 
   const startRestTimer = (seconds: number, label = 'Recovery', next?: string) => {
     if (seconds <= 0) return;
@@ -144,6 +158,7 @@ export const SessionRestTimer = memo(function SessionRestTimer({ ref }: { ref: R
       soundEnabled={soundEnabled}
       onTogglePause={handleToggleRestPause}
       onToggleSound={handleToggleRestSound}
+      onFloat={canFloatTimer() ? handleFloat : undefined}
       onSubtract15={() => {
         if (isRestPaused) {
           const nextRem = Math.max(1, (pausedRestRemaining ?? restTimer ?? 15) - 15);

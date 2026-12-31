@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [2.12.0] - 2026-12-31
+
+- The rest timer can float over other apps in a small window that shows the countdown and then the next set. This is a trial: a phone may slow it down in the background.
+
 ## [2.11.3] - 2026-12-31
 
 - Rest alerts name the next set, such as "Next: Bench Press, set 2 of 3". They used to say "Time for Recovery".
