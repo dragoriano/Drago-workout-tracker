@@ -12,6 +12,7 @@ import { AppSettings, EffortScale, GymProfile, JointArea } from '../../types';
 import { db, MAX_STORED_FORM_VIDEO_CLIPS } from '../../storage/db';
 import { clearProfileStorage, profileStorage } from '../../storage/accountScope';
 import { importRecords } from '../../storage/localBackup';
+import { RestAlertCheck } from './RestAlertCheck';
 import { useLocalBackup } from './useLocalBackup';
 import {
   signInWithGoogle,
@@ -709,6 +710,7 @@ export function SettingsPage() {
                       }}
                     />
                   </div>
+                  {settings.restNotificationsEnabled && <RestAlertCheck />}
                 </>
               )}
               {!ui.showProSettings && (

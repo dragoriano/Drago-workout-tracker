@@ -6,3 +6,11 @@
   RewriteCond %{REQUEST_FILENAME} !-d
   RewriteRule . /dragotracker/index.html [L]
 </IfModule>
+
+# Hosts and CDNs must recheck these files, or devices keep an old version after an upload.
+<IfModule mod_headers.c>
+  <FilesMatch "^(index\.html|sw\.js|registerSW\.js|notification-click\.js|manifest\.webmanifest)$">
+    Header unset Expires
+    Header set Cache-Control "no-cache, max-age=0, must-revalidate"
+  </FilesMatch>
+</IfModule>

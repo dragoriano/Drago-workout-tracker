@@ -7,15 +7,18 @@ import {
   cancelBackgroundRestAlert,
   cancelWorkoutReminder,
   canSendRestNotification,
+  describeRestAlert,
   finishBackgroundRestAlert,
+  readLastRestAlert,
   releaseWorkoutWakeLock,
   requestRestNotificationPermission,
   scheduleBackgroundRestAlert,
   scheduleWorkoutReminder,
+  sendTestAlert,
 } from './nativeHardware.ts';
 import { triggerHaptic } from './workoutAudio.ts';
 
-const globals = ['window', 'document', 'navigator', 'Notification'] as const;
+const globals = ['window', 'document', 'navigator', 'Notification', 'localStorage'] as const;
 const originals = new Map(globals.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
 function setGlobal(name: (typeof globals)[number], value: unknown) {
   Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
@@ -123,6 +126,48 @@ describe('device features', () => {
     assert.equal(shown.length, 1);
     await finishBackgroundRestAlert();
     assert.equal(shown.length, 1);
+  });
+
+  it('records whether the phone paused the app during a rest', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let now = 1_000_000;
+    t.mock.method(Date, 'now', () => now);
+    const { shown, page } = usePhone();
+    const values = new Map<string, string>();
+    setGlobal('localStorage', {
+      getItem: (k: string) => values.get(k) ?? null,
+      setItem: (k: string, v: string) => { values.set(k, v); },
+    });
+    assert.equal(readLastRestAlert(), null);
+
+    await scheduleBackgroundRestAlert(now + 10_000);
+    now += 10_400;
+    await finishBackgroundRestAlert();
+    assert.deepEqual(readLastRestAlert(), { lateSeconds: 0, shown: true });
+    assert.match(describeRestAlert(readLastRestAlert()!), /on time/);
+
+    // The app resumes on screen 50 seconds after the rest ended.
+    await scheduleBackgroundRestAlert(now + 10_000);
+    now += 60_000;
+    page.hidden = false;
+    await finishBackgroundRestAlert();
+    assert.deepEqual(readLastRestAlert(), { lateSeconds: 50, shown: false });
+    assert.match(describeRestAlert(readLastRestAlert()!), /paused the app, so no alert was sent/);
+    assert.equal(shown.length, 1);
+
+    // Watching the countdown on screen is not a background rest.
+    await scheduleBackgroundRestAlert(now + 10_000);
+    now += 10_000;
+    await finishBackgroundRestAlert();
+    assert.equal(readLastRestAlert()?.lateSeconds, 50);
+
+    page.hidden = true;
+    (navigator as any).serviceWorker = { getRegistration: async () => ({ active: {}, scope: 'https://example.test/', showNotification: async () => { throw new Error('No permission'); } }) };
+    await scheduleBackgroundRestAlert(now + 10_000);
+    now += 10_000;
+    await finishBackgroundRestAlert();
+    assert.deepEqual(readLastRestAlert(), { lateSeconds: 0, shown: false, error: 'No permission' });
+    assert.equal(await sendTestAlert(), 'No permission');
   });
 
   it('keeps one reminder, waits out long delays and skips stale ones', async (t) => {
