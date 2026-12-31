@@ -4,7 +4,7 @@ import { cancelBackgroundRestAlert, finishBackgroundRestAlert, scheduleBackgroun
 import { playCountdownTick, playRestFinishChime, triggerHaptic } from '../../../utils/workoutAudio';
 import { RestTimerOverlay } from './RestTimerOverlay';
 
-export type RestTimerHandle = { start: (seconds: number, label?: string) => void };
+export type RestTimerHandle = { start: (seconds: number, label?: string, nextUp?: string) => void };
 
 /** Keep the live countdown isolated from exercise cards and draft persistence. */
 export const SessionRestTimer = memo(function SessionRestTimer({ ref }: { ref: Ref<RestTimerHandle> }) {
@@ -13,6 +13,7 @@ export const SessionRestTimer = memo(function SessionRestTimer({ ref }: { ref: R
   const [restTimer, setRestTimer] = useState<number | null>(null);
   const [initialRestTimer, setInitialRestTimer] = useState<number | null>(null);
   const [restSubtitle, setRestSubtitle] = useState<string>('Recovery');
+  const [nextUp, setNextUp] = useState<string | undefined>();
   const [restEndTime, setRestEndTime] = useState<number | null>(null);
   const [isRestPaused, setIsRestPaused] = useState(false);
   const [pausedRestRemaining, setPausedRestRemaining] = useState<number | null>(null);
@@ -28,14 +29,14 @@ export const SessionRestTimer = memo(function SessionRestTimer({ ref }: { ref: R
     scheduleBackgroundRestAlert(
       restEndTime,
       'Rest Complete — Dragoriano',
-      restSubtitle ? `Time for ${restSubtitle}` : 'Time to hit your next set.',
+      nextUp,
     );
     return () => {
       cancelBackgroundRestAlert();
     };
-  }, [restEndTime, isRestPaused, restSubtitle, notificationsEnabled]);
+  }, [restEndTime, isRestPaused, nextUp, notificationsEnabled]);
 
-  const startRestTimer = (seconds: number, label = 'Recovery') => {
+  const startRestTimer = (seconds: number, label = 'Recovery', next?: string) => {
     if (seconds <= 0) return;
     const end = Date.now() + seconds * 1000;
     lastSpokenSecondRef.current = null;
@@ -43,6 +44,7 @@ export const SessionRestTimer = memo(function SessionRestTimer({ ref }: { ref: R
     setIsRestPaused(false);
     setPausedRestRemaining(null);
     setRestSubtitle(label);
+    setNextUp(next);
     setInitialRestTimer(seconds);
     setRestEndTime(end);
     setRestTimer(seconds);
@@ -174,7 +176,7 @@ export const SessionRestTimer = memo(function SessionRestTimer({ ref }: { ref: R
         setRestTimer(nextRemaining);
         setInitialRestTimer((prev) => (prev || 0) + 15);
       }}
-      onSelectPreset={(seconds) => startRestTimer(seconds, restSubtitle)}
+      onSelectPreset={(seconds) => startRestTimer(seconds, restSubtitle, nextUp)}
       onSkip={() => {
         lastSpokenSecondRef.current = null;
         lastTickedSecondRef.current = null;

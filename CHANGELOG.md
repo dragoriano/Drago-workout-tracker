@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [2.11.3] - 2026-12-31
+
+- Rest alerts name the next set, such as "Next: Bench Press, set 2 of 3". They used to say "Time for Recovery".
+- Settings explains how to make alerts pop up over other apps on Android.
+
 ## [2.11.2] - 2026-12-31
 
 - Settings → Background Rest Alerts has a test button that shows why an alert failed. It also says whether the phone paused the app during the last background rest.

@@ -68,6 +68,7 @@ import { getUiVisibility } from '../../utils/uiMode';
 import { suggestWarmupRoutine } from '../../utils/conditioning';
 import type { ParsedVoiceCommand } from '../../utils/voiceSetParser';
 import { WorkoutBlock } from './components/SessionExerciseCard';
+import { describeNextSet } from '../../utils/nextSet';
 import { SessionRestTimer, type RestTimerHandle } from './components/SessionRestTimer';
 import { QuickAddExerciseModal } from './components/QuickAddExerciseModal';
 import { VoiceLogButton } from './components/VoiceLogButton';
@@ -149,8 +150,8 @@ function ActiveWorkout({ program, day }: { key?: React.Key; program?: WorkoutPro
   const [isAddExerciseOpen, setIsAddExerciseOpen] = useState(false);
   const [saveAsProgram, setSaveAsProgram] = useState(false);
   const restTimerRef = useRef<RestTimerHandle>(null);
-  const startRestTimer = React.useCallback((seconds: number, label?: string) => {
-    restTimerRef.current?.start(seconds, label);
+  const startRestTimer = React.useCallback((seconds: number, label?: string, nextUp?: string) => {
+    restTimerRef.current?.start(seconds, label, nextUp);
   }, []);
   const [activeSupersetFocusId, setActiveSupersetFocusId] = useState<string | null>(null);
   const [supersetBanner, setSupersetBanner] = useState<{
@@ -481,7 +482,7 @@ function ActiveWorkout({ program, day }: { key?: React.Key; program?: WorkoutPro
       const restLabel = outcome.roundCompleted && outcome.groupLabel
         ? `${outcome.groupLabel} · Round ${outcome.roundNumber}/${outcome.totalRounds} done`
         : 'Recovery';
-      startRestTimer(outcome.restSeconds, restLabel);
+      startRestTimer(outcome.restSeconds, restLabel, describeNextSet(nextExercises, outcome.nextExerciseId ?? exerciseId));
       setSupersetBanner(null);
       setActiveSupersetFocusId(outcome.nextExerciseId);
     } else if (outcome.nextExerciseId && outcome.nextLabel && outcome.nextExerciseName) {
@@ -609,7 +610,7 @@ function ActiveWorkout({ program, day }: { key?: React.Key; program?: WorkoutPro
   const handleVoiceCommand = (cmd: ParsedVoiceCommand) => {
     if (cmd.kind === 'start_rest') {
       const activeEx = exercises.find((e) => expandedExercises[e.id]) ?? exercises[0];
-      startRestTimer(cmd.seconds, activeEx?.name || 'Recovery');
+      startRestTimer(cmd.seconds, activeEx?.name || 'Recovery', describeNextSet(exercises, activeEx?.id));
       toast.success(cmd.summary);
       return;
     }
@@ -853,7 +854,7 @@ function ActiveWorkout({ program, day }: { key?: React.Key; program?: WorkoutPro
                   type="button"
                   onClick={() => {
                     const activeEx = exercises.find((e) => expandedExercises[e.id]) ?? exercises[0];
-                    startRestTimer(activeEx?.restTimerConfig || 90, activeEx?.name || 'Rest Timer');
+                    startRestTimer(activeEx?.restTimerConfig || 90, activeEx?.name || 'Rest Timer', describeNextSet(exercises, activeEx?.id));
                   }}
                   className="liquid-btn-glass flex h-9 w-9 items-center justify-center rounded-xl text-muted hover:text-primary-400 transition-colors cursor-pointer"
                   title="Start Rest Timer"

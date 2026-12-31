@@ -148,7 +148,7 @@ export async function finishBackgroundRestAlert(): Promise<void> {
 export async function scheduleBackgroundRestAlert(
   endTimeMs: number,
   title = 'Rest Complete',
-  body = 'Time to hit your next set.',
+  body = 'Time for your next set.',
 ): Promise<boolean> {
   void cancelBackgroundRestAlert();
   const delayMs = endTimeMs - Date.now();
