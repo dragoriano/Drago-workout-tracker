@@ -21,6 +21,7 @@ import {
 } from '../../utils/bodyComposition';
 import { computeMesocycleProgress } from '../../utils/mesocycle';
 import { computeMuscleRecovery, evaluateDayReadiness } from '../../utils/muscleRecovery';
+import { suggestAdaptiveDay } from '../../utils/adaptiveDay';
 import { computeWeeklyVolumeLandmarks } from '../../utils/volumeLandmarks';
 import { getExerciseMuscleGroups } from '../../data/exercises';
 import {
@@ -81,6 +82,8 @@ export function HomePage() {
   // ── Local UI state ───────────────────────────────────────────────
   const [quote, setQuote] = useState('');
   const [selectedDayId, setSelectedDayId] = useState<string | null>(null);
+  const [previewKey, setPreviewKey] = useState<string | null>(null);
+  const [now, setNow] = useState(Date.now);
   const [isMeasurementModalOpen, setIsMeasurementModalOpen] = useState(false);
   const [isCardioModalOpen, setIsCardioModalOpen] = useState(false);
   const [isWeeklyDigestOpen, setIsWeeklyDigestOpen] = useState(false);
@@ -89,6 +92,7 @@ export function HomePage() {
 
   useEffect(() => {
     const syncDraft = () => {
+      setNow(Date.now());
       try {
         setActiveDraft(findActiveWorkoutDraft(profileStorage(), programs));
       } catch {
@@ -97,7 +101,13 @@ export function HomePage() {
     };
     syncDraft();
     window.addEventListener('focus', syncDraft);
-    return () => window.removeEventListener('focus', syncDraft);
+    window.addEventListener('storage', syncDraft);
+    const refresh = window.setInterval(() => setNow(Date.now()), 5 * 60_000);
+    return () => {
+      window.removeEventListener('focus', syncDraft);
+      window.removeEventListener('storage', syncDraft);
+      window.clearInterval(refresh);
+    };
   }, [programs]);
 
   const activePrograms = programs.filter((p) => p.status === 'active');
@@ -109,15 +119,15 @@ export function HomePage() {
         : null;
 
   const todayScheduledDay = React.useMemo(
-    () => resolveScheduledDayForDate(nextProgram),
-    [nextProgram],
+    () => resolveScheduledDayForDate(nextProgram, now),
+    [nextProgram, now],
   );
 
   const suggestedDayId = React.useMemo(() => {
     if (!nextProgram || !nextProgram.days || nextProgram.days.length === 0) return null;
 
     if (todayScheduledDay) {
-      const todayKey = toLocalDateKey();
+      const todayKey = toLocalDateKey(now);
       const completedToday = sessions.some(
         (s) => s.programId === nextProgram.id && s.date && toLocalDateKey(s.date) === todayKey,
       );
@@ -140,7 +150,7 @@ export function HomePage() {
     }
 
     return nextProgram.days[0].id;
-  }, [nextProgram, sessions, todayScheduledDay]);
+  }, [nextProgram, sessions, todayScheduledDay, now]);
 
   useEffect(() => {
     setQuote(WORKOUT_QUOTES[Math.floor(Math.random() * WORKOUT_QUOTES.length)]);
@@ -189,16 +199,15 @@ export function HomePage() {
   const totalVolume = weeklySessions.reduce((sum, s) => sum + (s.totalVolume || 0), 0);
   const newPRs = flattenPRs(weeklySessions).length;
 
-  const nextDay =
+  const selectedDay =
     nextProgram && selectedDayId
       ? nextProgram.days.find((d) => d.id === selectedDayId) || nextProgram.days[0]
       : nextProgram?.days[0] || null;
-  const estimatedDuration = estimateWorkoutDurationMinutes(nextDay);
   const weeklyVolumeK = Math.round(totalVolume / 1000);
   const volumeTargetK = Math.max(weeklyVolumeK, 20);
   const muscleRecovery = React.useMemo(
-    () => computeMuscleRecovery(sessions, { customExercises }),
-    [sessions, customExercises],
+    () => computeMuscleRecovery(sessions, { customExercises, now, resolveFallbackMuscles: getExerciseMuscleGroups }),
+    [sessions, customExercises, now],
   );
   const volumeLandmarks = React.useMemo(
     () =>
@@ -209,17 +218,36 @@ export function HomePage() {
       }),
     [sessions, nextProgram?.experienceLevel, settings?.trainingExperience, customExercises],
   );
-  const nextDayReadiness = React.useMemo(
-    () => (nextDay ? evaluateDayReadiness(nextDay.exercises, muscleRecovery, customExercises) : null),
-    [nextDay, muscleRecovery, customExercises],
-  );
   const mesocycleProgress = React.useMemo(
-    () => computeMesocycleProgress(nextProgram, sessions),
-    [nextProgram, sessions],
+    () => computeMesocycleProgress(nextProgram, sessions, now),
+    [nextProgram, sessions, now],
   );
   const todayReadiness = React.useMemo(
-    () => getTodayReadinessCheckin(readinessCheckins),
-    [readinessCheckins],
+    () => getTodayReadinessCheckin(readinessCheckins, now),
+    [readinessCheckins, now],
+  );
+  // Keep the scheduled rotation and manual choice intact. A preview changes only
+  // the displayed day until the user explicitly starts the workout.
+  const alternative = React.useMemo(() => {
+    if (!nextProgram || !suggestedDayId || selectedDay?.id !== suggestedDayId ||
+        !settings?.smartSuggestions || activeDraft || todayScheduledDay ||
+        (todayReadiness && todayReadiness.score < 40) ||
+        (mesocycleProgress && !mesocycleProgress.isCompleted && mesocycleProgress.currentWeekSpec.isDeload)) {
+      return null;
+    }
+    return suggestAdaptiveDay({
+      program: nextProgram, plannedDayId: suggestedDayId, sessions, recovery: muscleRecovery, customExercises, now,
+      flaggedJoints: settings.flaggedJoints,
+    });
+  }, [nextProgram, suggestedDayId, selectedDay, settings?.smartSuggestions, settings?.flaggedJoints, activeDraft, todayScheduledDay,
+    todayReadiness, mesocycleProgress, sessions, muscleRecovery, customExercises, now]);
+  const optionKey = alternative && JSON.stringify([nextProgram?.id, suggestedDayId, alternative.day.id, toLocalDateKey(now)]);
+  const previewing = !!optionKey && previewKey === optionKey;
+  const nextDay = previewing && alternative ? alternative.day : selectedDay;
+  const estimatedDuration = estimateWorkoutDurationMinutes(nextDay);
+  const nextDayReadiness = React.useMemo(
+    () => nextDay ? evaluateDayReadiness(nextDay.exercises, muscleRecovery, customExercises, getExerciseMuscleGroups) : null,
+    [nextDay, muscleRecovery, customExercises],
   );
   const avg7dReadiness = React.useMemo(
     () => computeReadiness7dAverage(readinessCheckins),
@@ -365,7 +393,8 @@ export function HomePage() {
                   <button
                     key={day.id}
                     type="button"
-                    onClick={() => setSelectedDayId(day.id)}
+                    aria-pressed={isSelected}
+                    onClick={() => { setPreviewKey(null); setSelectedDayId(day.id); }}
                     className={`liquid-pill flex min-h-[38px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-bold transition-all active:scale-95 cursor-pointer ${
                       isSelected
                         ? 'liquid-btn-primary text-white'
@@ -405,7 +434,9 @@ export function HomePage() {
               <div className="min-w-0 space-y-2.5">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <Badge variant="primary">{nextProgram ? nextProgram.name : 'No Program'}</Badge>
-                  {todayScheduledDay && nextDay?.id === todayScheduledDay.id ? (
+                  {previewing ? (
+                    <Badge variant="success">Preview</Badge>
+                  ) : todayScheduledDay && nextDay?.id === todayScheduledDay.id ? (
                     <Badge variant="success">Scheduled Today</Badge>
                   ) : suggestedDayId === nextDay?.id ? (
                     <Badge variant="success">Suggested Next</Badge>
@@ -435,15 +466,53 @@ export function HomePage() {
                   </span>
                   <span className="inline-flex items-center gap-1.5 tabular-nums">
                     <Dumbbell size={14} className="text-primary-400" />
-                    {nextDay ? nextDay.exercises.length : 0} exercises
+                    {nextDay?.exercises.length ?? 0} {nextDay?.exercises.length === 1 ? 'exercise' : 'exercises'}
                   </span>
                 </div>
               </div>
 
+              {alternative && selectedDay && (
+                <div className="rounded-2xl border border-content/10 bg-content/5 p-3">
+                  <p className="flex items-center gap-2 text-sm font-bold text-content">
+                    <Activity size={16} className="shrink-0 text-primary-500" />
+                    {previewing ? 'Alternative workout' : 'Another option today'}
+                  </p>
+                  {previewing && (
+                    <p className="mt-1 text-sm font-medium text-content [overflow-wrap:anywhere]">
+                      {alternative.day.exercises.slice(0, 3).map(exercise => exercise.name).join(' · ')}
+                      {alternative.day.exercises.length > 3 && ` + ${alternative.day.exercises.length - 3} more`}
+                    </p>
+                  )}
+                  <p className="mt-1 text-xs leading-relaxed text-muted [overflow-wrap:anywhere]" aria-live="polite">
+                    {previewing
+                      ? 'Your program stays unchanged. Finishing this workout advances the rotation from this day.'
+                      : `${alternative.muscle} recovery is estimated at ${alternative.recoveryPercent}%. You logged ${alternative.hardSets} high-effort or below-target sets in 72 hours. ${alternative.day.name} targets muscles rated ready.`}
+                  </p>
+                  <Button type="button" variant="secondary" size="sm" className="mt-2 w-full min-w-0"
+                    aria-label={previewing ? 'Restore ' + selectedDay.name : 'Preview ' + alternative.day.name}
+                    onClick={() => setPreviewKey(previewing ? null : optionKey)}>
+                    <span className="truncate">{previewing ? 'Restore ' + selectedDay.name : 'Preview ' + alternative.day.name}</span>
+                  </Button>
+                </div>
+              )}
               <Button
                 size="lg"
                 onClick={() => {
                   if (nextProgram && nextDay) {
+                    if (previewing) {
+                      try {
+                        const draft = findActiveWorkoutDraft(profileStorage(), programs);
+                        if (draft) {
+                          setActiveDraft(draft);
+                          setPreviewKey(null);
+                          toast('Resume or discard your active workout first.');
+                          return;
+                        }
+                      } catch {
+                        toast.error('Could not check for an active workout. Try again.');
+                        return;
+                      }
+                    }
                     navigate(`/workout/${nextProgram.id}/${nextDay.id}`);
                   } else {
                     navigate('/workouts');

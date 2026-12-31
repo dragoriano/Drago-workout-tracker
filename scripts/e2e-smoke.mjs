@@ -1014,6 +1014,111 @@ try {
   assertTrue(performed?.completed && performed.weight === 67.5 && performed.coachTarget?.weight === 67.5,
     'Finished workout retains the suggested and performed load');
 
+  // 14. Preview an adaptive day on Home without changing the program or its schedule.
+  const adaptiveNow = Date.now();
+  const chestExercise = {
+    ...draft.exercises[0], id: 'adaptive-bench', primaryMuscle: 'Chest',
+    sets: [{ ...draftSets[1], id: 'adaptive-bench-set' }],
+  };
+  const coreExercise = {
+    ...draft.exercises[0], id: 'adaptive-crunch', name: 'Cable Crunch', primaryMuscle: 'Core',
+    sets: [{ ...draftSets[1], id: 'adaptive-crunch-set' }],
+  };
+  const plannedDay = { id: 'adaptive-planned', name: 'Chest training', order: 0, exercises: [chestExercise] };
+  const alternateDay = { id: 'adaptive-alternate', name: 'Core training', order: 1, exercises: [coreExercise] };
+  const adaptiveProgram = {
+    ...coachProgram, id: 'adaptive-program', status: 'active', name: 'Adaptive workout test',
+    createdAt: adaptiveNow, updatedAt: adaptiveNow, weekdaySchedule: {}, days: [plannedDay, alternateDay],
+  };
+  const adaptiveHistory = {
+    id: 'adaptive-history', date: adaptiveNow - 12 * 3_600_000, weightUnit: 'kg',
+    totalVolume: 1200, PRs: [], duration: 300,
+    exercisesSnapshot: [{
+      ...chestExercise,
+      sets: [1, 2, 3].map(i => ({
+        id: `adaptive-history-set-${i}`, weight: 50, reps: 8, completed: true, setType: 'working', rpe: 9,
+      })),
+    }],
+  };
+  const historyBeforeAdaptive = await readStore('sessions');
+  const draftsBeforeAdaptive = await client.eval(`(() => {
+    const keys = Object.keys(localStorage).filter(key => key.startsWith('dragoriano_session_'));
+    return keys.map(key => {
+      const value = localStorage.getItem(key);
+      localStorage.removeItem(key);
+      return [key, value];
+    });
+  })()`);
+  await editBackupFixtures(`
+    tx.objectStore('programs').put(${JSON.stringify(adaptiveProgram)});
+    tx.objectStore('sessions').clear();
+    tx.objectStore('sessions').put(${JSON.stringify(adaptiveHistory)});
+  `, ['programs', 'sessions']);
+
+  const previewDay = byLabel(`Preview ${alternateDay.name}`);
+  const restoreDay = byLabel(`Restore ${plannedDay.name}`);
+  const workoutHeadingVisible = (name) => `[...document.querySelectorAll('main h2')].some(h => h.textContent === ${JSON.stringify(name)})`;
+  const startWorkout = button('Start Workout', "document.querySelector('main')");
+  for (const [theme, mode, modeControl] of [
+    ['light', 'Beginner', beginnerMode], ['dark', 'Beginner', beginnerMode],
+    ['light', 'Pro', proMode], ['dark', 'Pro', proMode],
+  ]) {
+    const layout = `${mode} ${theme}`;
+    await navigateAndWait('/settings');
+    await setTheme(theme);
+    if (await client.eval(`${modeControl}?.getAttribute('aria-pressed') !== 'true'`)) {
+      await clickWhenReady(modeControl, `switch to ${mode} UI for adaptive workout`);
+      await waitForUI(`${modeControl}?.getAttribute('aria-pressed') === 'true'`, `${mode} UI selected`);
+    }
+    await navigateAndWait('/');
+    await waitForUI(`${workoutHeadingVisible(plannedDay.name)} && Boolean(${previewDay}) && Boolean(${startWorkout})`,
+      `planned Home workout in ${layout}`);
+    await assertNoOverflow(`adaptive suggestion in ${layout}`);
+    await client.capture(`08_adaptive_${mode}_${theme}`);
+
+    await clickWhenReady(previewDay, `preview ${alternateDay.name} in ${layout}`);
+    await waitForUI(`${workoutHeadingVisible(alternateDay.name)} && !${workoutHeadingVisible(plannedDay.name)} && Boolean(${restoreDay}) && Boolean(${startWorkout})`,
+      `alternate Home workout in ${layout}`);
+    await assertNoOverflow(`adaptive preview in ${layout}`);
+    assertTrue(await client.eval(`document.querySelector('main').innerText.includes(${JSON.stringify(coreExercise.name)})`),
+      'Preview includes the exercises before starting');
+    await client.capture(`09_preview_${mode}_${theme}`);
+    await clickWhenReady(restoreDay, `restore ${plannedDay.name} in ${layout}`);
+    await waitForUI(`${workoutHeadingVisible(plannedDay.name)} && Boolean(${previewDay}) && !${restoreDay} && Boolean(${startWorkout})`,
+      `restored Home workout in ${layout}`);
+  }
+  const storedAdaptive = (await readStore('programs')).find(row => row.id === adaptiveProgram.id);
+  assertTrue(JSON.stringify(storedAdaptive) === JSON.stringify(adaptiveProgram),
+    'Previewing and restoring a workout leaves the stored program and weekday schedule unchanged');
+  assertTrue((await readStore('sessions')).length === 1, 'Previewing and restoring a workout does not log a session');
+
+  await clickWhenReady(previewDay, 'preview the alternate workout before starting');
+  await waitForUI(`${workoutHeadingVisible(alternateDay.name)} && Boolean(${startWorkout})`, 'alternate workout ready to start');
+  await clickWhenReady(startWorkout, 'start the selected alternate workout');
+  const alternatePath = `${RAW_BASE}/workout/${adaptiveProgram.id}/${alternateDay.id}`;
+  await waitForUI(`location.pathname === ${JSON.stringify(alternatePath)} && ${workoutHeadingVisible(coreExercise.name)}`,
+    'the Start Workout button opens the selected alternate workout');
+  await navigateAndWait('/settings');
+  const alternateDraftKey = `dragoriano_session_${adaptiveProgram.id}_${alternateDay.id}`;
+  await client.eval(`localStorage.removeItem(${JSON.stringify(alternateDraftKey)})`);
+
+  await editBackupFixtures(`
+    tx.objectStore('programs').put({ ...${JSON.stringify(adaptiveProgram)},
+      weekdaySchedule: { [new Date().getDay()]: ${JSON.stringify(plannedDay.id)} } });
+  `, ['programs']);
+  await navigateAndWait('/');
+  await waitForUI(`${workoutHeadingVisible(plannedDay.name)} && document.body.innerText.includes('Scheduled Today') && Boolean(${startWorkout})`,
+    'Home follows the pinned weekday workout');
+  assertTrue(await client.eval(`!${previewDay} && !${restoreDay}`),
+    'Pinning today to the planned workout suppresses the adaptive suggestion');
+
+  await editBackupFixtures(`
+    tx.objectStore('programs').delete(${JSON.stringify(adaptiveProgram.id)});
+    tx.objectStore('sessions').delete(${JSON.stringify(adaptiveHistory.id)});
+    for (const row of ${JSON.stringify(historyBeforeAdaptive)}) tx.objectStore('sessions').put(row);
+  `, ['programs', 'sessions']);
+  await client.eval(`for (const [key, value] of ${JSON.stringify(draftsBeforeAdaptive)}) localStorage.setItem(key, value)`);
+
   const consoleErrors = client.events.filter(
     (e) => e.method === 'Runtime.consoleAPICalled' && e.params?.type === 'error',
   );
@@ -1038,6 +1143,7 @@ try {
         floatingTimerOk: true,
         deviceSyncOk: true,
         personalizedCoachOk: true,
+        adaptiveWorkoutDayOk: true,
         scopedMediaReadsOk: true,
         consoleErrorCount: consoleErrors.length,
         pageErrorCount: pageErrors.length,
