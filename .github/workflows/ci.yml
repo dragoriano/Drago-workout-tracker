@@ -33,6 +33,11 @@ jobs:
       - name: Unit tests
         run: npm test
 
+      - name: Bug report queue and publisher
+        run: |
+          php scripts/test-bug-reports.php
+          node --test scripts/publish-bug-reports.test.mjs
+
       - name: Production PWA build
         run: npm run build
 

@@ -73,6 +73,7 @@ import { describeNextSet } from '../../utils/nextSet';
 import { SessionRestTimer, type RestTimerHandle } from './components/SessionRestTimer';
 import { QuickAddExerciseModal } from './components/QuickAddExerciseModal';
 import { VoiceLogButton } from './components/VoiceLogButton';
+import { ReportBugButton } from '../feedback/ReportBugButton';
 import { WarmupMobilityModal } from './components/WarmupMobilityModal';
 import { SessionHeaderClock } from './components/SessionHeaderClock';
 
@@ -849,6 +850,7 @@ function ActiveWorkout({ program, day }: { key?: React.Key; program?: WorkoutPro
                 {exercises.length} {exercises.length === 1 ? 'exercise' : 'exercises'} · {completedSets}/{totalSets} sets
               </p>
               <div className="flex shrink-0 items-center gap-1.5">
+                <ReportBugButton />
                 <VoiceLogButton
                   defaultUnit={settings?.weightUnit === 'lbs' ? 'lbs' : 'kg'}
                   allowEffort={ui.showEffortColumn}

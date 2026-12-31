@@ -1,8 +1,10 @@
-# Dragoriano Workout Tracker (`v2.13.0`)
+# Dragoriano Workout Tracker (`v2.13.1`)
 
 Offline-first gym workout tracker built with React 19, TypeScript, Vite 6, Tailwind CSS v4, Three.js, Framer Motion, Zustand, and IndexedDB v10 (`idb`), with optional Supabase cloud backup and installation as a PWA.
 
 ## Features
+
+- **Report a bug (`v2.13.1`)** — Tap the bug icon in Settings, an active workout or a workout summary. Hold the Settings tab or use Alt + Shift + B to capture the current screen. Review, replace or remove the attachment. Sign in with Google and confirm before sending. The text and app details appear publicly in GitHub Issues. Only the designated owner can open the screenshot. Copy text works offline.
 
 - **Smart Coach v4 (`v2.13.0`)** — With Smart Suggestions enabled, weighted lifts use up to eight recent comparable sessions. After three sessions, the coach can explain when to increase weight, add reps or maintain. Open **Why this target?** for the evidence. Edit a pending set to override the suggestion or choose **Use coach target** to restore it. The coach compares completed working sets with their original targets offline.
 
@@ -79,10 +81,21 @@ Offline-first gym workout tracker built with React 19, TypeScript, Vite 6, Tailw
    ```
    > **Supabase Security Note:** Ensure Row-Level Security (RLS) is enabled on the `user_backups` table so authenticated users can only read and write rows where `auth.uid() = user_id`.
 
+## Bug reporting setup
+
+Upload the whole PWA build to the HTTPS site at `/dragotracker/`, including `.htaccess` and `bug-reports.php`. The endpoint requires PHP 8+, cURL, fileinfo, PDO SQLite and permission to create `.dragotracker-reports/queue.sqlite3` one level **above** the document root. Keep this database private and outside the upload directory. The app's Supabase project verifies Google sessions. The endpoint does not persist credentials.
+
+- Each submission includes the title, description, screen name, version, UI mode, theme and viewport. The server accepts up to five reports per account and 100 total per rolling day. The queue caps pending reports at 100 and SQLite storage at 128 MiB.
+- Screenshots are optional JPEGs up to 1 MiB. The automatic preview omits photos, videos, external resources and marked private areas. Use a manual screenshot for overlays or if the capture looks wrong. Access expires after 90 days. The queue clears expired images on subsequent activity and removes text and diagnostics once GitHub acknowledges delivery.
+- The issue link opens a viewer that requires a verified owner session. To change owners, set `REPORT_OWNER_DIGEST` in the PHP file to the SHA-256 hex digest of the lowercase Supabase user UUID or confirmed Google email without a trailing newline. Rebuild and upload. Never include the plaintext email or a private token in the bundle.
+- For a new deployment, generate a random 32-byte secret encoded as hex. Set the repository Actions secret `BUG_REPORT_QUEUE_KEY` to that string and `REPORT_WORKER_KEY_DIGEST` to its SHA-256 hex digest with no trailing newline. Keep the raw secret out of Git and Vite. The workflow uses the built-in GitHub token to create issues. The queue key cannot retrieve images.
+- Run `php scripts/test-bug-reports.php` and `node --test scripts/publish-bug-reports.test.mjs` for isolated checks. After deployment, run **Publish app bug reports** on main and check the log for the acknowledged count. A missing endpoint or secret is reported separately.
+
 ## GitHub Actions
 
 - **CI Verification (`.github/workflows/ci.yml`)**: Runs `npm ci`, `npm run lint`, `npm test`, `npm run build`, `npm run test:e2e` (mobile `390×844` Dark & Light Chrome CDP smoke suite) on pushes/PRs to `main`.
-- **Live PWA Deploy (`.github/workflows/deploy-pages.yml`)**: Deploys the production Vite PWA automatically to GitHub Pages on pushes to `main`.
+- **Publish app bug reports** polls the queue every 15 minutes on main or on manual dispatch, up to five reports per run. Scheduling can be delayed. The publisher checks recent bot issues before retrying a lost acknowledgement.
+- **Live PWA Deploy** targets GitHub Pages. The production Hostinger site requires a separate upload with PHP support.
 
 ## Scripts
 

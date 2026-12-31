@@ -4,7 +4,9 @@ Last reviewed on 2026-12-31. Read [AGENTS.md](AGENTS.md) for working conventions
 
 ## Where to resume
 
-**Local work on 2026-12-31** is on `codex/workout-2.13`, based on `origin/main` at `35a1253`. It contains v2.12.1 (floating timer and sync reliability, commit `907e946`) followed by v2.13.0 (offline Smart Coach v4). These local builds have not been published. Continue from this branch until the changes merge. Each version has a separate `tmp/website-v<version>/` and `tmp/Dragoriano-PWA-v<version>.zip`. The newest build includes both releases.
+**On 2026-12-31**, [PR 10](https://github.com/dragoriano/Drago-workout-tracker/pull/10) merged v2.12.1 (floating timer and sync reliability, `907e946`) and v2.13.0 (offline Smart Coach v4, `84525e0`) to main at `212ce3e`. CI passed. The separate GitHub Pages job failed. Check the owner's Hostinger upload independently. Each version has a separate `tmp/website-v<version>/` and `tmp/Dragoriano-PWA-v<version>.zip`.
+
+**v2.13.1** on `codex/bug-reports` adds bug reporting. See [setup](README.md#bug-reporting-setup). The repository queue secret is configured. The owner chose public issues with **private screenshots** and a scheduled GitHub Actions publisher. Do not expose screenshots or owner details in issues. Deployment needs the main workflow and the complete Hostinger upload including PHP. Verify the scheduled job and private directory access after upload.
 
 **The 2.11.0 website release is finished:** merged, live and tested with the owner's account. Version 2.12.0 has been live since 2026-12-31. On the owner's Galaxy S24 Ultra, rest alerts are sent on time and reach the notification shade, but they don't pop up over other apps, even with "Show as pop-up" on. The cause is unknown. Version 2.12.0 adds a floating timer window instead, and the owner confirmed that it works on that phone.
 
@@ -14,7 +16,7 @@ State on 2026-12-31. Check `git status -sb`, `git branch -a` and the pull reques
 
 | Branch | Contents | Status |
 | --- | --- | --- |
-| `main` | 2.12.0 (`5d79d94`). 2.11.0 was `57add7d` | [Pull request 1](https://github.com/dragoriano/Drago-workout-tracker/pull/1) and [pull request 2](https://github.com/dragoriano/Drago-workout-tracker/pull/2) merged on 2026-12-31 |
+| `main` | 2.13.0 (`212ce3e`) | Includes 2.12.1 and Smart Coach v4 |
 | `release/v2.11.0`, `docs/release-notes-2.11.0`, `chore/security-updates` | Merged into `main` | Finished. Do not add commits |
 | `chore/pwa-only` | Android removal | Merged into `main` as `7ea5b85` |
 | `fix/phone-alerts` | 2.11.1, alerts and reminders on phones | Merged into `main` as `d740027` |

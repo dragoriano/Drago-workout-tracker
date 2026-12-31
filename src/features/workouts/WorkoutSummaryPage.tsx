@@ -1,5 +1,6 @@
 import React, { useCallback, useState, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import { ReportBugButton } from '../feedback/ReportBugButton';
 import { useAppStore } from '../../store/useAppStore';
 import { useLocalMedia } from '../../store/useLocalMedia';
 import { db } from '../../storage/db';
@@ -291,7 +292,7 @@ export function WorkoutSummaryPage() {
           <ChevronLeft size={20} />
         </button>
         <h1 className="text-base font-extrabold uppercase tracking-wide text-primary-400">Workout Complete</h1>
-        <div className="w-10" />
+        <ReportBugButton />
       </header>
 
       <div className="p-4 flex flex-col items-center gap-5">

@@ -1,6 +1,7 @@
 import { useState, useEffect, lazy, Suspense } from 'react';
 import { Toaster } from 'sonner';
 import { AppRouter } from './app/router';
+import { BugReporter } from './features/feedback/ReportBugButton';
 import { WorkoutReminder } from './features/workouts/components/WorkoutReminder';
 import { applyThemeColor, applyThemeMode } from './utils/theme';
 import { useAppStore } from './store/useAppStore';
@@ -133,6 +134,7 @@ export default function App() {
       <div className="relative z-10 h-full w-full">
         <div className="h-full w-full">
           <AppRouter />
+          <BugReporter />
         </div>
 
         {showSplash && (

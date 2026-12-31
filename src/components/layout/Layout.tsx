@@ -3,6 +3,7 @@ import { Outlet, NavLink } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Dumbbell, BarChart3, Home, Trophy, Settings } from 'lucide-react';
 import { cn } from '../../utils/cn';
+import { openBugReport } from '../../features/feedback/ReportBugButton';
 
 export function Layout() {
   return (
@@ -40,10 +41,34 @@ function BottomNavItem({
   label: string;
   end?: boolean;
 }) {
+  const hold = React.useRef<number | undefined>(undefined);
+  const reported = React.useRef(false);
+  const cancelHold = () => window.clearTimeout(hold.current);
+  React.useEffect(() => cancelHold, []);
   return (
     <NavLink
       to={to}
       end={end}
+      {...(to === '/settings' ? {
+        style: { WebkitTouchCallout: 'none' as const },
+        onPointerDown: (event: React.PointerEvent) => {
+          cancelHold();
+          reported.current = false;
+          if (event.button !== 0) return;
+          hold.current = window.setTimeout(() => {
+            reported.current = true;
+            openBugReport();
+          }, 600);
+        },
+        onPointerUp: cancelHold,
+        onPointerLeave: cancelHold,
+        onPointerCancel: cancelHold,
+        onContextMenu: (event: React.MouseEvent) => event.preventDefault(),
+        onClick: (event: React.MouseEvent) => {
+          if (reported.current && event.detail !== 0) event.preventDefault();
+          reported.current = false;
+        },
+      } : {})}
       className="relative flex min-h-[52px] flex-1 flex-col items-center justify-center rounded-full py-1.5 text-[10px] font-bold transition-transform active:scale-95"
     >
       {({ isActive }) => (
