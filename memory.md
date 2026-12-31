@@ -4,7 +4,7 @@ Last reviewed on 2026-12-31. Read [AGENTS.md](AGENTS.md) for working conventions
 
 ## Where to resume
 
-**The 2.11.0 website release is finished:** merged, live and tested with the owner's account. Version 2.11.3 has been live since 2026-12-31. On the owner's Galaxy S24 Ultra, rest alerts are sent on time and reach the notification shade, but they don't pop up over other apps yet. That is a phone setting. Version 2.11.3 makes alerts name the next set.
+**The 2.11.0 website release is finished:** merged, live and tested with the owner's account. Version 2.12.0 has been live since 2026-12-31. On the owner's Galaxy S24 Ultra, rest alerts are sent on time and reach the notification shade, but they don't pop up over other apps, even with "Show as pop-up" on. The cause is unknown. Version 2.12.0 adds a floating timer window instead, and the owner confirmed that it works on that phone.
 
 **PWA only since 2026-12-31:** the owner dropped the Android app. Do not propose Android work. [Pull request 3](https://github.com/dragoriano/Drago-workout-tracker/pull/3) removed the Android project, Capacitor packages and APK workflow. The code remains in Git history up to `eb0acc4`.
 
@@ -12,19 +12,20 @@ State on 2026-12-31. Check `git status -sb`, `git branch -a` and the pull reques
 
 | Branch | Contents | Status |
 | --- | --- | --- |
-| `main` | 2.11.3 (`04a638f`). 2.11.0 was `57add7d` | [Pull request 1](https://github.com/dragoriano/Drago-workout-tracker/pull/1) and [pull request 2](https://github.com/dragoriano/Drago-workout-tracker/pull/2) merged on 2026-12-31 |
+| `main` | 2.12.0 (`5d79d94`). 2.11.0 was `57add7d` | [Pull request 1](https://github.com/dragoriano/Drago-workout-tracker/pull/1) and [pull request 2](https://github.com/dragoriano/Drago-workout-tracker/pull/2) merged on 2026-12-31 |
 | `release/v2.11.0`, `docs/release-notes-2.11.0`, `chore/security-updates` | Merged into `main` | Finished. Do not add commits |
 | `chore/pwa-only` | Android removal | Merged into `main` as `7ea5b85` |
 | `fix/phone-alerts` | 2.11.1, alerts and reminders on phones | Merged into `main` as `d740027` |
 | `fix/alert-diagnostics` | 2.11.2, alert test and cache rule | Merged into `main` as `9ee1aa3` |
 | `fix/rest-alert-wording` | 2.11.3, alerts name the next set | Merged into `main` as `04a638f` |
+| `feat/floating-rest-timer` | 2.12.0, floating rest timer | Merged into `main` as `5d79d94` |
 | `feat/android-google-sign-in` | Google sign-in for Android (`2b05ec0`) | Abandoned. Do not merge |
 
 The local `main` branch is still at v2.9.0 (`f6a3e92`). Run `git fetch` and start new work from `origin/main`.
 
-The live website runs the 2.11.3 build from `04a638f`, kept in `tmp/website-v2.11.3`. Give every upload its own version.
+The live website runs the 2.12.0 build from `5d79d94`, kept in `tmp/website-v2.12.0`. Give every upload its own version.
 
-**Next steps:** have the owner check the new alert wording on the phone and turn on "Show as pop-up". A push service is not needed while alerts arrive on time.
+**Next steps:** none are required. Sync between two devices is still untested. A push service is not needed while alerts arrive on time.
 
 The ignored `android/` folder on this PC holds only old build output.
 
@@ -45,6 +46,7 @@ The app uses React 19, TypeScript, Vite, Zustand and IndexedDB. Workout logging 
 | 2.11.0 | Keep media reads out of startup. Fetch reviews by session and load photos on demand. Keep rest timer ticks independent of the workout form. | [Local media](src/store/useLocalMedia.ts), [coaching](src/features/workouts/hooks/useSessionCoaching.ts), [rest timer](src/features/workouts/components/SessionRestTimer.tsx) |
 | Unreleased | Open the saved account's profile at startup without waiting for Supabase, even with an expired token. An empty session is a sign-out only when the saved account is gone too. | [Saved session](src/storage/savedSession.ts), [startup](src/main.tsx) |
 | 2.11.1 | Show alerts with the service worker registration, because Chrome on Android blocks `new Notification()`. The countdown hands its alert over when it finishes. Reminders are rescheduled at startup. A phone can still pause a background app, so alerts may be late or missing without a push server. | [Alerts](src/utils/nativeHardware.ts), [reminder](src/features/workouts/components/WorkoutReminder.tsx), [tap handler](public/notification-click.js) |
+| 2.12.0 | Draw the countdown on a canvas and float it as a picture-in-picture video, because a web app cannot force a notification pop-up. Browsers only open the window from a tap, so it stays open between rests. | [Floating timer](src/utils/floatingTimer.ts), [rest timer](src/features/workouts/components/SessionRestTimer.tsx) |
 
 **Backup privacy** matters because exported JSON can include progress photos, recorded videos and readiness check-ins. Photos and form reviews stay out of cloud sync. Active drafts stay on the device. Restoring a backup preserves unrelated records and rejects the entire import if the merged library would exceed 15 video clips.
 
@@ -70,6 +72,7 @@ The app uses React 19, TypeScript, Vite, Zustand and IndexedDB. Workout logging 
 - **2.11.1:** lint, 304 tests, the PWA build, smoke checks and offline launch passed. A browser with `new Notification()` blocked showed rest alerts and a reminder after a restart.
 - **2.11.2:** the same checks passed with 305 tests. On the owner's phone, the test alert appeared and a background rest was sent on time.
 - **2.11.3:** the same checks passed with 308 tests. The browser check for a paused app failed once on the final build, then passed five times on the same files. The cause is unknown. The new wording is not yet tested on a phone.
+- **2.12.0:** the same checks passed with 312 tests. In desktop Chrome, the floating window kept counting while the app was hidden. The light theme was not checked by eye.
 - **Dependencies:** no known vulnerabilities in production packages. Four moderate ones remain in the PWA build tools.
 - **Live website:** every file except the two icons matches the `57add7d` build. A clean browser opened it online and offline.
 - **Real account:** the owner signed in on the PC and reported that all their data was there.
