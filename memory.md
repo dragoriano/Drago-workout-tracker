@@ -8,18 +8,18 @@ State on 2026-12-31. Check `git status -sb`, `git branch -a` and the pull reques
 
 | Branch | Contents | Status |
 | --- | --- | --- |
-| `main` | v2.9.0 (`f6a3e92`) | Unchanged on GitHub |
-| `release/v2.11.0` | v2.9.1 to v2.11.0, offline sign-in fix, dependency updates (`aa0401a`) | [Pull request 1](https://github.com/dragoriano/Drago-workout-tracker/pull/1), checks passed, not merged |
-| `feat/android-google-sign-in` | The release branch plus Google sign-in for Android (`2b05ec0`) | Pushed, no pull request |
+| `main` | v2.11.0, offline sign-in fix, dependency updates (`57add7d`) | [Pull request 1](https://github.com/dragoriano/Drago-workout-tracker/pull/1) merged on 2026-12-31. Checks passed |
+| `release/v2.11.0` | Merged into `main` | Finished. Start new work from `main` |
+| `feat/android-google-sign-in` | Google sign-in for Android (`2b05ec0`), on top of `aa0401a` | Pushed, no pull request. Merge `main` into it before opening one |
 
-The package version is still 2.11.0 and Android uses version code 23. The three later changes are under "Unreleased" in the changelog. If 2.11.0 has already been installed or uploaded anywhere, choose a new version before releasing.
+The package version is still 2.11.0 and Android uses version code 23. The three later changes are under "Unreleased" in the changelog. The live website has run the `57add7d` build since 2026-12-31. An earlier 2.11.0 build was live from 2026-12-24, so the version number alone does not identify a build. Use a new version for the next release.
 
 **Next steps:**
 
-1. The owner tests a real account on the PC. Export data from the current app first. Signing in syncs with the real cloud backup immediately.
-2. The owner adds `com.dragoriano.workouttracker://auth-callback` to the redirect URLs in Supabase, then tests the APK on a phone.
-3. After the owner approves, merge pull request 1. Add the Android branch to the release only if the phone test passes.
-4. Build a fresh `dist/` and give it to the owner to upload to lbw-motion.com. The `dist/` in the project folder predates the dependency updates.
+1. The owner adds `com.dragoriano.workouttracker://auth-callback` to the redirect URLs in Supabase, then tests the run 35 APK on a phone that does not have the current Android app. Neither step has been confirmed yet.
+2. If the phone test passes, open a pull request for the Android branch.
+
+The `dist/` in the project folder predates the dependency updates. Do not upload it.
 
 **Local setup:** the Android branch is checked out as a git worktree in `tmp/security-updates`. Test APKs are in `tmp/apk`. Git ignores `tmp/`. Run `npm install` in the project folder after stopping the local test server, because its packages predate the dependency updates.
 
@@ -45,12 +45,12 @@ The app uses React 19, TypeScript, Vite, Zustand and IndexedDB. Workout logging 
 
 ## Hosting and GitHub
 
-- The website is lbw-motion.com/dragotracker/. It changes only when the owner uploads `dist/`.
+- The website is lbw-motion.com/dragotracker/. It changes only when the owner uploads the built files. After an upload, the owner must also clear the host's CDN cache, or it can serve an old `sw.js` for up to a week. The host recompresses the two PNG icons, so those never match byte for byte.
 - GitHub Pages is not enabled, so the "Deploy Live PWA" workflow fails on every push to `main`. Merging does not update a website.
 - `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` are repository secrets since 2026-12-31. Use only the anon key, because it ships inside the app.
 - This PC has no Android SDK. Build APKs with `gh workflow run android-release.yml --ref <branch>` and download the artifact. A manual run publishes no release. A `v*` tag does.
 - No signing keystore is configured, so builds use a temporary debug key. Expect Android to require uninstalling the previous app, which deletes its local data. Set up a permanent key before regular Android releases.
-- Nobody has confirmed row-level security on the Supabase `user_backups` table. The repository has no SQL for it.
+- Row-level security is on for the Supabase `user_backups` table, confirmed on 2026-12-31. Its insert, update and select policies all require `auth.uid() = user_id`. There is no delete policy, so the app cannot delete a cloud backup. The repository has no SQL for this setup.
 
 ## Verification and packaging
 
@@ -64,4 +64,6 @@ The app uses React 19, TypeScript, Vite, Zustand and IndexedDB. Workout logging 
 - **Release branch:** lint, 297 tests, web and Android asset builds, mobile smoke checks, offline launch with an expired sign-in, GitHub checks and a debug APK build passed.
 - **Android branch:** lint, 302 tests, the same browser checks and a simulated Android sign-in passed. Its debug APK (run 35) built and contains the correct Supabase settings and return link.
 - **Dependencies:** no known vulnerabilities in production packages. Nine remain in build tools without a safe fix.
-- **Unverified:** sync with a real Supabase account, Google sign-in on a phone and installation on an Android device.
+- **Live website:** every file except the two icons matches the `57add7d` build. A clean browser opened it online and offline.
+- **Real account:** the owner signed in on the PC and reported that all their data was there.
+- **Unverified:** sync between two devices, Google sign-in on a phone and installation on an Android device.
