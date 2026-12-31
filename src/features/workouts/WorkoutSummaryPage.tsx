@@ -1,6 +1,8 @@
-import React, { useState, useRef } from 'react';
+import React, { useCallback, useState, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAppStore } from '../../store/useAppStore';
+import { useLocalMedia } from '../../store/useLocalMedia';
+import { db } from '../../storage/db';
 import { format } from 'date-fns';
 import {
   ChevronLeft,
@@ -33,6 +35,7 @@ import { SessionCompareModal } from '../analytics/SessionCompareModal';
 import { getExerciseMuscleGroups } from '../../data/exercises';
 import { computeMuscleRecovery } from '../../utils/muscleRecovery';
 import { buildPostWorkoutCoachDebrief } from '../../utils/workoutCoach';
+import { withExerciseHistory } from '../../utils/workoutHistory';
 import { computeMesocycleProgress } from '../../utils/mesocycle';
 import { WorkoutCoachDebriefCard } from '../../components/ui/WorkoutCoachDebriefCard';
 import type { FormReview } from '../../types';
@@ -41,6 +44,7 @@ import { getMovementProfileMeta } from '../../utils/formAnalyzer';
 const FormReviewModal = React.lazy(() =>
   import('./components/FormReviewModal').then((m) => ({ default: m.FormReviewModal })),
 );
+const EMPTY_REVIEWS: FormReview[] = [];
 
 type CardRatio = 'story' | 'post' | 'square';
 type CardThemeId = 'obsidian' | 'ember' | 'emerald' | 'steel';
@@ -87,7 +91,7 @@ export function WorkoutSummaryPage() {
   const [copied, setCopied] = useState(false);
   const [savedAsProgram, setSavedAsProgram] = useState(false);
   const [isCompareOpen, setIsCompareOpen] = useState(false);
-  const [activeFormReview, setActiveFormReview] = useState<FormReview | null>(null);
+  const [reviewSelection, setReviewSelection] = useState<{ sessionId: string; reviewId: string } | null>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -95,13 +99,30 @@ export function WorkoutSummaryPage() {
   const sessions = useAppStore((s) => s.sessions);
   const programs = useAppStore((s) => s.programs);
   const customExercises = useAppStore((s) => s.customExercises);
-  const formReviews = useAppStore((s) => s.formReviews);
   const deleteFormReview = useAppStore((s) => s.deleteFormReview);
   const settings = useAppStore((s) => s.settings);
   const isHydrated = useAppStore((s) => s.isHydrated);
 
   const session = sessions.find((s) => s.id === sessionId);
+  const readSessionReviews = useCallback(() => {
+    if (!session) return Promise.resolve(EMPTY_REVIEWS);
+    const linkedReviewIds = (session.exercisesSnapshot || []).flatMap((exercise) =>
+      exercise.sets.map((set) => set.formReviewId).filter((id): id is string => Boolean(id)),
+    );
+    return db.getFormReviewsBySession(session.id, linkedReviewIds);
+  }, [session]);
+  const sessionFormReviews = useLocalMedia(
+    'formReviewsRevision',
+    isHydrated && session ? readSessionReviews : null,
+  ) ?? EMPTY_REVIEWS;
+  const activeFormReview = reviewSelection?.sessionId === sessionId
+    ? sessionFormReviews.find((review) => review.id === reviewSelection?.reviewId) ?? null
+    : null;
   const program = session ? programs.find((p) => p.id === session.programId) : null;
+  const coachExercises = React.useMemo(
+    () => session?.exercisesSnapshot?.map((exercise) => withExerciseHistory(exercise, sessions, session)),
+    [session, sessions],
+  );
 
   const showToast = (msg: string) => {
     toast(msg);
@@ -237,18 +258,10 @@ export function WorkoutSummaryPage() {
   });
   const mesocycleProgress = computeMesocycleProgress(program, sessions);
   const coachDebrief = buildPostWorkoutCoachDebrief(
-    session,
+    { ...session, exercisesSnapshot: coachExercises ?? [] },
     settings,
     muscleRecovery,
     mesocycleProgress,
-  );
-  const setLinkedReviewIds = new Set(
-    (session.exercisesSnapshot || []).flatMap((ex) =>
-      ex.sets.map((s) => s.formReviewId).filter((id): id is string => Boolean(id)),
-    ),
-  );
-  const sessionFormReviews = formReviews.filter(
-    (r) => r.sessionId === session.id || setLinkedReviewIds.has(r.id),
   );
   const ratioSpec = CARD_RATIOS.find((r) => r.id === cardRatio) || CARD_RATIOS[0];
   const themeSpec = CARD_THEMES.find((t) => t.id === cardTheme) || CARD_THEMES[0];
@@ -374,7 +387,9 @@ export function WorkoutSummaryPage() {
             <div className="text-center pt-1 pb-2 shrink-0">
               <p className="text-primary-400 font-bold text-[9px] tracking-[0.3em] uppercase mb-1">{format(session.date, 'EEEE • MMMM d, yyyy')}</p>
               <h2 className="text-2xl sm:text-3xl font-black text-white uppercase tracking-wider leading-none mb-1 line-clamp-2">{workoutTitle}</h2>
-              <p className="text-primary-300 font-bold text-[10px] tracking-widest uppercase line-clamp-1">{programLabel}</p>
+              <p className="text-primary-300 font-bold text-[10px] tracking-widest uppercase line-clamp-1">
+                {programLabel}{session.gymName && ` · ${session.gymName}`}
+              </p>
             </div>
 
             {/* Stats Row */}
@@ -574,7 +589,7 @@ export function WorkoutSummaryPage() {
                     <button
                       key={rev.id}
                       type="button"
-                      onClick={() => setActiveFormReview(rev)}
+                      onClick={() => setReviewSelection({ sessionId: session.id, reviewId: rev.id })}
                       className="w-full rounded-xl bg-surface border border-content/10 hover:border-primary-500/35 px-3 py-2.5 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
                     >
                       <div className="min-w-0">
@@ -689,18 +704,20 @@ export function WorkoutSummaryPage() {
         onClose={() => setIsCompareOpen(false)}
       />
 
-      <React.Suspense fallback={null}>
-        <FormReviewModal
-          isOpen={Boolean(activeFormReview)}
-          review={activeFormReview}
-          onClose={() => setActiveFormReview(null)}
-          onDeleteReview={async (id) => {
-            await deleteFormReview(id);
-            setActiveFormReview(null);
-            toast.success('Form review deleted');
-          }}
-        />
-      </React.Suspense>
+      {activeFormReview && (
+        <React.Suspense fallback={null}>
+          <FormReviewModal
+            isOpen
+            review={activeFormReview}
+            onClose={() => setReviewSelection(null)}
+            onDeleteReview={async (id) => {
+              await deleteFormReview(id);
+              setReviewSelection(null);
+              toast.success('Form review deleted');
+            }}
+          />
+        </React.Suspense>
+      )}
     </div>
   );
 }

@@ -17,11 +17,44 @@ export type GymEquipmentProfile =
   | 'home_gym'
   | 'calisthenics';
 
+export type DumbbellRackRange = {
+  min: number;
+  max: number;
+  step: number;
+  /** When set (e.g. commercial kg racks), weights up to splitBelow step by lightStep, above by step. */
+  splitBelow?: number;
+  lightStep?: number;
+};
+
+export type StackWeightRange = {
+  min: number;
+  max: number;
+  step: number;
+  /** Optional magnetic add-on weight (e.g. 1.25 or 2.5). */
+  addOnStep?: number;
+};
+
+export type GymProfile = {
+  hardwareByUnit?: Partial<Record<'kg' | 'lbs', GymHardware>>;
+  id: string;
+  name: string;
+  equipmentPreset: GymEquipmentProfile;
+  barbellWeight: number;
+  availablePlates: number[];
+  dumbbellRange: DumbbellRackRange;
+  cableRange: StackWeightRange;
+  machineRange: StackWeightRange;
+};
+
+export type GymHardware = Pick<GymProfile,
+  'barbellWeight' | 'availablePlates' | 'dumbbellRange' | 'cableRange' | 'machineRange'>;
+
 export type JointArea = 'shoulder' | 'lower_back' | 'knee' | 'elbow' | 'wrist';
 
 export type WeekdayIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
 export type WorkoutProgram = {
+ weightUnit?: 'kg' | 'lbs';
  id: string;
  name: string;
  goal?: string; // Muscle Building, Fat Loss, Strength
@@ -51,6 +84,7 @@ export type ExerciseTrackingMode =
  | 'timed';
 
 export type Exercise = {
+ equipment?: ExerciseEquipment;
  id: string;
  name: string;
  muscleGroup?: string[];
@@ -101,6 +135,7 @@ export type ExerciseEquipment =
  | 'Other';
 
 export type CustomExercise = {
+  updatedAt?: number;
  id: string;
  name: string;
  primaryMuscle: string;
@@ -114,6 +149,8 @@ export type CustomExercise = {
 };
 
 export type WorkoutSession = {
+  weightUnit?: 'kg' | 'lbs';
+  updatedAt?: number;
  id: string;
  programId: string;
  dayId: string;
@@ -123,6 +160,8 @@ export type WorkoutSession = {
  PRs: PR[];
  duration: number; // in seconds
  exercisesSnapshot: Exercise[];
+ gymId?: string;
+ gymName?: string;
 };
 
 export type PR = {
@@ -146,6 +185,7 @@ export type Analytics = {
 };
 
 export type AppSettings = {
+  updatedAt?: number;
  theme: 'light' | 'dark' | 'system';
  themeColor: string;
  smartSuggestions: boolean;
@@ -168,6 +208,8 @@ export type AppSettings = {
  formCoachRecordVideo?: boolean;
  trainingExperience?: TrainingExperienceLevel;
  gymEquipmentProfile?: GymEquipmentProfile;
+ gyms?: GymProfile[];
+ activeGymId?: string;
  uiMode?: UiMode;
  flaggedJoints?: JointArea[];
  workoutReminderEnabled?: boolean;
@@ -198,6 +240,7 @@ export type CardioActivityType =
 export type CardioIntensity = 'zone2' | 'moderate' | 'hiit';
 
 export type CardioLog = {
+  updatedAt?: number;
   id: string;
   date: number;
   activity: CardioActivityType;
@@ -209,6 +252,7 @@ export type CardioLog = {
 };
 
 export type ReadinessCheckin = {
+  updatedAt?: number;
   id: string;
   date: number;
   sleep: number; // 1-5
@@ -242,6 +286,7 @@ export type GoalTrackingType =
 export type GoalDirection = 'increase' | 'decrease';
 
 export type Goal = {
+  updatedAt?: number;
  id: string;
  title: string;
  targetValue: number;
@@ -257,6 +302,7 @@ export type Goal = {
 };
 
 export type Measurement = {
+  updatedAt?: number;
   id: string;
   type: string;
   value: number;

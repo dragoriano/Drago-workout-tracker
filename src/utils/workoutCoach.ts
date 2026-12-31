@@ -1,6 +1,7 @@
 import type {
   AppSettings,
   Exercise,
+  ExerciseEquipment,
   ExerciseTrackingMode,
   MesocycleFocus,
   PR,
@@ -33,6 +34,15 @@ import {
 } from './strength';
 import { computeSupersetMap } from './supersets';
 import { generateId } from './uuid';
+import {
+  classifyExerciseLoadSource,
+  getGymLoadMax,
+  hasExplicitGymInventory,
+  resolveActiveGym,
+  snapWeightToGym,
+  stepWeightInGym,
+  type SnapDirection,
+} from './gymInventory';
 import { getSmallestWeightIncrement, roundToIncrement } from './warmupGenerator';
 
 export type CoachStatus =
@@ -175,9 +185,29 @@ export function computeSmartWeightIncrement(
   exerciseName: string,
   settings: AppSettings | null,
   currentWeight = 0,
+  explicitEquipment?: ExerciseEquipment,
 ): number {
   const unit: WeightUnit = settings?.weightUnit === 'lbs' ? 'lbs' : 'kg';
   const liftClass = classifyLiftForProgression(exerciseName);
+
+  if (hasExplicitGymInventory(settings)) {
+    const gym = resolveActiveGym(settings);
+    const source = classifyExerciseLoadSource(exerciseName, explicitEquipment);
+    const next = stepWeightInGym(currentWeight, 1, exerciseName, gym, unit, explicitEquipment);
+    if (source === 'dumbbell' || source === 'cable' || source === 'pin_machine') {
+      return Math.max(0, Math.round((next - currentWeight) * 1000) / 1000);
+    }
+
+    const defaultStep = unit === 'lbs' ? 5 : 2.5;
+    if (source === 'barbell' || source === 'plate_loaded_machine') {
+      // Align the planned increment with a real plate combination, including loads between
+      // nominal steps when the plate sizes are not multiples of the smallest plate.
+      const desired = liftClass === 'compound_lower' ? defaultStep * 2 : defaultStep;
+      const result = snapWeightToGym(currentWeight + desired, exerciseName, gym, unit, { explicitEquipment });
+      return Math.round((Math.max(result.weight, next) - currentWeight) * 1000) / 1000;
+    }
+    return defaultStep;
+  }
 
   if (isDumbbellLift(exerciseName)) {
     if (unit === 'lbs') {
@@ -198,15 +228,24 @@ export function computeSmartWeightIncrement(
 }
 
 /**
- * Rounds weights to equipment-loadable steps (barbell plates / dumbbell steps)
- * when plate or barbell config is present; otherwise falls back to nearest 0.5.
+ * Rounds weights to equipment-loadable steps (active gym inventory when configured,
+ * otherwise legacy barbell plates / dumbbell steps, or nearest 0.5).
  */
 export function roundSmartLoad(
   weight: number,
   exerciseName: string,
   settings: AppSettings | null,
+  direction: SnapDirection = 'nearest',
+  explicitEquipment?: ExerciseEquipment,
 ): number {
   if (!Number.isFinite(weight) || weight <= 0) return 0;
+
+  const unit: WeightUnit = settings?.weightUnit === 'lbs' ? 'lbs' : 'kg';
+
+  if (hasExplicitGymInventory(settings)) {
+    const gym = resolveActiveGym(settings);
+    return snapWeightToGym(weight, exerciseName, gym, unit, { direction, explicitEquipment }).weight;
+  }
 
   const hasEquipmentConfig = Boolean(
     (settings?.availablePlates && settings.availablePlates.length > 0) ||
@@ -216,7 +255,6 @@ export function roundSmartLoad(
     return roundToHalf(weight);
   }
 
-  const unit: WeightUnit = settings?.weightUnit === 'lbs' ? 'lbs' : 'kg';
   if (isDumbbellLift(exerciseName)) {
     const step = unit === 'lbs' ? (weight < 25 ? 2.5 : 5) : weight < 15 ? 1 : 2;
     return roundToIncrement(weight, step, 0);
@@ -338,6 +376,35 @@ function roundToHalf(value: number): number {
   return Math.max(0, Math.round(value * 2) / 2);
 }
 
+function computeExerciseTargetLoad(
+  weight: number,
+  exercise: Exercise,
+  settings: AppSettings | null,
+  evaluation: CoachEvaluation,
+): number {
+  const { weightMultiplier, weightModifier, trackingMode } = evaluation;
+  if (!hasExplicitGymInventory(settings)) {
+    return Math.max(0, roundSmartLoad(weight * weightMultiplier, exercise.name, settings) + weightModifier);
+  }
+
+  if (trackingMode === 'timed' || trackingMode === 'bodyweight_reps') {
+    return roundToHalf(weight * weightMultiplier + weightModifier);
+  }
+
+  const equipment = exercise.equipment ?? (trackingMode === 'assisted_reps' ? 'Machine' : undefined);
+  if (weightModifier > 0) {
+    const increment = computeSmartWeightIncrement(exercise.name, settings, weight, equipment);
+    return roundSmartLoad(weight + increment, exercise.name, settings, 'nearest', equipment);
+  }
+  if (trackingMode === 'assisted_reps' && weightModifier < 0) {
+    const unit: WeightUnit = settings?.weightUnit === 'lbs' ? 'lbs' : 'kg';
+    const gym = resolveActiveGym(settings);
+    const lower = stepWeightInGym(weight, -1, exercise.name, gym, unit, equipment);
+    if (lower > 0) return lower;
+  }
+  return roundSmartLoad(weight * weightMultiplier, exercise.name, settings, 'nearest', equipment);
+}
+
 function roundDurationSeconds(value: number): number {
   return Math.max(5, Math.round(value / 5) * 5);
 }
@@ -394,11 +461,8 @@ export function evaluateExerciseCoach(
     if (ev.status === 'first_session') return ev;
     const computedWeight =
       trackingMode === 'timed'
-        ? Math.max(0, roundSmartLoad((refSet?.weight || 0) * (ev.status === 'deload_day' ? 0.6 : 1), ex.name, settings))
-        : Math.max(
-            0,
-            roundSmartLoad(targetWeight * ev.weightMultiplier, ex.name, settings) + ev.weightModifier,
-          );
+        ? roundToHalf(targetWeight * (ev.status === 'deload_day' ? 0.6 : 1))
+        : computeExerciseTargetLoad(targetWeight, ex, settings, ev);
     const computedReps =
       ev.resetTargetReps !== undefined
         ? ev.resetTargetReps
@@ -636,7 +700,28 @@ export function evaluateExerciseCoach(
     }
 
     if (trackingMode === 'assisted_reps') {
-      const assistStep = unit === 'lbs' ? 5 : 2.5;
+      let assistStep = unit === 'lbs' ? 5 : 2.5;
+      if (hasExplicitGymInventory(settings)) {
+        const gym = resolveActiveGym(settings);
+        const equipment = ex.equipment ?? 'Machine';
+        const lower = stepWeightInGym(targetWeight, -1, ex.name, gym, unit, equipment);
+        if (lower === 0) {
+          return withComputedTargets({
+            ...baseFields,
+            status: 'overload',
+            progressionKind: 'double_reps',
+            weightMultiplier: 1,
+            weightModifier: 0,
+            repsModifier: 1,
+            consecutiveFails: 0,
+            deloadReductionPct: 0,
+            avgRecentRpe,
+            fastTracked,
+            rationale: `At the minimum assistance for ${gym.name}, adding +1 rep.`,
+          });
+        }
+        assistStep = Math.round((targetWeight - lower) * 1000) / 1000;
+      }
       return withComputedTargets({
         ...baseFields,
         status: 'overload',
@@ -678,9 +763,32 @@ export function evaluateExerciseCoach(
       lastWorkingSets.length > 0
         ? Math.max(...lastWorkingSets.map((s) => s.weight || 0))
         : targetWeight;
-    const inc = computeSmartWeightIncrement(ex.name, settings, lastWeightRef);
+    const hasInventory = hasExplicitGymInventory(settings);
+    const inc = computeSmartWeightIncrement(ex.name, settings, hasInventory ? targetWeight : lastWeightRef, ex.equipment);
     const lastMedianReps = getMedianWorkingReps(lastSession.sets);
     const repRange = getTargetRepRange(liftClass, context?.mesocycle?.config?.goalFocus);
+
+    // Ceiling Auto-Pivot: if active gym's max DB / cable / pin-machine weight is already reached,
+    // pivot overload cleanly to +1 rep instead of recommending an unavailable weight.
+    if (hasInventory && lastWeightRef > 0) {
+      const activeGym = resolveActiveGym(settings);
+      const maxWeight = getGymLoadMax(ex.name, activeGym, ex.equipment);
+      if (maxWeight !== null && lastWeightRef >= maxWeight - 1e-6) {
+        return withComputedTargets({
+          ...baseFields,
+          status: 'overload',
+          progressionKind: 'double_reps',
+          weightMultiplier: 1,
+          weightModifier: 0,
+          repsModifier: 1,
+          consecutiveFails: 0,
+          deloadReductionPct: 0,
+          avgRecentRpe,
+          fastTracked,
+          rationale: `At ${activeGym.name} max (${maxWeight} ${unitLabel}) — progressing +1 rep instead.`,
+        });
+      }
+    }
 
     if (liftClass === 'dumbbell_isolation' && lastMedianReps >= 5) {
       if (lastMedianReps < repRange.max) {
@@ -781,7 +889,7 @@ export function computeSmartSets(
         return {
           ...s,
           id: s.id || generateId(),
-          weight: roundSmartLoad(ls.weight * evaluation.weightMultiplier, ex.name, settings),
+          weight: computeExerciseTargetLoad(ls.weight, ex, settings, evaluation),
           reps: s.reps,
           completed: false,
           rpe: undefined,
@@ -790,7 +898,7 @@ export function computeSmartSets(
     } else {
       newSets = newSets.map((s) => ({
         ...s,
-        weight: roundSmartLoad(s.weight * evaluation.weightMultiplier, ex.name, settings),
+        weight: computeExerciseTargetLoad(s.weight, ex, settings, evaluation),
         ...(mode === 'timed'
           ? { duration: roundDurationSeconds((s.duration ?? 45) * 0.6) }
           : {}),
@@ -850,16 +958,12 @@ export function computeSmartSets(
         };
       }
 
-      const newWeight = Math.max(
-        0,
-        roundSmartLoad(ls.weight * evaluation.weightMultiplier, ex.name, settings) +
-          evaluation.weightModifier,
-      );
+      const newWeight = computeExerciseTargetLoad(ls.weight, ex, settings, evaluation);
       const nextReps =
         evaluation.resetTargetReps !== undefined
           ? evaluation.resetTargetReps
           : evaluation.repsModifier !== 0
-            ? Math.max(6, (ls.reps || s.reps || 8) + evaluation.repsModifier)
+            ? Math.max(1, (ls.reps || s.reps || 8) + evaluation.repsModifier)
             : s.reps;
 
       return {
@@ -928,7 +1032,7 @@ export function evaluateLiveSetAutoregulation(
   if (isTopToBackoff) {
     const backoffPct = rpe !== null && rpe >= 9.5 ? 15 : 12;
     const backoffFactor = 1 - backoffPct / 100;
-    const backoffWeight = roundSmartLoad(lastDone.weight * backoffFactor, exercise.name, settings);
+    const backoffWeight = roundSmartLoad(lastDone.weight * backoffFactor, exercise.name, settings, 'nearest', exercise.equipment);
     if (rpe !== null && rpe >= 9.5 && backoffWeight >= currentWeight) {
       return null;
     }
@@ -981,7 +1085,8 @@ export function evaluateLiveSetAutoregulation(
   }
 
   if (!direction) return null;
-  const suggestedWeight = roundSmartLoad(baseWeight * factor, exercise.name, settings);
+  // Coarse equipment can make the closest load to a 5% adjustment the current weight.
+  const suggestedWeight = roundSmartLoad(baseWeight * factor, exercise.name, settings, 'nearest', exercise.equipment);
   if (direction === 'bump' && (suggestedWeight <= baseWeight || suggestedWeight <= currentWeight)) {
     return null;
   }

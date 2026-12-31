@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { 
   ArrowLeft, BellRing, Cloud, Moon, Palette, Sparkles, AlertTriangle, 
   TrendingDown, Download, RefreshCw, Trash2, ChevronRight, X, QrCode, Upload, Camera, ScanLine, Volume2, ShieldAlert, Activity,
-  CloudUpload, CloudDownload, Mic, Calculator, Gauge, FileSpreadsheet, Smartphone, Video, SlidersHorizontal, CheckCircle2
+  CloudUpload, CloudDownload, Mic, Calculator, Gauge, FileSpreadsheet, Smartphone, Video, SlidersHorizontal, CheckCircle2, Pencil, Plus, Check
 } from 'lucide-react';
 import {
   cancelWorkoutReminder,
@@ -13,8 +13,11 @@ import { getNextReminderTimestamp } from '../../utils/weeklySchedule';
 import { PremiumIcon, FilledIcon } from '../../components/ui/PremiumIcon';
 import { QRCodeSVG } from 'qrcode.react';
 import { useNavigate } from 'react-router-dom';
-import { AppSettings, EffortScale, JointArea } from '../../types';
-import { db, closeDB } from '../../storage/db';
+import { AppSettings, EffortScale, GymProfile, JointArea } from '../../types';
+import { db, MAX_STORED_FORM_VIDEO_CLIPS } from '../../storage/db';
+import { clearProfileStorage, profileStorage } from '../../storage/accountScope';
+import { importRecords } from '../../storage/localBackup';
+import { useLocalBackup } from './useLocalBackup';
 import {
   signInWithGoogle,
   signOutUser,
@@ -30,8 +33,15 @@ import { ConfirmModal } from '../../components/ui/ConfirmModal';
 import { toast } from 'sonner';
 import { applyThemeColor, applyThemeMode, SELECTABLE_THEME_COLORS, THEME_COLORS } from '../../utils/theme';
 import { useAppStore, DEFAULT_SETTINGS } from '../../store/useAppStore';
+import { useLocalMedia } from '../../store/useLocalMedia';
 import { PullToRefresh } from '../../components/ui/PullToRefresh';
+import { GymProfileModal } from '../../components/ui/GymProfileModal';
 import { PlateCalculatorModal } from '../../components/ui/PlateCalculatorModal';
+import {
+  createDefaultGyms,
+  formatGymSummary,
+  resolveActiveGym,
+} from '../../utils/gymInventory';
 import { downloadCSV, formatSessionsToCSV } from '../../utils/sessionExport';
 import {
   decodeProgramSharePayload,
@@ -39,10 +49,7 @@ import {
   prepareImportedProgram,
 } from '../../utils/programShare';
 import { BARBELL_PRESETS, DEFAULT_BARBELL_WEIGHT, resolveBarbellWeight, WeightUnit } from '../../utils/strength';
-import {
-  EQUIPMENT_PROFILE_META,
-  EXPERIENCE_LEVEL_META,
-} from '../../utils/programBlueprints';
+import { EXPERIENCE_LEVEL_META } from '../../utils/programBlueprints';
 import { getUiVisibility, UI_MODE_META } from '../../utils/uiMode';
 import { JOINT_AREAS } from '../../utils/jointGuard';
 import { parseExternalWorkoutCsv } from '../../utils/externalCsvImport';
@@ -61,24 +68,35 @@ export function SettingsPage() {
   const settings = useAppStore((s) => s.settings) || DEFAULT_SETTINGS;
   const sessions = useAppStore((s) => s.sessions);
   const programs = useAppStore((s) => s.programs);
-  const formReviews = useAppStore((s) => s.formReviews);
   const measurements = useAppStore((s) => s.measurements);
   const dailyFuelLogs = useAppStore((s) => s.dailyFuelLogs);
   const cardioLogs = useAppStore((s) => s.cardioLogs);
   const clearAllFormVideoClips = useAppStore((s) => s.clearAllFormVideoClips);
   const updateSettings = useAppStore((s) => s.updateSettings);
   const hydrate = useAppStore((s) => s.hydrate);
+  const isHydrated = useAppStore((s) => s.isHydrated);
+  const formStorage = useLocalMedia('formReviewsRevision', isHydrated ? db.getFormReviewStorageStats : null);
+  const [isClearingClips, setIsClearingClips] = useState(false);
 
   const [showDataModal, setShowDataModal] = useState(false);
   const [showQR, setShowQR] = useState(false);
   const [qrData, setQrData] = useState('');
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [alertMessage, setAlertMessage] = useState<{title: string, message: string} | null>(null);
+  const backup = useLocalBackup(settings.weightUnit ?? 'kg', setAlertMessage);
   const [user, setUser] = useState<User | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [changingUnit, setChangingUnit] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(() => getLastSyncedAt());
+  useEffect(() => {
+    const refresh = () => setLastSyncedAt(getLastSyncedAt());
+    window.addEventListener('workout-profile-synced', refresh);
+    return () => window.removeEventListener('workout-profile-synced', refresh);
+  }, []);
   const [showQRScanner, setShowQRScanner] = useState(false);
   const [showPlateCalc, setShowPlateCalc] = useState(false);
+  const [gymModalOpen, setGymModalOpen] = useState(false);
+  const [editingGym, setEditingGym] = useState<GymProfile | null>(null);
 
   const ui = getUiVisibility(settings);
 
@@ -92,13 +110,57 @@ export function SettingsPage() {
     await updateSettings({ [key]: value });
   };
 
+  const handleClearClips = async () => {
+    setIsClearingClips(true);
+    try {
+      const cleared = await clearAllFormVideoClips();
+      toast.success(
+        cleared > 0
+          ? `Cleared ${cleared} video clips (scores & skeleton replays kept)`
+          : 'No local video clips to clear',
+      );
+    } catch {
+      toast.error('Could not clear local video clips. Please try again.');
+    } finally {
+      setIsClearingClips(false);
+    }
+  };
+
   const handleWeightUnitChange = async (nextUnit: WeightUnit) => {
-    if (settings.weightUnit === nextUnit) return;
+    if (changingUnit || settings.weightUnit === nextUnit) return;
+    setChangingUnit(true);
+    try {
+      await updateSettings({ weightUnit: nextUnit });
+    } catch {
+      toast.error('Could not change the weight unit. Please try again.');
+    } finally {
+      setChangingUnit(false);
+    }
+  };
+
+  const handleSaveGym = async (nextGym: GymProfile) => {
+    const unit: WeightUnit = settings.weightUnit === 'lbs' ? 'lbs' : 'kg';
+    const currentGyms =
+      settings.gyms && settings.gyms.length > 0 ? settings.gyms : createDefaultGyms(unit, settings);
+    const exists = currentGyms.some((g) => g.id === nextGym.id);
+    const updatedGyms = exists
+      ? currentGyms.map((g) => (g.id === nextGym.id ? nextGym : g))
+      : [...currentGyms, nextGym];
     await updateSettings({
-      weightUnit: nextUnit,
-      barbellWeight: DEFAULT_BARBELL_WEIGHT[nextUnit],
-      availablePlates: undefined,
+      gyms: updatedGyms,
+      activeGymId: exists ? settings.activeGymId || nextGym.id : nextGym.id,
     });
+    toast.success(exists ? `Saved ${nextGym.name}` : `Added ${nextGym.name}`);
+  };
+
+  const handleDeleteGym = async (gymId: string) => {
+    const currentGyms = settings.gyms || [];
+    if (currentGyms.length <= 1) return;
+    const remaining = currentGyms.filter((g) => g.id !== gymId);
+    const nextActiveId =
+      settings.activeGymId === gymId ? remaining[0].id : settings.activeGymId;
+    await updateSettings({ gyms: remaining, activeGymId: nextActiveId });
+    toast.success('Gym removed');
   };
 
   const handleSignIn = async () => {
@@ -157,9 +219,10 @@ export function SettingsPage() {
     if (!user) return;
     setIsSyncing(true);
     try {
-      await pullFromSupabase(user.id);
-      setAlertMessage({ title: 'Success', message: 'Data restored successfully from Supabase!' });
-      setTimeout(() => window.location.reload(), 1500);
+      const restored = await pullFromSupabase(user.id);
+      setAlertMessage(restored
+        ? { title: 'Success', message: 'Cloud changes merged with your local workouts.' }
+        : { title: 'No backup found', message: 'This account has no cloud backup yet.' });
     } catch (error: any) {
       console.error('Error restoring data:', error);
       setAlertMessage({ 
@@ -169,41 +232,6 @@ export function SettingsPage() {
     } finally {
       setIsSyncing(false);
     }
-  };
-
-  const handleExport = async () => {
-    const programs = await db.getPrograms();
-    const sessions = await db.getSessions();
-    const goals = await db.getGoals();
-    const measurements = await db.getMeasurements();
-    const customExercises = await db.getCustomExercises();
-    const analytics = await db.getAnalytics();
-    const settings = await db.getSettings();
-    const dailyFuelLogs = await db.getDailyFuelLogs();
-    const cardioLogs = await db.getCardioLogs();
-    
-    const data = {
-      programs,
-      sessions,
-      goals,
-      measurements,
-      customExercises,
-      analytics,
-      settings,
-      dailyFuelLogs,
-      cardioLogs,
-      exportDate: new Date().toISOString()
-    };
-    
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `dragoriano-backup-${new Date().toISOString().split('T')[0]}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
   };
 
   const handleExportCSV = async () => {
@@ -223,63 +251,6 @@ export function SettingsPage() {
     downloadCSV(csv, `dragoriano-history-${new Date().toISOString().split('T')[0]}.csv`);
   };
 
-  const handleImport = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-      try {
-        const data = JSON.parse(event.target?.result as string);
-        
-        if (data.programs) {
-          for (const program of data.programs) {
-            await db.saveProgram(program);
-          }
-        }
-        if (data.sessions) {
-          for (const session of data.sessions) {
-            await db.saveSession(session);
-          }
-        }
-        if (Array.isArray(data.goals)) {
-          for (const goal of data.goals) {
-            await db.saveGoal(goal);
-          }
-        }
-        if (Array.isArray(data.measurements)) {
-          for (const m of data.measurements) {
-            await db.saveMeasurement(m);
-          }
-        }
-        if (Array.isArray(data.customExercises)) {
-          for (const ce of data.customExercises) {
-            await db.saveCustomExercise(ce);
-          }
-        }
-        if (Array.isArray(data.dailyFuelLogs)) {
-          for (const fl of data.dailyFuelLogs) {
-            await db.saveDailyFuelLog(fl);
-          }
-        }
-        if (Array.isArray(data.cardioLogs)) {
-          for (const cl of data.cardioLogs) {
-            await db.saveCardioLog(cl);
-          }
-        }
-        if (data.analytics) await db.saveAnalytics(data.analytics);
-        if (data.settings) await db.saveSettings(data.settings);
-        
-        await useAppStore.getState().hydrate();
-        setAlertMessage({ title: 'Success', message: 'Backup imported successfully!' });
-      } catch (error) {
-        console.error('Error importing backup:', error);
-        setAlertMessage({ title: 'Error', message: 'Failed to import backup. Invalid file format.' });
-      }
-    };
-    reader.readAsText(file);
-  };
-
   const handleImportExternalCsv = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -290,9 +261,7 @@ export function SettingsPage() {
         const csvText = String(event.target?.result || '');
         const targetUnit = settings.weightUnit === 'lbs' ? 'lbs' : 'kg';
         const res = parseExternalWorkoutCsv(csvText, sessions, targetUnit);
-        for (const importedSession of res.sessions) {
-          await db.saveSession(importedSession);
-        }
+        await importRecords({ sessions: res.sessions });
         await hydrate();
         const label =
           res.format === 'strong'
@@ -366,42 +335,13 @@ export function SettingsPage() {
   const confirmResetApp = async () => {
     setIsSyncing(true);
     try {
-      await closeDB();
-      // indexedDB.databases() is not supported in Firefox/Safari/older WebViews
-      if (window.indexedDB.databases) {
-        const dbs = await window.indexedDB.databases();
-        const deletePromises = dbs.map(database => {
-          return new Promise<void>((resolve, reject) => {
-            const req = window.indexedDB.deleteDatabase(database.name!);
-            req.onsuccess = () => resolve();
-            req.onerror = reject;
-            // If blocked, wait and retry once instead of silently succeeding
-            req.onblocked = () => {
-              setTimeout(() => {
-                const retry = window.indexedDB.deleteDatabase(database.name!);
-                retry.onsuccess = () => resolve();
-                retry.onerror = reject;
-              }, 500);
-            };
-          });
-        });
-        await Promise.all(deletePromises);
-      } else {
-        // Fallback: delete the known database by name
-        await new Promise<void>((resolve) => {
-          const req = window.indexedDB.deleteDatabase('dragoriano-workout-tracker');
-          req.onsuccess = () => resolve();
-          req.onerror = () => resolve();
-        });
-      }
-      localStorage.clear();
+      await db.clearAll();
+      clearProfileStorage(profileStorage());
       const baseUrl = import.meta.env.BASE_URL;
-      window.location.href = !baseUrl || baseUrl === './' ? '/' : baseUrl; // Force clear all UI state
-    } catch (error) {
-      console.error('Failed to reset app:', error);
-      // Last-resort fallback: clear localStorage and reload
-      localStorage.clear();
-      window.location.reload();
+      window.location.replace(!baseUrl || baseUrl === './' ? '/' : baseUrl);
+    } catch {
+      setAlertMessage({ title: 'Reset failed', message: 'Close other workout tabs and try again.' });
+      setIsSyncing(false);
     }
   };
 
@@ -489,15 +429,19 @@ export function SettingsPage() {
                   <PremiumIcon icon={ShieldAlert} color="primary" variant="soft" size="sm" />
                   <div>
                     <h3 className="font-bold text-content ">Weight Unit</h3>
-                    <p className="text-xs text-muted">Metric or imperial</p>
+                    <p className="text-xs text-muted">History converts automatically. Each gym remembers both equipment setups.</p>
                   </div>
                 </div>
-                <div className="flex rounded-lg bg-page/10 p-1">
+                <div className="flex shrink-0 rounded-lg bg-page/10 p-1">
                   <button
+                    disabled={changingUnit}
+                    aria-pressed={settings.weightUnit !== 'lbs'}
                     onClick={() => handleWeightUnitChange('kg')}
                     className={`rounded-md px-3 py-1 text-sm font-bold transition-all ${settings.weightUnit !== 'lbs' ? 'bg-card text-content shadow-sm' : 'text-muted'}`}
                   >kg</button>
                   <button
+                    disabled={changingUnit}
+                    aria-pressed={settings.weightUnit === 'lbs'}
                     onClick={() => handleWeightUnitChange('lbs')}
                     className={`rounded-md px-3 py-1 text-sm font-bold transition-all ${settings.weightUnit === 'lbs' ? 'bg-card text-content shadow-sm' : 'text-muted'}`}
                   >lbs</button>
@@ -533,7 +477,8 @@ export function SettingsPage() {
 
               {(() => {
                 const unit: WeightUnit = settings.weightUnit === 'lbs' ? 'lbs' : 'kg';
-                const currentBar = resolveBarbellWeight(settings.barbellWeight, unit);
+                const activeGym = resolveActiveGym(settings);
+                const currentBar = resolveBarbellWeight(activeGym.barbellWeight, unit);
                 const stdBar = DEFAULT_BARBELL_WEIGHT[unit];
                 return (
                   <>
@@ -543,7 +488,9 @@ export function SettingsPage() {
                           <PremiumIcon icon={Calculator} color="primary" variant="soft" size="sm" />
                           <div>
                             <h3 className="font-bold text-content">Barbell Weight</h3>
-                            <p className="text-xs text-muted">Standard Olympic bar is {stdBar} {unit}</p>
+                            <p className="text-xs text-muted">
+                              {activeGym.name} · Standard bar is {stdBar} {unit}
+                            </p>
                           </div>
                         </div>
                         <span className="font-mono text-sm font-black text-primary-400 tabular-nums">
@@ -607,10 +554,10 @@ export function SettingsPage() {
                     </button>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
-                    <button onClick={async () => { await handleSync(); setLastSyncedAt(getLastSyncedAt()); }} disabled={isSyncing} className="flex items-center justify-center gap-2 rounded-xl bg-primary-500/10 border border-primary-500/20 py-3 text-sm font-bold text-primary-400 hover:bg-primary-500/20 transition-all disabled:opacity-50 active:scale-95 shadow-sm">
+                    <button onClick={handleSync} disabled={isSyncing} className="flex items-center justify-center gap-2 rounded-xl bg-primary-500/10 border border-primary-500/20 py-3 text-sm font-bold text-primary-400 hover:bg-primary-500/20 transition-all disabled:opacity-50 active:scale-95 shadow-sm">
                       <CloudUpload size={22}/> {isSyncing ? 'Syncing...' : 'Sync Now'}
                     </button>
-                    <button onClick={async () => { await handleRestore(); setLastSyncedAt(getLastSyncedAt()); }} disabled={isSyncing} className="flex items-center justify-center gap-2 rounded-xl bg-primary-500/10 border border-primary-500/20 py-3 text-sm font-bold text-primary-400 hover:bg-primary-500/20 transition-all disabled:opacity-50 active:scale-95 shadow-sm">
+                    <button onClick={handleRestore} disabled={isSyncing} className="flex items-center justify-center gap-2 rounded-xl bg-primary-500/10 border border-primary-500/20 py-3 text-sm font-bold text-primary-400 hover:bg-primary-500/20 transition-all disabled:opacity-50 active:scale-95 shadow-sm">
                       <CloudDownload size={22}/> Restore
                     </button>
                   </div>
@@ -919,29 +866,93 @@ export function SettingsPage() {
                 </div>
               </div>
               <div className="p-4 space-y-2.5">
-                <div>
-                  <h3 className="font-bold text-content">Gym Equipment Profile</h3>
-                  <p className="text-xs text-muted">Filters Exercise Library suggestions &amp; in-session Adapt swaps</p>
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="font-bold text-content">Gym Equipment Profile</h3>
+                    <p className="text-xs text-muted">
+                      Saved gyms with barbell, dumbbell, cable &amp; pin-machine weights
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingGym(null);
+                      setGymModalOpen(true);
+                    }}
+                    className="shrink-0 inline-flex items-center gap-1 rounded-full border border-sky-500/35 bg-sky-500/15 px-2.5 py-1 text-[11px] font-bold text-sky-700 dark:text-sky-300 hover:bg-sky-500/25 transition-colors cursor-pointer"
+                  >
+                    <Plus size={12} />
+                    <span>Add Gym</span>
+                  </button>
                 </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {EQUIPMENT_PROFILE_META.map((eq) => {
-                    const active = (settings.gymEquipmentProfile || 'full_gym') === eq.id;
-                    return (
-                      <button
-                        key={eq.id}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => updateSetting('gymEquipmentProfile', eq.id)}
-                        className={`rounded-xl border px-2.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
-                          active
-                            ? 'bg-sky-500/20 border-sky-500/45 text-sky-700 dark:text-sky-300'
-                            : 'bg-surface border-content/10 text-muted hover:text-content'
-                        }`}
-                      >
-                        {eq.shortLabel}
-                      </button>
-                    );
-                  })}
+                <div className="space-y-1.5">
+                  {(() => {
+                    const unit: WeightUnit = settings.weightUnit === 'lbs' ? 'lbs' : 'kg';
+                    const gymsList =
+                      settings.gyms && settings.gyms.length > 0
+                        ? settings.gyms
+                        : createDefaultGyms(unit, settings);
+                    const activeGymId = resolveActiveGym(settings).id;
+                    return gymsList.map((gym) => {
+                      const active = gym.id === activeGymId;
+                      return (
+                        <div
+                          key={gym.id}
+                          className={`flex items-center gap-2 rounded-xl border p-2.5 transition-colors ${
+                            active
+                              ? 'border-sky-500/45 bg-sky-500/14'
+                              : 'border-content/10 bg-surface hover:border-content/20'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              updateSettings({ activeGymId: gym.id });
+                              toast.success(`Active gym: ${gym.name}`);
+                            }}
+                            aria-pressed={active}
+                            className="flex min-w-0 flex-1 items-center gap-2.5 text-left cursor-pointer"
+                          >
+                            <span
+                              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${
+                                active
+                                  ? 'border-sky-500 bg-sky-500 text-white'
+                                  : 'border-content/20 text-transparent'
+                              }`}
+                            >
+                              <Check size={12} />
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5">
+                                <p className="truncate text-xs font-extrabold text-content">
+                                  {gym.name}
+                                </p>
+                                {active && (
+                                  <span className="shrink-0 rounded-full bg-sky-500/20 px-1.5 py-0.5 text-[9px] font-black uppercase text-sky-700 dark:text-sky-300">
+                                    Active
+                                  </span>
+                                )}
+                              </div>
+                              <p className="truncate text-[10px] font-medium text-muted tabular-nums">
+                                {formatGymSummary(gym, unit)}
+                              </p>
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingGym(gym);
+                              setGymModalOpen(true);
+                            }}
+                            aria-label={`Edit ${gym.name}`}
+                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-content/10 bg-card/60 text-muted hover:text-content transition-colors cursor-pointer"
+                          >
+                            <Pencil size={13} />
+                          </button>
+                        </div>
+                      );
+                    });
+                  })()}
                 </div>
               </div>
               <div className="flex items-center justify-between p-4">
@@ -1037,11 +1048,11 @@ export function SettingsPage() {
           <section>
             <h2 className="mb-2 text-xs font-bold uppercase tracking-wider text-muted">Data</h2>
             <div className="space-y-3">
-              <button onClick={handleExport} className="w-full flex items-center gap-3 rounded-2xl bg-card p-4 text-left glow-card group">
+              <button onClick={backup.exportBackup} disabled={backup.busy} className="w-full flex items-center gap-3 rounded-2xl bg-card p-4 text-left glow-card group">
                 <PremiumIcon icon={Download} color="primary" variant="soft" size="sm" className="group-hover:scale-110" />
                 <div>
-                  <h3 className="font-bold text-content">Export Data</h3>
-                  <p className="text-xs text-muted">Download your workout data</p>
+                  <h3 className="font-bold text-content">{backup.busy ? 'Preparing backup…' : 'Export Data'}</h3>
+                  <p className="text-xs text-muted">JSON includes private progress photos and form videos</p>
                 </div>
               </button>
               <button onClick={handleExportCSV} className="w-full flex items-center gap-3 rounded-2xl bg-card p-4 text-left glow-card group">
@@ -1076,42 +1087,29 @@ export function SettingsPage() {
                 </div>
                 <ChevronRight className="text-muted group-hover:translate-x-1 transition-transform" size={20}/>
               </button>
-              {(() => {
-                const videoClips = formReviews.filter((r) => Boolean(r.videoBlob));
-                const totalBytes = videoClips.reduce(
-                  (acc, r) => acc + (r.videoSizeBytes ?? r.videoBlob?.size ?? 0),
-                  0,
-                );
-                const totalMb = (totalBytes / (1024 * 1024)).toFixed(1);
-                return (
-                  <div className="w-full flex items-center justify-between gap-3 rounded-2xl bg-card p-4 text-left glow-card">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <PremiumIcon icon={Camera} color="emerald" variant="soft" size="sm" />
-                      <div className="min-w-0">
-                        <h3 className="font-bold text-content">Form Coach Storage</h3>
-                        <p className="text-xs text-muted truncate tabular-nums">
-                          {videoClips.length} / 15 local clips · {totalMb} MB ({formReviews.length} total reviews)
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={videoClips.length === 0}
-                      onClick={async () => {
-                        const cleared = await clearAllFormVideoClips();
-                        toast.success(
-                          cleared > 0
-                            ? `Cleared ${cleared} video clips (scores & skeleton replays kept)`
-                            : 'No local video clips to clear',
-                        );
-                      }}
-                      className="shrink-0 rounded-xl bg-surface border border-content/10 px-3 py-1.5 text-xs font-bold text-content hover:border-red-500/40 hover:text-red-500 disabled:opacity-40 cursor-pointer"
-                    >
-                      Clear Clips
-                    </button>
+              <div className="w-full flex items-center justify-between gap-3 rounded-2xl bg-card p-4 text-left glow-card">
+                <div className="flex items-center gap-3 min-w-0">
+                  <PremiumIcon icon={Camera} color="emerald" variant="soft" size="sm" />
+                  <div className="min-w-0">
+                    <h3 className="font-bold text-content">Form Coach Storage</h3>
+                    <p className="text-xs text-muted truncate tabular-nums">
+                      {formStorage && (
+                        <>{formStorage.clipCount} / {MAX_STORED_FORM_VIDEO_CLIPS} local clips · {(formStorage.totalBytes / (1024 * 1024)).toFixed(1)} MB ({formStorage.reviewCount} total reviews)</>
+                      )}
+                      {formStorage === undefined && 'Loading local clips…'}
+                      {formStorage === null && 'Clip storage unavailable'}
+                    </p>
                   </div>
-                );
-              })()}
+                </div>
+                <button
+                  type="button"
+                  disabled={!formStorage?.clipCount || isClearingClips}
+                  onClick={handleClearClips}
+                  className="shrink-0 rounded-xl bg-surface border border-content/10 px-3 py-1.5 text-xs font-bold text-content hover:border-red-500/40 hover:text-red-500 disabled:opacity-40 cursor-pointer"
+                >
+                  Clear Clips
+                </button>
+              </div>
               <button onClick={handleResetApp} className="w-full flex items-center gap-3 rounded-2xl bg-card p-4 text-left glow-card group border-transparent hover:border-red-500 shadow-none hover:shadow-red-500/10">
                 <PremiumIcon icon={Trash2} color="red" variant="soft" size="sm" className="group-hover:scale-110" />
                 <div>
@@ -1143,7 +1141,7 @@ export function SettingsPage() {
       >
         <div className="grid gap-3">
           <label className="relative block rounded-xl tactile-card tactile-card-interactive cursor-pointer">
-            <input type="file" accept=".json" onChange={handleImport} className="hidden" />
+            <input type="file" accept=".json" disabled={backup.busy} onChange={(event) => { setShowDataModal(false); void backup.selectBackup(event); }} className="hidden" />
             <div className="flex w-full items-center gap-3 rounded-xl bg-surface p-4 text-left">
               <Upload className="text-primary-400" size={20} />
               <div>
@@ -1208,8 +1206,8 @@ export function SettingsPage() {
 
       <ConfirmModal
         isOpen={showResetConfirm}
-        title="Reset App Data"
-        message="Are you sure you want to delete all data and start fresh? This cannot be undone."
+        title="Reset this local profile?"
+        message="This deletes the current profile’s local data and drafts. Other profiles and cloud backups are preserved. Synced workouts may return when you reconnect."
         confirmText="Reset"
         isDestructive
         onCancel={() => setShowResetConfirm(false)}
@@ -1218,12 +1216,20 @@ export function SettingsPage() {
 
       <ConfirmModal
         isOpen={showRestoreConfirm}
-        title="Restore Data"
-        message="This will overwrite your current local data. Are you sure?"
-        confirmText="Restore"
-        isDestructive
+        title="Merge cloud backup?"
+        message="The newest changes from each device will be kept, including deletions."
+        confirmText="Merge"
         onCancel={() => setShowRestoreConfirm(false)}
         onConfirm={confirmRestore}
+      />
+
+      <ConfirmModal
+        isOpen={Boolean(backup.preview)}
+        title="Import backup?"
+        message={backup.preview}
+        confirmText="Import backup"
+        onConfirm={backup.confirmImport}
+        onCancel={backup.cancelImport}
       />
 
       {/* Alert Modal */}
@@ -1255,12 +1261,11 @@ export function SettingsPage() {
               try {
                 const { programs: decodedPrograms } = await decodeProgramSharePayload(decodedText);
                 const hasActive = programs.some((p) => p.status === 'active');
-                for (let i = 0; i < decodedPrograms.length; i++) {
-                  const prepared = prepareImportedProgram(decodedPrograms[i], {
-                    status: !hasActive && i === 0 ? 'active' : 'paused',
-                  });
-                  await db.saveProgram(prepared);
-                }
+                const imported = decodedPrograms.map((program, index) =>
+                  prepareImportedProgram({ ...program, weightUnit: program.weightUnit ?? settings.weightUnit ?? 'kg' }, {
+                    status: !hasActive && index === 0 ? 'active' : 'paused',
+                  }));
+                await importRecords({ programs: imported });
                 await useAppStore.getState().hydrate();
                 setAlertMessage({
                   title: 'Success',
@@ -1283,6 +1288,16 @@ export function SettingsPage() {
       <PlateCalculatorModal
         isOpen={showPlateCalc}
         onClose={() => setShowPlateCalc(false)}
+      />
+
+      <GymProfileModal
+        isOpen={gymModalOpen}
+        gym={editingGym}
+        unit={settings.weightUnit === 'lbs' ? 'lbs' : 'kg'}
+        canDelete={(settings.gyms?.length ?? 0) > 1}
+        onSave={handleSaveGym}
+        onDelete={handleDeleteGym}
+        onClose={() => setGymModalOpen(false)}
       />
     </>
   );

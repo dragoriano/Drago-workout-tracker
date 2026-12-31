@@ -1,6 +1,5 @@
 import { create } from 'zustand';
 import { db } from '../storage/db';
-import { recordSyncDeletion } from '../storage/supabaseSync';
 import {
   AppSettings,
   CardioLog,
@@ -15,8 +14,13 @@ import {
   WorkoutSession,
 } from '../types';
 import { applyThemeColor, applyThemeMode } from '../utils/theme';
+import { stampLocalEdit } from '../utils/editTimestamp';
 import { reconcileAutoGoals } from '../utils/goalsSync';
-import { DEFAULT_PLATES } from '../utils/strength';
+import { createDefaultGyms, syncSettingsWithGyms } from '../utils/gymInventory';
+import { DEFAULT_PLATES, type WeightUnit } from '../utils/strength';
+import { programInUnit, sessionInUnit, goalInUnit, measurementInUnit } from '../utils/workoutUnits';
+import { tagLegacyDraftUnits } from '../utils/activeWorkoutDraft';
+import { profileStorage } from '../storage/accountScope';
 
 // ── App Store ────────────────────────────────────────────────────────
 // Centralised state for the entire application. Every page reads from
@@ -32,14 +36,14 @@ interface AppState {
   measurements: Measurement[];
   customExercises: CustomExercise[];
   readinessCheckins: ReadinessCheckin[];
-  progressPhotos: ProgressPhoto[];
-  formReviews: FormReview[];
+  progressPhotosRevision: number;
+  formReviewsRevision: number;
   dailyFuelLogs: DailyFuelLog[];
   cardioLogs: CardioLog[];
   isLoading: boolean;
   isHydrated: boolean;
 
-  // ── Hydrate everything from IndexedDB ────────────────────────────
+  // ── Hydrate shared state from IndexedDB ──────────────────────────
   hydrate: () => Promise<void>;
 
   // ── Program actions ──────────────────────────────────────────────
@@ -50,6 +54,7 @@ interface AppState {
   // ── Session actions ──────────────────────────────────────────────
   loadSessions: () => Promise<void>;
   saveSession: (session: WorkoutSession) => Promise<void>;
+  finishWorkout: (session: WorkoutSession, program: WorkoutProgram | undefined, reviewIds: string[]) => Promise<void>;
   deleteSession: (id: string) => Promise<void>;
 
   // ── Settings actions ─────────────────────────────────────────────
@@ -60,7 +65,7 @@ interface AppState {
   loadGoals: () => Promise<void>;
   saveGoal: (goal: Goal) => Promise<void>;
   deleteGoal: (id: string) => Promise<void>;
-  syncAutoGoals: () => Promise<Goal[]>;
+  syncAutoGoals: (source?: Pick<AppState, 'goals' | 'sessions' | 'measurements'>) => Promise<Goal[]>;
 
   // ── Measurement actions ──────────────────────────────────────────
   loadMeasurements: () => Promise<void>;
@@ -111,11 +116,29 @@ export const DEFAULT_SETTINGS: AppSettings = {
   formCoachRecordVideo: true,
   trainingExperience: 'intermediate',
   gymEquipmentProfile: 'full_gym',
+  gyms: createDefaultGyms('kg'),
+  activeGymId: 'gym-main',
   uiMode: 'pro',
   workoutReminderEnabled: false,
   workoutReminderTime: '18:00',
   hydrationGoalMl: 3000,
 };
+
+function displayUnit(state: AppState): WeightUnit {
+  return state.settings?.weightUnit === 'lbs' ? 'lbs' : 'kg';
+}
+
+function upsertProgram(programs: WorkoutProgram[], program: WorkoutProgram): WorkoutProgram[] {
+  return programs.some((p) => p.id === program.id)
+    ? programs.map((p) => (p.id === program.id ? program : p))
+    : [...programs, program];
+}
+
+function upsertSession(sessions: WorkoutSession[], session: WorkoutSession): WorkoutSession[] {
+  return sessions.some((s) => s.id === session.id)
+    ? sessions.map((s) => (s.id === session.id ? session : s))
+    : [...sessions, session].sort((a, b) => a.date - b.date);
+}
 
 export const useAppStore = create<AppState>((set, get) => ({
   // ── Initial state ────────────────────────────────────────────────
@@ -126,8 +149,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   measurements: [],
   customExercises: [],
   readinessCheckins: [],
-  progressPhotos: [],
-  formReviews: [],
+  progressPhotosRevision: 0,
+  formReviewsRevision: 0,
   dailyFuelLogs: [],
   cardioLogs: [],
   isLoading: false,
@@ -136,7 +159,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   // ── Hydrate ──────────────────────────────────────────────────────
   hydrate: async () => {
     console.log('[Store] Hydration started...');
-    set({ isLoading: true });
+    set((s) => ({
+      isLoading: true,
+      progressPhotosRevision: s.progressPhotosRevision + 1,
+      formReviewsRevision: s.formReviewsRevision + 1,
+    }));
 
     // Safety timeout: if hydration takes longer than 6s, proceed anyway
     // (Aligned with 5s splash video duration + 1s buffer)
@@ -157,30 +184,29 @@ export const useAppStore = create<AppState>((set, get) => ({
           db.getMeasurements().then(res => { console.debug('[Store] Measurements loaded'); return res; }).catch(() => [] as Measurement[]),
           db.getCustomExercises().then(res => { console.debug('[Store] Custom exercises loaded'); return res; }).catch(() => [] as CustomExercise[]),
           db.getReadinessCheckins().then(res => { console.debug('[Store] Readiness loaded'); return res; }).catch(() => [] as ReadinessCheckin[]),
-          db.getProgressPhotos().then(res => { console.debug('[Store] Progress photos loaded'); return res; }).catch(() => [] as ProgressPhoto[]),
-          db.getFormReviews().then(res => { console.debug('[Store] Form reviews loaded'); return res; }).catch(() => [] as FormReview[]),
           db.getDailyFuelLogs().then(res => { console.debug('[Store] Fuel logs loaded'); return res; }).catch(() => [] as DailyFuelLog[]),
           db.getCardioLogs().then(res => { console.debug('[Store] Cardio logs loaded'); return res; }).catch(() => [] as CardioLog[]),
         ]),
         timeoutPromise
-      ]) as [WorkoutProgram[], WorkoutSession[], AppSettings | null, Goal[], Measurement[], CustomExercise[], ReadinessCheckin[], ProgressPhoto[], FormReview[], DailyFuelLog[], CardioLog[]];
+      ]) as [WorkoutProgram[], WorkoutSession[], AppSettings | null, Goal[], Measurement[], CustomExercise[], ReadinessCheckin[], DailyFuelLog[], CardioLog[]];
 
-      const [programs, sessions, settings, goals, measurements, customExercises, readinessCheckins, progressPhotos, formReviews, dailyFuelLogs, cardioLogs] = result;
+      const [programs, sessions, settings, goals, measurements, customExercises, readinessCheckins, dailyFuelLogs, cardioLogs] = result;
 
+      // Keep the original units in IndexedDB. All consumers of the store see one display unit.
+      const unit = settings?.weightUnit === 'lbs' ? 'lbs' : 'kg';
+      try { tagLegacyDraftUnits(profileStorage(), unit); } catch { /* localStorage unavailable */ }
       set({
-        programs,
-        sessions: sessions.sort((a, b) => a.date - b.date),
-        settings: settings || DEFAULT_SETTINGS,
-        goals,
-        measurements: measurements.sort((a, b) => a.date - b.date),
+        programs: programs.map(p => programInUnit(p, unit)),
+        sessions: sessions.map(s => sessionInUnit(s, unit)).sort((a, b) => a.date - b.date),
+        settings: syncSettingsWithGyms(settings || DEFAULT_SETTINGS, {}),
+        goals: goals.map(g => goalInUnit(g, unit)),
+        measurements: measurements.map(m => measurementInUnit(m, unit)).sort((a, b) => a.date - b.date),
         customExercises: [...customExercises].sort((a, b) => b.createdAt - a.createdAt),
         readinessCheckins: [...readinessCheckins].sort((a, b) => a.date - b.date),
-        progressPhotos: [...progressPhotos].sort((a, b) => b.date - a.date),
-        formReviews: [...formReviews].sort((a, b) => b.date - a.date),
         dailyFuelLogs: [...dailyFuelLogs].sort((a, b) => b.date - a.date),
         cardioLogs: [...cardioLogs].sort((a, b) => b.date - a.date),
       });
-      await get().syncAutoGoals();
+      await get().syncAutoGoals({ goals, sessions, measurements });
       console.log('[Store] Hydration complete');
     } catch (e) {
       console.error('[Store] Failed to hydrate app store or timed out:', e);
@@ -193,19 +219,15 @@ export const useAppStore = create<AppState>((set, get) => ({
   // ── Programs ─────────────────────────────────────────────────────
   loadPrograms: async () => {
     const programs = await db.getPrograms();
-    set({ programs });
+    set({ programs: programs.map(p => programInUnit(p, displayUnit(get()))) });
   },
   saveProgram: async (program) => {
-    await db.saveProgram(program);
-    // Optimistic update
-    set((s) => ({
-      programs: s.programs.some((p) => p.id === program.id)
-        ? s.programs.map((p) => (p.id === program.id ? program : p))
-        : [...s.programs, program],
-    }));
+    const previous = get().programs.find((p) => p.id === program.id);
+    const tagged = { ...program, weightUnit: program.weightUnit ?? displayUnit(get()) };
+    const saved = await db.saveProgram(stampLocalEdit(tagged, previous?.updatedAt));
+    set((s) => ({ programs: upsertProgram(s.programs, programInUnit(saved, displayUnit(s))) }));
   },
   deleteProgram: async (id) => {
-    recordSyncDeletion('programs', id);
     await db.deleteProgram(id);
     set((s) => ({ programs: s.programs.filter((p) => p.id !== id) }));
   },
@@ -213,19 +235,37 @@ export const useAppStore = create<AppState>((set, get) => ({
   // ── Sessions ─────────────────────────────────────────────────────
   loadSessions: async () => {
     const sessions = await db.getSessions();
-    set({ sessions: sessions.sort((a, b) => a.date - b.date) });
+    set({ sessions: sessions.map(s => sessionInUnit(s, displayUnit(get()))).sort((a, b) => a.date - b.date) });
   },
   saveSession: async (session) => {
-    await db.saveSession(session);
-    set((s) => ({
-      sessions: s.sessions.some((ss) => ss.id === session.id)
-        ? s.sessions.map((ss) => (ss.id === session.id ? session : ss))
-        : [...s.sessions, session].sort((a, b) => a.date - b.date),
-    }));
+    const previous = get().sessions.find((s) => s.id === session.id);
+    const tagged = { ...session, weightUnit: session.weightUnit ?? displayUnit(get()) };
+    const saved = await db.saveSession(stampLocalEdit(tagged, previous?.updatedAt));
+    set((s) => ({ sessions: upsertSession(s.sessions, sessionInUnit(saved, displayUnit(s))) }));
     await get().syncAutoGoals();
   },
+  finishWorkout: async (session, program, reviewIds) => {
+    const current = get();
+    const previousSession = current.sessions.find((s) => s.id === session.id);
+    const previousProgram = program && current.programs.find((p) => p.id === program.id);
+    const unit = displayUnit(current);
+    const saved = await db.finishWorkout(
+      stampLocalEdit({ ...session, weightUnit: unit }, previousSession?.updatedAt),
+      program ? stampLocalEdit({ ...program, weightUnit: unit }, previousProgram?.updatedAt) : undefined,
+      reviewIds,
+    );
+    set((s) => ({
+      sessions: upsertSession(s.sessions, sessionInUnit(saved.session, displayUnit(s))),
+      programs: saved.program ? upsertProgram(s.programs, programInUnit(saved.program, displayUnit(s))) : s.programs,
+      formReviewsRevision: s.formReviewsRevision + (saved.assignedReviewIds.size > 0 ? 1 : 0),
+    }));
+    try {
+      await get().syncAutoGoals();
+    } catch (error) {
+      console.error('[Store] Failed to update goals after saving workout:', error);
+    }
+  },
   deleteSession: async (id) => {
-    recordSyncDeletion('sessions', id);
     await db.deleteSession(id);
     set((s) => ({ sessions: s.sessions.filter((ss) => ss.id !== id) }));
   },
@@ -233,64 +273,98 @@ export const useAppStore = create<AppState>((set, get) => ({
   // ── Settings ─────────────────────────────────────────────────────
   loadSettings: async () => {
     const settings = await db.getSettings();
-    set({ settings: settings || DEFAULT_SETTINGS });
+    if ((settings?.weightUnit ?? 'kg') !== displayUnit(get())) return get().hydrate();
+    set({ settings: syncSettingsWithGyms(settings || DEFAULT_SETTINGS, {}) });
   },
   updateSettings: async (patch) => {
     const current = get().settings || DEFAULT_SETTINGS;
-    const updated = { ...current, ...patch };
+    const updated = stampLocalEdit(syncSettingsWithGyms(current, patch), current.updatedAt);
+    if (updated.weightUnit !== displayUnit(get())) {
+      // Reload from original records to avoid cumulative rounding on kg/lbs round trips.
+      await db.saveSettings(updated);
+      await get().hydrate();
+      return;
+    }
     set({ settings: updated });
-    await db.saveSettings(updated);
+    try {
+      await db.saveSettings(updated);
+    } catch (error) {
+      const persisted = await db.getSettings().catch(() => current);
+      if (get().settings === updated) {
+        set({ settings: syncSettingsWithGyms(persisted || DEFAULT_SETTINGS, {}) });
+      }
+      throw error;
+    }
   },
 
   // ── Goals ────────────────────────────────────────────────────────
   loadGoals: async () => {
     const goals = await db.getGoals();
-    set({ goals });
+    set({ goals: goals.map(g => goalInUnit(g, displayUnit(get()))) });
   },
   saveGoal: async (goal) => {
-    await db.saveGoal(goal);
-    set((s) => ({
-      goals: s.goals.some((g) => g.id === goal.id)
-        ? s.goals.map((g) => (g.id === goal.id ? goal : g))
-        : [...s.goals, goal],
-    }));
+    const previous = get().goals.find((g) => g.id === goal.id);
+    const record = stampLocalEdit(goal, previous?.updatedAt);
+    await db.saveGoal(record);
+    set((s) => {
+      const saved = goalInUnit(record, displayUnit(s));
+      return { goals: s.goals.some((g) => g.id === saved.id)
+        ? s.goals.map((g) => (g.id === saved.id ? saved : g))
+        : [...s.goals, saved] };
+    });
   },
   deleteGoal: async (id) => {
-    recordSyncDeletion('goals', id);
     await db.deleteGoal(id);
     set((s) => ({ goals: s.goals.filter((g) => g.id !== id) }));
   },
-  syncAutoGoals: async () => {
-    const { goals, sessions, measurements } = get();
-    if (goals.length === 0) return [];
-    const { updatedGoals, changedGoals, newlyCompleted } = reconcileAutoGoals(
+  syncAutoGoals: async (source) => {
+    if (!(source ?? get()).goals.some(g => g.trackingType && g.trackingType !== 'manual')) return [];
+    // Evaluate completion against the saved targets. Display rounding must never unlock a goal.
+    const [goals, sessions, measurements] = source
+      ? [source.goals, source.sessions, source.measurements] as const
+      : await Promise.all([db.getGoals(), db.getSessions(), db.getMeasurements()]);
+    const { changedGoals, newlyCompleted } = reconcileAutoGoals(
       goals,
       sessions,
       measurements,
     );
-    if (changedGoals.length > 0) {
-      await Promise.all(changedGoals.map((g) => db.saveGoal(g)));
-      set({ goals: updatedGoals });
-    }
-    return newlyCompleted;
+    if (changedGoals.length === 0) return [];
+
+    const persisted = await Promise.all(changedGoals.map(async (goal) => {
+      const saved = await db.saveAutoGoalProgress(goal);
+      if (saved) {
+        set((state) => ({
+          goals: state.goals.map((current) => (
+            current.id === saved.id && current.updatedAt === saved.updatedAt && current.createdAt === saved.createdAt
+              ? goalInUnit(saved, displayUnit(state))
+              : current
+          )),
+        }));
+      }
+      return saved;
+    }));
+    return newlyCompleted.filter((goal) => persisted.some((saved) => saved?.id === goal.id))
+      .map(goal => goalInUnit(goal, displayUnit(get())));
   },
 
   // ── Measurements ─────────────────────────────────────────────────
   loadMeasurements: async () => {
     const measurements = await db.getMeasurements();
-    set({ measurements: measurements.sort((a, b) => a.date - b.date) });
+    set({ measurements: measurements.map(m => measurementInUnit(m, displayUnit(get()))).sort((a, b) => a.date - b.date) });
   },
-  saveMeasurement: async (m) => {
-    await db.saveMeasurement(m);
-    set((s) => ({
-      measurements: s.measurements.some((mm) => mm.id === m.id)
-        ? s.measurements.map((mm) => (mm.id === m.id ? m : mm))
-        : [...s.measurements, m].sort((a, b) => a.date - b.date),
-    }));
+  saveMeasurement: async (measurement) => {
+    const previous = get().measurements.find((m) => m.id === measurement.id);
+    const record = stampLocalEdit(measurement, previous?.updatedAt);
+    await db.saveMeasurement(record);
+    set((s) => {
+      const saved = measurementInUnit(record, displayUnit(s));
+      return { measurements: s.measurements.some((m) => m.id === saved.id)
+        ? s.measurements.map((m) => (m.id === saved.id ? saved : m))
+        : [...s.measurements, saved].sort((a, b) => a.date - b.date) };
+    });
     await get().syncAutoGoals();
   },
   deleteMeasurement: async (id) => {
-    recordSyncDeletion('measurements', id);
     await db.deleteMeasurement(id);
     set((s) => ({ measurements: s.measurements.filter((mm) => mm.id !== id) }));
   },
@@ -300,27 +374,30 @@ export const useAppStore = create<AppState>((set, get) => ({
     const customExercises = await db.getCustomExercises();
     set({ customExercises: [...customExercises].sort((a, b) => b.createdAt - a.createdAt) });
   },
-  saveCustomExercise: async (ex) => {
-    await db.saveCustomExercise(ex);
+  saveCustomExercise: async (exercise) => {
+    const previous = get().customExercises.find((c) => c.id === exercise.id);
+    const saved = stampLocalEdit(exercise, previous?.updatedAt);
+    await db.saveCustomExercise(saved);
     set((s) => ({
-      customExercises: s.customExercises.some((c) => c.id === ex.id)
-        ? s.customExercises.map((c) => (c.id === ex.id ? ex : c))
-        : [ex, ...s.customExercises].sort((a, b) => b.createdAt - a.createdAt),
+      customExercises: s.customExercises.some((c) => c.id === saved.id)
+        ? s.customExercises.map((c) => (c.id === saved.id ? saved : c))
+        : [saved, ...s.customExercises].sort((a, b) => b.createdAt - a.createdAt),
     }));
   },
   deleteCustomExercise: async (id) => {
-    recordSyncDeletion('customExercises', id);
     await db.deleteCustomExercise(id);
     set((s) => ({ customExercises: s.customExercises.filter((c) => c.id !== id) }));
   },
 
   // ── Readiness & Progress Photos ──────────────────────────────────
   saveReadinessCheckin: async (checkin) => {
-    await db.saveReadinessCheckin(checkin);
+    const previous = get().readinessCheckins.find((r) => r.id === checkin.id);
+    const saved = stampLocalEdit(checkin, previous?.updatedAt);
+    await db.saveReadinessCheckin(saved);
     set((s) => ({
-      readinessCheckins: s.readinessCheckins.some((r) => r.id === checkin.id)
-        ? s.readinessCheckins.map((r) => (r.id === checkin.id ? checkin : r))
-        : [...s.readinessCheckins, checkin].sort((a, b) => a.date - b.date),
+      readinessCheckins: s.readinessCheckins.some((r) => r.id === saved.id)
+        ? s.readinessCheckins.map((r) => (r.id === saved.id ? saved : r))
+        : [...s.readinessCheckins, saved].sort((a, b) => a.date - b.date),
     }));
   },
   deleteReadinessCheckin: async (id) => {
@@ -329,80 +406,70 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
   saveProgressPhoto: async (photo) => {
     await db.saveProgressPhoto(photo);
-    set((s) => ({
-      progressPhotos: s.progressPhotos.some((p) => p.id === photo.id)
-        ? s.progressPhotos.map((p) => (p.id === photo.id ? photo : p))
-        : [photo, ...s.progressPhotos].sort((a, b) => b.date - a.date),
-    }));
+    set((s) => ({ progressPhotosRevision: s.progressPhotosRevision + 1 }));
   },
   deleteProgressPhoto: async (id) => {
     await db.deleteProgressPhoto(id);
-    set((s) => ({ progressPhotos: s.progressPhotos.filter((p) => p.id !== id) }));
+    set((s) => ({ progressPhotosRevision: s.progressPhotosRevision + 1 }));
   },
 
   // ── Form Reviews ─────────────────────────────────────────────────
   saveFormReview: async (review) => {
-    const prunedIds = await db.saveFormReview(review);
-    const prunedSet = new Set(prunedIds);
-    set((s) => {
-      const updatedExisting = s.formReviews.map((item) => {
-        if (prunedSet.has(item.id) && item.videoBlob) {
-          const { videoBlob: _vb, videoMimeType: _mt, videoSizeBytes: _sz, ...rest } = item;
-          return rest as FormReview;
-        }
-        return item;
-      });
-      const next = updatedExisting.some((r) => r.id === review.id)
-        ? updatedExisting.map((r) => (r.id === review.id ? review : r))
-        : [review, ...updatedExisting];
-      return { formReviews: next.sort((a, b) => b.date - a.date) };
-    });
+    await db.saveFormReview(review);
+    set((s) => ({ formReviewsRevision: s.formReviewsRevision + 1 }));
   },
   assignFormReviewsToSession: async (reviewIds, sessionId) => {
     if (reviewIds.length === 0) return;
     await db.assignFormReviewsToSession(reviewIds, sessionId);
-    const idSet = new Set(reviewIds);
-    set((s) => ({
-      formReviews: s.formReviews.map((r) => (idSet.has(r.id) ? { ...r, sessionId } : r)),
-    }));
+    set((s) => ({ formReviewsRevision: s.formReviewsRevision + 1 }));
   },
   clearAllFormVideoClips: async () => {
     const cleared = await db.clearAllFormVideoClips();
     if (cleared > 0) {
-      set((s) => ({
-        formReviews: s.formReviews.map((item) => {
-          if (!item.videoBlob) return item;
-          const { videoBlob: _vb, videoMimeType: _mt, videoSizeBytes: _sz, ...rest } = item;
-          return rest as FormReview;
-        }),
-      }));
+      set((s) => ({ formReviewsRevision: s.formReviewsRevision + 1 }));
     }
     return cleared;
   },
   deleteFormReview: async (id) => {
     await db.deleteFormReview(id);
-    set((s) => ({ formReviews: s.formReviews.filter((r) => r.id !== id) }));
+    set((s) => ({ formReviewsRevision: s.formReviewsRevision + 1 }));
   },
 
   // ── Fuel & Cardio ────────────────────────────────────────────────
   saveDailyFuelLog: async (log) => {
+    const previous = get().dailyFuelLogs.find((f) => f.dateKey === log.dateKey);
+    const updated = stampLocalEdit(log, previous?.updatedAt);
     set((s) => ({
-      dailyFuelLogs: s.dailyFuelLogs.some((f) => f.dateKey === log.dateKey)
-        ? s.dailyFuelLogs.map((f) => (f.dateKey === log.dateKey ? log : f))
-        : [log, ...s.dailyFuelLogs].sort((a, b) => b.date - a.date),
+      dailyFuelLogs: s.dailyFuelLogs.some((f) => f.dateKey === updated.dateKey)
+        ? s.dailyFuelLogs.map((f) => (f.dateKey === updated.dateKey ? updated : f))
+        : [updated, ...s.dailyFuelLogs].sort((a, b) => b.date - a.date),
     }));
-    await db.saveDailyFuelLog(log);
+    try {
+      await db.saveDailyFuelLog(updated);
+    } catch (error) {
+      const persistedLogs = await db.getDailyFuelLogs().catch(() => undefined);
+      const persisted = persistedLogs ? persistedLogs.find((f) => f.dateKey === updated.dateKey) : previous;
+      if (get().dailyFuelLogs.includes(updated)) {
+        set((state) => ({
+          dailyFuelLogs: persisted
+            ? state.dailyFuelLogs.map((log) => (log === updated ? persisted : log))
+            : state.dailyFuelLogs.filter((log) => log !== updated),
+        }));
+      }
+      throw error;
+    }
   },
   saveCardioLog: async (log) => {
-    await db.saveCardioLog(log);
+    const previous = get().cardioLogs.find((c) => c.id === log.id);
+    const saved = stampLocalEdit(log, previous?.updatedAt);
+    await db.saveCardioLog(saved);
     set((s) => ({
-      cardioLogs: s.cardioLogs.some((c) => c.id === log.id)
-        ? s.cardioLogs.map((c) => (c.id === log.id ? log : c))
-        : [log, ...s.cardioLogs].sort((a, b) => b.date - a.date),
+      cardioLogs: s.cardioLogs.some((c) => c.id === saved.id)
+        ? s.cardioLogs.map((c) => (c.id === saved.id ? saved : c))
+        : [saved, ...s.cardioLogs].sort((a, b) => b.date - a.date),
     }));
   },
   deleteCardioLog: async (id) => {
-    recordSyncDeletion('cardioLogs', id);
     await db.deleteCardioLog(id);
     set((s) => ({ cardioLogs: s.cardioLogs.filter((c) => c.id !== id) }));
   },

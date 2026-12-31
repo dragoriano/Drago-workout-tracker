@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Set } from '../types/index.ts';
+import type { GymProfile, Set } from '../types/index.ts';
 import { DEFAULT_BARBELL_WEIGHT, DEFAULT_PLATES } from './strength.ts';
 import {
   applyWarmupSets,
@@ -236,5 +236,71 @@ describe('stepSetWeight & stepSetReps', () => {
     assert.equal(stepSetReps(0, -1), 0);
     assert.equal(stepSetReps(7.6, 1), 9);
     assert.equal(stepSetReps(Number.NaN, -1), 0);
+  });
+});
+
+describe('gym-aware warmups', () => {
+  it('uses the gym bar offset and zero base for plate-loaded machines', () => {
+    const gym: GymProfile = {
+      id: 'g1',
+      name: 'Main Gym',
+      equipmentPreset: 'full_gym',
+      barbellWeight: 15,
+      availablePlates: [5],
+      dumbbellRange: { min: 2, max: 40, step: 2 },
+      cableRange: { min: 5, max: 80, step: 5 },
+      machineRange: { min: 5, max: 120, step: 5 },
+    };
+    const options = { barbellWeight: 20, availablePlates: DEFAULT_PLATES.kg, unit: 'kg' as const, gym };
+    const warmup = (workingWeight: number, exerciseName: string) =>
+      generateWarmupSets(workingWeight, { ...options, exerciseName }).map((set) => set.weight);
+    assert.deepEqual(warmup(45, 'Bench Press'), [15, 25, 35]);
+    assert.deepEqual(warmup(15, 'Bench Press'), []);
+    assert.deepEqual(warmup(40, 'Leg Press'), [20, 30]);
+
+    const cable = generateWarmupSets(60, {
+      ...options,
+      exerciseName: 'Belt Squat',
+      explicitEquipment: 'Cable',
+      gym: { ...gym, cableRange: { min: 5, max: 80, step: 7 } },
+    });
+    assert.deepEqual(cable.map((set) => set.weight), [26, 33, 47]);
+  });
+
+  it('snaps dumbbell and cable warmups to active gym inventory without barbell floor', () => {
+    const gym = {
+      id: 'g1',
+      name: 'Main Gym',
+      equipmentPreset: 'full_gym' as const,
+      barbellWeight: 20,
+      availablePlates: [25, 20, 15, 10, 5, 2.5, 1.25],
+      dumbbellRange: { min: 1, max: 50, step: 2, splitBelow: 10, lightStep: 1 },
+      cableRange: { min: 2.5, max: 80, step: 2.5, addOnStep: 0 },
+      machineRange: { min: 5, max: 120, step: 5, addOnStep: 0 },
+    };
+
+    const dbWarmups = generateWarmupSets(20, {
+      barbellWeight: 20,
+      availablePlates: gym.availablePlates,
+      unit: 'kg',
+      exerciseName: 'Dumbbell Incline Press',
+      gym,
+    });
+    assert.deepEqual(
+      dbWarmups.map((s) => s.weight),
+      [8, 12, 16],
+    );
+
+    const cableWarmups = generateWarmupSets(30, {
+      barbellWeight: 20,
+      availablePlates: gym.availablePlates,
+      unit: 'kg',
+      exerciseName: 'Cable Lat Pulldown',
+      gym,
+    });
+    assert.deepEqual(
+      cableWarmups.map((s) => s.weight),
+      [12.5, 17.5, 25],
+    );
   });
 });

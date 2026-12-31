@@ -1,4 +1,4 @@
-import { openDB, DBSchema, IDBPDatabase } from 'idb';
+import { openDB, DBSchema, IDBPDatabase, IDBPObjectStore } from 'idb';
 import {
   Analytics,
   AppSettings,
@@ -13,6 +13,17 @@ import {
   WorkoutProgram,
   WorkoutSession,
 } from '../types';
+import { nextEditTimestamp } from '../utils/editTimestamp';
+import {
+  makeTombstoneKey,
+  mergeBackupPayloads,
+  type SyncBackupPayload,
+  type SyncStoreName,
+  type SyncTombstoneMap,
+} from '../utils/syncMerge';
+import { getDatabaseName } from './accountScope';
+import { parseWeightUnit } from '../utils/workoutUnits';
+import { compactSession } from '../utils/workoutHistory';
 
 interface WorkoutDB extends DBSchema {
   programs: {
@@ -87,10 +98,27 @@ interface WorkoutDB extends DBSchema {
       'by-date': number;
     };
   };
+  syncMetadata: {
+    key: string;
+    value: SyncTombstoneMap;
+  };
 }
 
-const DB_NAME = 'dragoriano-workout-tracker';
-const DB_VERSION = 7;
+const DB_VERSION = 10;
+export const TOMBSTONES_KEY = 'tombstones';
+const SYNC_STORES = [
+  'programs',
+  'sessions',
+  'goals',
+  'measurements',
+  'customExercises',
+  'readinessCheckins',
+  'dailyFuelLogs',
+  'cardioLogs',
+  'settings',
+  'analytics',
+  'syncMetadata',
+] as const;
 export const MAX_STORED_FORM_VIDEO_CLIPS = 15;
 
 export function getVideoClipIdsToPrune(
@@ -108,7 +136,7 @@ let dbPromise: Promise<IDBPDatabase<WorkoutDB>> | undefined;
 
 export const initDB = () => {
   if (!dbPromise) {
-    dbPromise = openDB<WorkoutDB>(DB_NAME, DB_VERSION, {
+    dbPromise = openDB<WorkoutDB>(getDatabaseName(), DB_VERSION, {
       upgrade(db, oldVersion, _newVersion, transaction) {
         // Version 1-3 migrations
         if (!db.objectStoreNames.contains('programs')) {
@@ -180,6 +208,35 @@ export const initDB = () => {
           const cardioStore = db.createObjectStore('cardioLogs', { keyPath: 'id' });
           cardioStore.createIndex('by-date', 'date');
         }
+
+        if (!db.objectStoreNames.contains('syncMetadata')) {
+          db.createObjectStore('syncMetadata');
+        }
+
+        if (oldVersion > 0 && oldVersion < 10) {
+          // Preserve edit timestamps and set data. Use one cursor pass for either upgrade.
+          void (async () => {
+            const unit = parseWeightUnit((await transaction.objectStore('settings').get('user'))?.weightUnit) ?? 'kg';
+            if (oldVersion < 9) {
+              let program = await transaction.objectStore('programs').openCursor();
+              while (program) {
+                if (!program.value.weightUnit) await program.update({ ...program.value, weightUnit: unit });
+                program = await program.continue();
+              }
+            }
+            let cursor = await transaction.objectStore('sessions').openCursor();
+            while (cursor) {
+              const row = cursor.value;
+              const compact = compactSession(row);
+              if (!row.weightUnit || compact !== row) {
+                await cursor.update({ ...compact, weightUnit: row.weightUnit ?? unit });
+              }
+              cursor = await cursor.continue();
+            }
+          })().catch(() => {
+            try { transaction.abort(); } catch { /* already aborted by IndexedDB */ }
+          });
+        }
       },
     });
   }
@@ -196,6 +253,90 @@ export const closeDB = async () => {
 };
 
 export const db = {
+  async mergeCloudBackup(
+    remote: SyncBackupPayload | null,
+    legacyTombstones?: SyncTombstoneMap,
+  ): Promise<SyncBackupPayload> {
+    const database = await initDB();
+    const tx = database.transaction(SYNC_STORES, 'readwrite');
+
+    return commitTransaction(tx, async () => {
+      const programs = tx.objectStore('programs');
+      const sessions = tx.objectStore('sessions');
+      const goals = tx.objectStore('goals');
+      const measurements = tx.objectStore('measurements');
+      const exercises = tx.objectStore('customExercises');
+      const checkins = tx.objectStore('readinessCheckins');
+      const fuel = tx.objectStore('dailyFuelLogs');
+      const cardio = tx.objectStore('cardioLogs');
+      const settings = tx.objectStore('settings');
+      const analytics = tx.objectStore('analytics');
+      const metadata = tx.objectStore('syncMetadata');
+      const [
+        localPrograms,
+        localSessions,
+        localGoals,
+        localMeasurements,
+        localExercises,
+        localCheckins,
+        localFuel,
+        localCardio,
+        localSettings,
+        localAnalytics,
+        tombstones,
+      ] = await Promise.all([
+        programs.getAll().then((records) => records.map(normalizeProgram)),
+        sessions.getAll().then((records) => records.map(normalizeSession)),
+        goals.getAll(),
+        measurements.getAll(),
+        exercises.getAll(),
+        checkins.getAll(),
+        fuel.getAll(),
+        cardio.getAll(),
+        settings.get('user'),
+        analytics.get('main'),
+        metadata.get(TOMBSTONES_KEY),
+      ]);
+
+      const remoteUnit = parseWeightUnit(remote?.settings?.weightUnit) ?? 'kg';
+      const merged = mergeBackupPayloads({
+        programs: localPrograms,
+        sessions: localSessions,
+        goals: localGoals,
+        measurements: localMeasurements,
+        customExercises: localExercises,
+        readinessCheckins: localCheckins,
+        dailyFuelLogs: localFuel,
+        cardioLogs: localCardio,
+        settings: localSettings,
+        analytics: localAnalytics,
+        tombstones,
+      }, remote && {
+        ...remote,
+        programs: remote.programs?.map(p => p.weightUnit ? p : { ...p, weightUnit: remoteUnit }),
+        sessions: remote.sessions?.map(s => compactSession(s.weightUnit ? s : { ...s, weightUnit: remoteUnit })),
+      }, legacyTombstones);
+
+      await metadata.put(merged.tombstones ?? {}, TOMBSTONES_KEY);
+      if (merged.settings && merged.settings !== localSettings) {
+        await settings.put(merged.settings, 'user');
+      }
+      if (merged.analytics && merged.analytics !== localAnalytics) {
+        await analytics.put(merged.analytics, 'main');
+      }
+      await Promise.all([
+        reconcileRecords(programs, localPrograms, merged.programs, (record) => record.id, normalizeProgram),
+        reconcileRecords(sessions, localSessions, merged.sessions, (record) => record.id, normalizeSession),
+        reconcileRecords(goals, localGoals, merged.goals, (record) => record.id),
+        reconcileRecords(measurements, localMeasurements, merged.measurements, (record) => record.id),
+        reconcileRecords(exercises, localExercises, merged.customExercises, (record) => record.id),
+        reconcileRecords(checkins, localCheckins, merged.readinessCheckins, (record) => record.id),
+        reconcileRecords(fuel, localFuel, merged.dailyFuelLogs, (record) => record.dateKey),
+        reconcileRecords(cardio, localCardio, merged.cardioLogs, (record) => record.id),
+      ]);
+      return merged;
+    });
+  },
   async getPrograms() {
     const db = await initDB();
     const programs = await db.getAll('programs');
@@ -207,41 +348,61 @@ export const db = {
     return program ? normalizeProgram(program) : undefined;
   },
   async saveProgram(program: WorkoutProgram) {
+    const normalized = normalizeProgram(program);
     const db = await initDB();
-    await db.put('programs', normalizeProgram(program));
+    await db.put('programs', normalized);
+    return normalized;
   },
   async deleteProgram(id: string) {
-    const db = await initDB();
-    await db.delete('programs', id);
+    await deleteSyncRecord('programs', id);
   },
   
   async getSessions() {
     const db = await initDB();
     const sessions = await db.getAll('sessions');
-    return sessions.map(s => ({
-      ...s,
-      exercisesSnapshot: s.exercisesSnapshot?.map(normalizeExercise)
-    }));
+    return sessions.map(normalizeSession);
   },
   async getSession(id: string) {
     const db = await initDB();
     const session = await db.get('sessions', id);
-    if (session) {
-      session.exercisesSnapshot = session.exercisesSnapshot?.map(normalizeExercise);
-    }
-    return session;
+    return session ? normalizeSession(session) : undefined;
   },
   async saveSession(session: WorkoutSession) {
+    const normalized = normalizeSession(session);
     const db = await initDB();
-    const sessionToSave = { ...session };
-    if (sessionToSave.exercisesSnapshot) {
-      sessionToSave.exercisesSnapshot = sessionToSave.exercisesSnapshot.map(normalizeExercise);
+    await db.put('sessions', normalized);
+    return normalized;
+  },
+  async finishWorkout(session: WorkoutSession, program: WorkoutProgram | undefined, reviewIds: string[]) {
+    const normalizedSession = normalizeSession(session);
+    const normalizedProgram = program ? normalizeProgram(program) : undefined;
+    const database = await initDB();
+    const tx = database.transaction(['sessions', 'programs', 'formReviews'], 'readwrite');
+    const done = tx.done;
+    // Keep the transaction rejection handled while awaiting individual requests.
+    void done.catch(() => undefined);
+
+    try {
+      await tx.objectStore('sessions').put(normalizedSession);
+      if (normalizedProgram) {
+        await tx.objectStore('programs').put(normalizedProgram);
+      }
+      const assignedReviewIds = await assignReviews(tx.objectStore('formReviews'), reviewIds, session.id);
+      await done;
+      return { session: normalizedSession, program: normalizedProgram, assignedReviewIds };
+    } catch (error) {
+      // A synchronous request error leaves the transaction active.
+      try {
+        tx.abort();
+      } catch {
+        // IndexedDB may have already aborted it.
+      }
+      await done.catch(() => undefined);
+      throw error;
     }
-    await db.put('sessions', sessionToSave);
   },
   async deleteSession(id: string) {
-    const db = await initDB();
-    await db.delete('sessions', id);
+    await deleteSyncRecord('sessions', id);
   },
 
   async getAnalytics() {
@@ -270,9 +431,24 @@ export const db = {
     const db = await initDB();
     await db.put('goals', goal);
   },
+  async saveAutoGoalProgress(goal: Goal): Promise<Goal | undefined> {
+    const database = await initDB();
+    const tx = database.transaction('goals', 'readwrite');
+    return commitTransaction(tx, async () => {
+      const current = await tx.store.get(goal.id);
+      if (!current || current.updatedAt !== goal.updatedAt || current.createdAt !== goal.createdAt) return undefined;
+      if (current.unit !== goal.unit) return undefined;
+      const updated = {
+        ...current,
+        currentValue: goal.currentValue,
+        completed: current.completed || goal.completed,
+      };
+      await tx.store.put(updated);
+      return updated;
+    });
+  },
   async deleteGoal(id: string) {
-    const db = await initDB();
-    await db.delete('goals', id);
+    await deleteSyncRecord('goals', id);
   },
 
   async getMeasurements() {
@@ -284,8 +460,7 @@ export const db = {
     await db.put('measurements', measurement);
   },
   async deleteMeasurement(id: string) {
-    const db = await initDB();
-    await db.delete('measurements', id);
+    await deleteSyncRecord('measurements', id);
   },
 
   async getCustomExercises() {
@@ -297,8 +472,7 @@ export const db = {
     await db.put('customExercises', exercise);
   },
   async deleteCustomExercise(id: string) {
-    const db = await initDB();
-    await db.delete('customExercises', id);
+    await deleteSyncRecord('customExercises', id);
   },
 
   async getReadinessCheckins() {
@@ -310,13 +484,13 @@ export const db = {
     await db.put('readinessCheckins', checkin);
   },
   async deleteReadinessCheckin(id: string) {
-    const db = await initDB();
-    await db.delete('readinessCheckins', id);
+    await deleteSyncRecord('readinessCheckins', id);
   },
 
   async getProgressPhotos() {
     const db = await initDB();
-    return db.getAll('progressPhotos');
+    const photos = await db.getAll('progressPhotos');
+    return photos.sort((a, b) => b.date - a.date);
   },
   async saveProgressPhoto(photo: ProgressPhoto) {
     const db = await initDB();
@@ -336,55 +510,76 @@ export const db = {
     const db = await initDB();
     return db.get('formReviews', id);
   },
-  async getFormReviewsBySession(sessionId: string): Promise<FormReview[]> {
+  async getFormReviewsBySession(sessionId: string, linkedReviewIds: string[] = []): Promise<FormReview[]> {
     const db = await initDB();
-    const list = await db.getAllFromIndex('formReviews', 'by-session', sessionId);
-    return list.sort((a, b) => b.date - a.date);
+    const tx = db.transaction('formReviews');
+    return commitTransaction(tx, async () => {
+      const list = await tx.store.index('by-session').getAll(sessionId);
+      const found = new Set(list.map((review) => review.id));
+      const missingIds = [...new Set(linkedReviewIds)].filter((id) => !found.has(id));
+      // Legacy sessions can still reference a review through a saved set.
+      const linked = await Promise.all(missingIds.map((id) => tx.store.get(id)));
+      for (const review of linked) {
+        if (review) list.push(review);
+      }
+      return list.sort((a, b) => b.date - a.date);
+    });
+  },
+  async getFormReviewStorageStats() {
+    const db = await initDB();
+    const tx = db.transaction('formReviews');
+    return commitTransaction(tx, async () => {
+      const stats = { reviewCount: 0, clipCount: 0, totalBytes: 0 };
+      for (let cursor = await tx.store.openCursor(); cursor; cursor = await cursor.continue()) {
+        const { videoBlob, videoSizeBytes } = cursor.value;
+        stats.reviewCount++;
+        if (videoBlob) {
+          stats.clipCount++;
+          stats.totalBytes += videoSizeBytes ?? videoBlob.size;
+        }
+      }
+      return stats;
+    });
   },
   async saveFormReview(review: FormReview): Promise<string[]> {
     const db = await initDB();
-    await db.put('formReviews', review);
-    const all = await db.getAll('formReviews');
-    const toPrune = getVideoClipIdsToPrune(all, MAX_STORED_FORM_VIDEO_CLIPS);
-    if (toPrune.length > 0) {
-      const tx = db.transaction('formReviews', 'readwrite');
+    const tx = db.transaction('formReviews', 'readwrite');
+    return commitTransaction(tx, async () => {
+      await tx.store.put(review);
+      const clips: Pick<FormReview, 'id' | 'date' | 'videoBlob'>[] = [];
+      for (let cursor = await tx.store.openCursor(); cursor; cursor = await cursor.continue()) {
+        const { id, date, videoBlob } = cursor.value;
+        if (videoBlob) clips.push({ id, date, videoBlob });
+      }
+      const toPrune = getVideoClipIdsToPrune(clips);
       for (const pruneId of toPrune) {
         const existing = await tx.store.get(pruneId);
-        if (existing && existing.videoBlob) {
-          const { videoBlob: _vb, videoMimeType: _mt, videoSizeBytes: _sz, ...rest } = existing;
-          await tx.store.put(rest as FormReview);
-        }
+        if (existing) await tx.store.put(stripFormVideo(existing));
       }
-      await tx.done;
-    }
-    return toPrune;
+      return toPrune;
+    });
   },
   async assignFormReviewsToSession(reviewIds: string[], sessionId: string) {
     if (reviewIds.length === 0) return;
     const db = await initDB();
     const tx = db.transaction('formReviews', 'readwrite');
-    for (const id of reviewIds) {
-      const existing = await tx.store.get(id);
-      if (existing) {
-        await tx.store.put({ ...existing, sessionId });
-      }
-    }
+    await assignReviews(tx.store, reviewIds, sessionId);
     await tx.done;
   },
   async clearAllFormVideoClips(): Promise<number> {
     const db = await initDB();
-    const all = await db.getAll('formReviews');
-    let cleared = 0;
     const tx = db.transaction('formReviews', 'readwrite');
-    for (const item of all) {
-      if (item.videoBlob) {
-        const { videoBlob: _vb, videoMimeType: _mt, videoSizeBytes: _sz, ...rest } = item;
-        await tx.store.put(rest as FormReview);
-        cleared++;
+    return commitTransaction(tx, async () => {
+      let cleared = 0;
+      for (let cursor = await tx.store.openCursor(); cursor; cursor = await cursor.continue()) {
+        const review = cursor.value;
+        if (review.videoBlob) {
+          await cursor.update(stripFormVideo(review));
+          cleared++;
+        }
       }
-    }
-    await tx.done;
-    return cleared;
+      return cleared;
+    });
   },
   async deleteFormReview(id: string) {
     const db = await initDB();
@@ -401,8 +596,7 @@ export const db = {
     await db.put('dailyFuelLogs', log);
   },
   async deleteDailyFuelLog(dateKey: string) {
-    const db = await initDB();
-    await db.delete('dailyFuelLogs', dateKey);
+    await deleteSyncRecord('dailyFuelLogs', dateKey);
   },
 
   async getCardioLogs(): Promise<CardioLog[]> {
@@ -415,16 +609,76 @@ export const db = {
     await db.put('cardioLogs', log);
   },
   async deleteCardioLog(id: string) {
-    const db = await initDB();
-    await db.delete('cardioLogs', id);
+    await deleteSyncRecord('cardioLogs', id);
   },
 
   async clearAll() {
     await closeDB();
     const { deleteDB } = await import('idb');
-    await deleteDB(DB_NAME);
+    await deleteDB(getDatabaseName());
   }
 };
+
+function stripFormVideo(review: FormReview): FormReview {
+  const { videoBlob, videoMimeType, videoSizeBytes, ...rest } = review;
+  return rest;
+}
+
+async function deleteSyncRecord(storeName: SyncStoreName, key: string): Promise<void> {
+  const requestedAt = nextEditTimestamp();
+  const database = await initDB();
+  const tx = database.transaction([storeName, 'syncMetadata'], 'readwrite');
+
+  await commitTransaction(tx, async () => {
+    const metadata = tx.objectStore('syncMetadata');
+    const store = tx.objectStore(storeName);
+    const [storedTombstones, record] = await Promise.all([metadata.get(TOMBSTONES_KEY), store.get(key)]);
+    const tombstones = storedTombstones ?? {};
+    const tombstoneKey = makeTombstoneKey(storeName, key);
+    const legacyTimestamp = record && ('date' in record ? record.date : record.createdAt);
+    const previousTimestamp = Math.max(tombstones[tombstoneKey] ?? 0, record?.updatedAt ?? legacyTimestamp ?? 0);
+    tombstones[tombstoneKey] = previousTimestamp > requestedAt ? nextEditTimestamp(previousTimestamp) : requestedAt;
+    await metadata.put(tombstones, TOMBSTONES_KEY);
+    await store.delete(key);
+  });
+}
+
+async function reconcileRecords<T>(
+  store: { put(record: T): Promise<string>; delete(key: string): Promise<void> },
+  localRecords: T[],
+  mergedRecords: T[] | undefined,
+  getKey: (record: T) => string,
+  normalize: (record: T) => T = (record) => record,
+): Promise<void> {
+  const remaining = new Map(localRecords.map((record) => [getKey(record), record]));
+  for (const record of mergedRecords ?? []) {
+    const key = getKey(record);
+    if (remaining.get(key) !== record) await store.put(normalize(record));
+    remaining.delete(key);
+  }
+  for (const key of remaining.keys()) await store.delete(key);
+}
+
+export async function commitTransaction<T>(
+  tx: { done: Promise<void>; abort(): void },
+  run: () => Promise<T>,
+): Promise<T> {
+  const done = tx.done;
+  void done.catch(() => undefined);
+  try {
+    const result = await run();
+    await done;
+    return result;
+  } catch (error) {
+    try {
+      tx.abort();
+    } catch {
+      // A failed IndexedDB request may have already aborted the transaction.
+    }
+    await done.catch(() => undefined);
+    throw error;
+  }
+}
 
 function normalizeExercise(ex: any): any {
   if (!ex) return ex;
@@ -437,7 +691,31 @@ function normalizeExercise(ex: any): any {
   return { ...ex, muscleGroup };
 }
 
-function normalizeProgram(p: WorkoutProgram): WorkoutProgram {
+export function normalizeSession(session: WorkoutSession): WorkoutSession {
+  const normalized = { ...session };
+  if (normalized.exercisesSnapshot) {
+    normalized.exercisesSnapshot = normalized.exercisesSnapshot.map(normalizeExercise);
+  }
+  return compactSession(normalized);
+}
+
+async function assignReviews(
+  store: Pick<IDBPObjectStore<WorkoutDB, ['formReviews'], 'formReviews', 'readwrite'>, 'get' | 'put'>,
+  reviewIds: string[],
+  sessionId: string,
+): Promise<Set<string>> {
+  const assignedIds = new Set<string>();
+  for (const id of new Set(reviewIds)) {
+    const existing = await store.get(id);
+    if (existing) {
+      await store.put({ ...existing, sessionId });
+      assignedIds.add(id);
+    }
+  }
+  return assignedIds;
+}
+
+export function normalizeProgram(p: WorkoutProgram): WorkoutProgram {
   return {
     ...p,
     days: p.days.map(d => ({

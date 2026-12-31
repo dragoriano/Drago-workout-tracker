@@ -1,112 +1,28 @@
-import { supabase } from '../supabase/supabaseClient';
+import { getSavedUser, supabase } from '../supabase/supabaseClient';
+import { currentUser } from './savedSession';
 import { db } from './db';
-import {
-  makeTombstoneKey,
-  mergeBackupPayloads,
-  pruneSyncTombstones,
-  type SyncBackupPayload,
-  type SyncStoreName,
-  type SyncTombstoneMap,
-} from '../utils/syncMerge';
+import { getAccountId, profileStorage } from './accountScope';
+import type { SyncTombstoneMap } from '../utils/syncMerge';
+import { syncProfile } from './syncProtocol';
 
 const TOMBSTONES_STORAGE_KEY = 'dragoriano_sync_tombstones';
 const LAST_SYNC_STORAGE_KEY = 'dragoriano_last_sync_at';
 
-export function readSyncTombstones(): SyncTombstoneMap {
+function legacyDeletions(): SyncTombstoneMap {
   try {
-    const raw = localStorage.getItem(TOMBSTONES_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as SyncTombstoneMap;
-    const pruned = pruneSyncTombstones(parsed);
-    if (Object.keys(pruned).length !== Object.keys(parsed).length) {
-      localStorage.setItem(TOMBSTONES_STORAGE_KEY, JSON.stringify(pruned));
-    }
-    return pruned;
+    return JSON.parse(profileStorage().getItem(TOMBSTONES_STORAGE_KEY) || '{}') ?? {};
   } catch {
     return {};
   }
 }
 
-export function recordSyncDeletion(store: SyncStoreName, id: string): void {
-  if (!id) return;
-  try {
-    const current = readSyncTombstones();
-    current[makeTombstoneKey(store, id)] = Date.now();
-    localStorage.setItem(TOMBSTONES_STORAGE_KEY, JSON.stringify(pruneSyncTombstones(current)));
-  } catch {
-    // ignore storage quota errors
-  }
-}
-
 export function getLastSyncedAt(): number | null {
   try {
-    const raw = localStorage.getItem(LAST_SYNC_STORAGE_KEY);
-    if (!raw) return null;
-    const n = Number(raw);
+    const n = Number(profileStorage().getItem(LAST_SYNC_STORAGE_KEY));
     return Number.isFinite(n) && n > 0 ? n : null;
   } catch {
     return null;
   }
-}
-
-function recordLastSyncedNow(): void {
-  try {
-    localStorage.setItem(LAST_SYNC_STORAGE_KEY, String(Date.now()));
-  } catch {
-    // ignore storage errors
-  }
-}
-
-async function readLocalBackupPayload(): Promise<SyncBackupPayload> {
-  const [
-    programs,
-    sessions,
-    goals,
-    measurements,
-    customExercises,
-    readinessCheckins,
-    dailyFuelLogs,
-    cardioLogs,
-    settings,
-    analytics,
-  ] = await Promise.all([
-    db.getPrograms(),
-    db.getSessions(),
-    db.getGoals(),
-    db.getMeasurements(),
-    db.getCustomExercises(),
-    db.getReadinessCheckins(),
-    db.getDailyFuelLogs(),
-    db.getCardioLogs(),
-    db.getSettings(),
-    db.getAnalytics(),
-  ]);
-
-  return {
-    programs,
-    sessions,
-    goals,
-    measurements,
-    customExercises,
-    readinessCheckins,
-    dailyFuelLogs,
-    cardioLogs,
-    settings: settings || undefined,
-    analytics: analytics || undefined,
-  };
-}
-
-async function applyMergedPayloadLocally(merged: SyncBackupPayload): Promise<void> {
-  for (const p of merged.programs || []) await db.saveProgram(p);
-  for (const s of merged.sessions || []) await db.saveSession(s);
-  for (const g of merged.goals || []) await db.saveGoal(g);
-  for (const m of merged.measurements || []) await db.saveMeasurement(m);
-  for (const ce of merged.customExercises || []) await db.saveCustomExercise(ce);
-  for (const rc of merged.readinessCheckins || []) await db.saveReadinessCheckin(rc);
-  for (const df of merged.dailyFuelLogs || []) await db.saveDailyFuelLog(df);
-  for (const cl of merged.cardioLogs || []) await db.saveCardioLog(cl);
-  if (merged.settings) await db.saveSettings(merged.settings);
-  if (merged.analytics) await db.saveAnalytics(merged.analytics);
 }
 
 // ── Auth helpers ───────────────────────────────────────────────────
@@ -133,62 +49,65 @@ export function onAuthChange(cb: (user: any) => void) {
     cb(null);
     return () => {};
   }
+  // Supabase can spend a long time retrying offline before its first event.
+  cb(getSavedUser());
   const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-    cb(session?.user ?? null);
+    cb(currentUser(session, getSavedUser));
   });
   return () => subscription.unsubscribe();
 }
 
-// ── Push: merge local ↔ remote, persist remote additions locally & upsert ──
-export async function pushToSupabase(uid: string): Promise<void> {
-  if (!supabase) throw new Error('Cloud sync is not configured for this build.');
-
-  let remoteBackup: SyncBackupPayload | null = null;
-  const { data: remoteRow, error: fetchError } = await supabase
-    .from('user_backups')
-    .select('data')
-    .eq('user_id', uid)
-    .maybeSingle();
-  if (fetchError && fetchError.code !== 'PGRST116') throw fetchError;
-  if (remoteRow?.data) {
-    remoteBackup = remoteRow.data as SyncBackupPayload;
+async function synchronize(uid: string, upload: boolean): Promise<boolean> {
+  const client = supabase;
+  if (!client) throw new Error('Cloud sync is not configured for this build.');
+  const synced = await syncProfile(uid, getAccountId(), upload, {
+    async account() {
+      const { data, error } = await client.auth.getSession();
+      if (error) throw error;
+      return data.session?.user.id ?? null;
+    },
+    async read() {
+      const { data, error } = await client.from('user_backups')
+        .select('data, updated_at').eq('user_id', uid).maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+    async merge(remote) {
+      const merged = await db.mergeCloudBackup(remote, legacyDeletions());
+      try { profileStorage().removeItem(TOMBSTONES_STORAGE_KEY); } catch { /* already in IndexedDB */ }
+      window.dispatchEvent(new Event('workout-profile-merged'));
+      return merged;
+    },
+    async write(previous, data, updated_at) {
+      if (!previous) {
+        const { error } = await client.from('user_backups').insert({ user_id: uid, data, updated_at });
+        if (error?.code === '23505') return false;
+        if (error) throw error;
+        return true;
+      }
+      const request = client.from('user_backups').update({ data, updated_at }).eq('user_id', uid);
+      const conditional = previous.updated_at === null
+        ? request.is('updated_at', null)
+        : request.eq('updated_at', previous.updated_at);
+      const result = await conditional.select('user_id').maybeSingle();
+      if (result.error) throw result.error;
+      return Boolean(result.data);
+    },
+  });
+  if (synced) {
+    try { profileStorage().setItem(LAST_SYNC_STORAGE_KEY, String(Date.now())); } catch { /* optional */ }
+    window.dispatchEvent(new Event('workout-profile-synced'));
   }
-
-  const localPayload = await readLocalBackupPayload();
-  const merged = mergeBackupPayloads(localPayload, remoteBackup, readSyncTombstones());
-
-  await applyMergedPayloadLocally(merged);
-
-  const { error } = await supabase
-    .from('user_backups')
-    .upsert({
-      user_id: uid,
-      data: merged,
-      updated_at: new Date().toISOString(),
-    });
-
-  if (error) throw error;
-  recordLastSyncedNow();
+  return synced;
 }
 
-// ── Pull: Supabase → merge into local DB ───────────────────────────
-export async function pullFromSupabase(uid: string): Promise<void> {
-  if (!supabase) throw new Error('Cloud sync is not configured for this build.');
-  const { data, error } = await supabase
-    .from('user_backups')
-    .select('data')
-    .eq('user_id', uid)
-    .single();
-
-  if (error) {
-    if (error.code === 'PGRST116') return; // No data found
-    throw error;
-  }
-
-  const remoteBackup = data.data as SyncBackupPayload;
-  const localPayload = await readLocalBackupPayload();
-  const merged = mergeBackupPayloads(localPayload, remoteBackup, readSyncTombstones());
-
-  await applyMergedPayloadLocally(merged);
-  recordLastSyncedNow();
+// Serialize sync attempts from startup, connectivity events, manual actions and workout saves.
+let queue = Promise.resolve();
+function enqueue(uid: string, upload: boolean) {
+  const task = queue.then(() => synchronize(uid, upload));
+  queue = task.then(() => undefined, () => undefined);
+  return task;
 }
+
+export const pushToSupabase = (uid: string) => enqueue(uid, true);
+export const pullFromSupabase = (uid: string) => enqueue(uid, false);

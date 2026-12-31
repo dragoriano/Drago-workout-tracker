@@ -32,6 +32,19 @@ function makeExercise(overrides: Partial<Exercise> = {}): Exercise {
 }
 
 describe('evaluateLiveSetPR & computeExerciseHistoricalBenchmarks', () => {
+  it('shares history across working sets while respecting records set earlier in the workout', () => {
+    const exercise = makeExercise({
+      history: [{ sessionId: 'old', date: 1, sets: [makeSet({ id: 'old', weight: 80, reps: 5 })] }],
+      sets: [90, 85, 95].map((weight, index) => makeSet({ id: String(index), weight, reps: 5 })),
+    });
+    const benchmarks = computeExerciseHistoricalBenchmarks(exercise);
+    const hits = getExerciseLivePRSetMap(exercise, 'kg', benchmarks);
+    assert.deepEqual([...hits.keys()], ['0', '2']);
+    assert.equal(hits.get('2')?.deltaLabel, '+5 kg');
+    assert.deepEqual(hits, getExerciseLivePRSetMap(exercise, 'kg'));
+    assert.equal(benchmarks.bestWeight, 80);
+  });
+
   it('returns null when history is empty, set is incomplete, or set is warmup', () => {
     const noHistory = makeExercise({
       sets: [makeSet({ id: 's1', weight: 100, reps: 5, completed: true })],

@@ -65,6 +65,18 @@ const SAMPLE_PROGRAM: WorkoutProgram = {
 };
 
 describe('programShare encode/decode roundtrip', () => {
+  it('keeps original load units and custom equipment through a QR import', async () => {
+    const original = structuredClone(SAMPLE_PROGRAM);
+    original.weightUnit = 'lbs';
+    original.days[0].exercises[0].equipment = 'Bodyweight';
+    const { code } = await encodeProgramShareCode(original);
+    const { programs } = await decodeProgramSharePayload(code);
+    const imported = prepareImportedProgram(programs[0]);
+    assert.equal(imported.weightUnit, 'lbs');
+    assert.equal(imported.days[0].exercises[0].equipment, 'Bodyweight');
+    assert.equal(imported.days[0].exercises[0].sets[0].weight, 10);
+  });
+
   it('encodes single program with DRG2: and preserves trackingMode, duration, and supersetId while stripping history', async () => {
     const encoded = await encodeProgramShareCode(SAMPLE_PROGRAM);
     assert.ok(encoded.code.startsWith('DRG2:'));

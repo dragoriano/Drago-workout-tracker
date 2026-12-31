@@ -8,6 +8,18 @@ import {
 } from './equipmentAdapter.ts';
 
 describe('equipmentAdapter', () => {
+  it('uses custom equipment and never replaces a lift with logged sets', () => {
+    const lift: Exercise = {
+      id: 'press', name: 'Dumbbell press alternative', equipment: 'Cable',
+      notes: '', history: [], restTimerConfig: 90, lastUpdated: 1000,
+      sets: [{ id: 's1', weight: 25, reps: 8, completed: false }],
+    };
+    const started = { ...lift, id: 'logged', sets: [{ ...lift.sets[0], completed: true }, ...lift.sets] };
+    const mismatches = findEquipmentMismatches([lift, started], 'dumbbells_only', []);
+    assert.deepEqual(mismatches.map(m => m.exercise.id), ['press']);
+    assert.equal(mismatches[0].detectedEquipment, 'Cable');
+  });
+
   it('evaluates exercise compatibility per gym profile', () => {
     assert.equal(isExerciseCompatibleWithProfile('Cable Fly', 'dumbbells_only'), false);
     assert.equal(isExerciseCompatibleWithProfile('Dumbbell Floor Press', 'dumbbells_only'), true);

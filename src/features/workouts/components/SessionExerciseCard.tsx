@@ -1,23 +1,18 @@
 import React from 'react';
-import { format } from 'date-fns';
 import {
   AlignLeft,
   ArrowRightLeft,
   BookOpen,
   Calculator,
   Camera,
-  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Flame,
   GripVertical,
-  History,
   Link,
   MoreHorizontal,
   Play,
   Plus,
-  RotateCcw,
-  Sparkles,
   Square,
   Timer,
   Trash2,
@@ -26,7 +21,6 @@ import {
   Unlink,
   X,
   Youtube,
-  Zap,
   ShieldAlert,
 } from 'lucide-react';
 import { AnimatePresence, motion, Reorder, useDragControls } from 'framer-motion';
@@ -49,6 +43,7 @@ import type {
   EffortScale,
   Exercise,
   ExerciseTrackingMode,
+  GymProfile,
   Set,
 } from '../../../types';
 import { cn } from '../../../utils/cn';
@@ -61,15 +56,9 @@ import {
   supportsEstimated1RM,
 } from '../../../utils/exerciseModes';
 import {
-  formatEffortLabel,
   getBestSet1RM,
-  getNextSetType,
   getSetType,
   isWarmupSet,
-  RIR_OPTIONS,
-  rirToRpe,
-  RPE_OPTIONS,
-  rpeToRir,
   type WeightUnit,
 } from '../../../utils/strength';
 import {
@@ -77,9 +66,13 @@ import {
   type SupersetMeta,
 } from '../../../utils/supersets';
 import {
+  classifyExerciseLoadSource,
+  resolveActiveGym,
+  stepWeightInGym,
+} from '../../../utils/gymInventory';
+import {
   REST_TIMER_PRESETS,
   stepSetReps,
-  stepSetWeight,
 } from '../../../utils/warmupGenerator';
 import {
   evaluateExerciseCoach,
@@ -89,14 +82,20 @@ import type { MesocycleProgressSummary } from '../../../utils/mesocycle';
 import {
   computeExerciseHistoricalBenchmarks,
   computeRepsToBeatPR,
-  getRecentExerciseSessions,
-  type LivePRHit,
+  getExerciseLivePRSetMap,
 } from '../../../utils/liveSessionPR';
 import type { PlateauAlert } from '../../../utils/coachingInsights';
 import { playCountdownTick, playRestFinishChime, triggerHaptic } from '../../../utils/workoutAudio';
 import { getUiVisibility } from '../../../utils/uiMode';
 import type { MuscleRecoveryStatus } from '../../../utils/muscleRecovery';
 import { parseTempoCode, TEMPO_PRESETS } from '../../../utils/tempoCoach';
+
+import { ExerciseCoachBanner } from './ExerciseCoachBanner';
+import { ExerciseHistoryPeek } from './ExerciseHistoryPeek';
+import { ExerciseSetRow } from './ExerciseSetRow';
+
+const NO_FLAGGED_JOINTS: NonNullable<AppSettings['flaggedJoints']> = [];
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 export interface WorkoutBlockData {
   id: string;
@@ -144,14 +143,6 @@ function getQuickAdjustTarget(sets: Set[]): QuickAdjustTarget | null {
   return { set: fallback, label };
 }
 
-function formatHistoryAge(timestamp: number): string {
-  const diffHours = Math.max(0, (Date.now() - timestamp) / 3_600_000);
-  if (diffHours < 24) return `${Math.max(1, Math.round(diffHours))}h ago`;
-  const days = Math.round(diffHours / 24);
-  if (days < 7) return `${days}d ago`;
-  return `${Math.round(days / 7)}w ago`;
-}
-
 interface ExerciseItemProps {
   key?: React.Key;
   exercise: Exercise;
@@ -180,11 +171,11 @@ interface ExerciseItemProps {
   supersetMeta?: SupersetMeta | null;
   isSupersetNextUp?: boolean;
   settings: AppSettings | null;
+  activeGym?: GymProfile;
   isDeloadDay?: boolean;
   muscleReadiness?: MuscleRecoveryStatus | null;
   mesocycleProgress?: MesocycleProgressSummary | null;
   todayReadinessScore?: number | null;
-  livePRSetMap?: Map<string, LivePRHit>;
   plateauAlert?: PlateauAlert | null;
   onApplyPlateauAction?: (exId: string, action: 'micro_deload' | 'rep_shift') => void;
   onQuickSwapExercise?: (
@@ -224,11 +215,11 @@ export const DraggableExerciseItem = React.memo(function DraggableExerciseItem({
   supersetMeta,
   isSupersetNextUp,
   settings,
+  activeGym,
   isDeloadDay,
   muscleReadiness,
   mesocycleProgress,
   todayReadinessScore,
-  livePRSetMap,
   plateauAlert,
   onApplyPlateauAction,
   onQuickSwapExercise,
@@ -236,8 +227,11 @@ export const DraggableExerciseItem = React.memo(function DraggableExerciseItem({
   dragControls,
 }: ExerciseItemProps) {
   const unit: WeightUnit = settings?.weightUnit === 'lbs' ? 'lbs' : 'kg';
-  const flaggedJoints = settings?.flaggedJoints || [];
-  const jointRisk = evaluateExerciseJointRisk(exercise.name, flaggedJoints);
+  const flaggedJoints = settings?.flaggedJoints ?? NO_FLAGGED_JOINTS;
+  const jointRisk = React.useMemo(
+    () => evaluateExerciseJointRisk(exercise.name, flaggedJoints),
+    [exercise.name, flaggedJoints],
+  );
   const jointSafeSwaps = React.useMemo(() => {
     if (!jointRisk) return [];
     const catalog = mergeExerciseCatalog(EXERCISE_DATABASE, []);
@@ -245,16 +239,22 @@ export const DraggableExerciseItem = React.memo(function DraggableExerciseItem({
   }, [jointRisk, exercise.name, exercise.primaryMuscle, flaggedJoints]);
   const mode = getExerciseTrackingMode(exercise);
   const ui = getUiVisibility(settings);
-  const completedExSets = exercise.sets.filter((s) => s.completed).length;
+  const completedExSets = React.useMemo(
+    () => exercise.sets.filter((s) => s.completed).length,
+    [exercise.sets],
+  );
   const totalExSets = exercise.sets.length;
-  const workingSets = exercise.sets.filter((s) => !isWarmupSet(s));
+  const workingSets = React.useMemo(() => exercise.sets.filter((s) => !isWarmupSet(s)), [exercise.sets]);
   const completedWorkingSets = workingSets.filter((s) => s.completed).length;
   const warmupCount = totalExSets - workingSets.length;
   const displaySetsDone = workingSets.length > 0 ? completedWorkingSets : completedExSets;
   const displaySetsTotal = workingSets.length > 0 ? workingSets.length : totalExSets;
-  const lastSession = exercise.history[exercise.history.length - 1];
-  const best1RM = supportsEstimated1RM(mode) ? getBestSet1RM(exercise.sets, true) : null;
-  const weightStep = unit === 'lbs' ? 5 : 2.5;
+  const lastSessionDate = exercise.history.at(-1)?.date;
+  const best1RM = React.useMemo(
+    () => supportsEstimated1RM(mode) ? getBestSet1RM(exercise.sets, true) : null,
+    [mode, exercise.sets],
+  );
+  const resolvedGym = React.useMemo(() => activeGym ?? resolveActiveGym(settings), [activeGym, settings]);
   const effortScale: EffortScale = settings?.effortScale || 'rpe';
   const coachSnapshotKey = `${exercise.id}:${exercise.history.length}`;
   const coachSetsSnapshotRef = React.useRef<{ key: string; sets: Set[] }>({
@@ -264,36 +264,71 @@ export const DraggableExerciseItem = React.memo(function DraggableExerciseItem({
   if (coachSetsSnapshotRef.current.key !== coachSnapshotKey) {
     coachSetsSnapshotRef.current = { key: coachSnapshotKey, sets: exercise.sets };
   }
+  const baselineSets = coachSetsSnapshotRef.current.sets;
   const coachBaseExercise = React.useMemo(
-    () => ({ ...exercise, sets: coachSetsSnapshotRef.current.sets }),
-    [exercise.id, exercise.name, exercise.history, exercise.trackingMode],
+    () => ({ ...exercise, sets: baselineSets }),
+    [baselineSets, exercise.id, exercise.name, exercise.equipment, exercise.history, exercise.trackingMode],
   );
-  const coach = evaluateExerciseCoach(coachBaseExercise, !!isDeloadDay, settings, {
-    mesocycle: mesocycleProgress,
-    muscleReadiness,
-    todayReadinessScore,
-  });
-  const liveNudge = evaluateLiveSetAutoregulation(exercise, settings);
+  // The coach measures elapsed time in whole days from the last session.
+  const coachNow = lastSessionDate === undefined
+    ? 0
+    : lastSessionDate + Math.floor((Date.now() - lastSessionDate) / DAY_MS) * DAY_MS;
+  const coach = React.useMemo(
+    () => isExpanded ? evaluateExerciseCoach(coachBaseExercise, !!isDeloadDay, settings, {
+      mesocycle: mesocycleProgress,
+      muscleReadiness,
+      todayReadinessScore,
+      now: coachNow,
+    }) : null,
+    [coachBaseExercise, isExpanded, isDeloadDay, settings, mesocycleProgress, muscleReadiness, todayReadinessScore, coachNow],
+  );
+  const liveNudge = React.useMemo(
+    () => isExpanded && ui.showLiveAutoregulation ? evaluateLiveSetAutoregulation(exercise, settings) : null,
+    [exercise, settings, isExpanded, ui.showLiveAutoregulation],
+  );
   const [dismissedNudgeKey, setDismissedNudgeKey] = React.useState<string | null>(null);
   const [plateauDismissed, setPlateauDismissed] = React.useState(false);
   const activeNudgeKey = liveNudge
     ? `${liveNudge.nextSetId}:${liveNudge.direction}:${liveNudge.suggestedWeight}`
     : null;
   const showLiveNudge = Boolean(liveNudge && activeNudgeKey !== dismissedNudgeKey);
-  const quickTarget = getQuickAdjustTarget(exercise.sets);
+  const quickTarget = React.useMemo(() => getQuickAdjustTarget(exercise.sets), [exercise.sets]);
+  const equipment = mode === 'timed' || mode === 'bodyweight_reps'
+    ? 'Bodyweight'
+    : exercise.equipment ?? (mode === 'assisted_reps' ? 'Machine' : undefined);
+  const source = classifyExerciseLoadSource(exercise.name, equipment);
+  const currentLoad = quickTarget?.set.weight ?? 0;
+  const hasQuickTarget = quickTarget !== null;
+  const [nextDown, nextUp] = React.useMemo(() => {
+    if (!isExpanded || !hasQuickTarget) return [0, 0];
+    return [
+      stepWeightInGym(currentLoad, -1, exercise.name, resolvedGym, unit, equipment),
+      stepWeightInGym(currentLoad, 1, exercise.name, resolvedGym, unit, equipment),
+    ];
+  }, [isExpanded, hasQuickTarget, currentLoad, exercise.name, resolvedGym, unit, equipment]);
+  const downDelta = Math.round((currentLoad - nextDown) * 1000) / 1000;
+  const upDelta = Math.round((nextUp - currentLoad) * 1000) / 1000;
+  const atMax = upDelta <= 0;
   const firstWorkingWeight = workingSets[0]?.weight ?? 0;
   const canGenerateWarmup =
     (mode === 'weight_reps' || mode === 'bodyweight_reps') &&
     Number.isFinite(firstWorkingWeight) &&
     firstWorkingWeight > 0;
-  const showPlateAndWarmup = mode === 'weight_reps' || (mode === 'bodyweight_reps' && canGenerateWarmup);
-  const benchmarks = computeExerciseHistoricalBenchmarks(exercise);
+  const showPlateCalculator = mode === 'weight_reps' && (source === 'barbell' || source === 'plate_loaded_machine');
+  const needsBenchmarks = isExpanded || completedWorkingSets > 0;
+  const benchmarks = React.useMemo(
+    () => needsBenchmarks ? computeExerciseHistoricalBenchmarks(coachBaseExercise) : null,
+    [needsBenchmarks, coachBaseExercise],
+  );
   const repsToPR =
-    mode === 'weight_reps' && quickTarget && !quickTarget.set.completed
+    mode === 'weight_reps' && benchmarks && quickTarget && !quickTarget.set.completed
       ? computeRepsToBeatPR(quickTarget.set.weight, benchmarks.best1RM, best1RM?.e1rm ?? 0)
       : null;
-  const recentSessions = getRecentExerciseSessions(exercise, unit, 3);
-  const hasLivePR = Boolean(livePRSetMap && livePRSetMap.size > 0);
+  const livePRSetMap = React.useMemo(
+    () => benchmarks && getExerciseLivePRSetMap(exercise, unit, benchmarks),
+    [exercise, unit, benchmarks],
+  );
+  const hasLivePR = Boolean(livePRSetMap?.size);
 
   const [showRestPresets, setShowRestPresets] = React.useState(false);
   const [showTempoPicker, setShowTempoPicker] = React.useState(false);
@@ -303,7 +338,7 @@ export const DraggableExerciseItem = React.memo(function DraggableExerciseItem({
   const [isPressing, setIsPressing] = React.useState(false);
   const pressTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const parsedTempo = parseTempoCode(exercise.tempo);
+  const parsedTempo = React.useMemo(() => parseTempoCode(exercise.tempo), [exercise.tempo]);
 
   React.useEffect(() => {
     if (!tempoMetronomeRunning || !parsedTempo) {
@@ -572,7 +607,7 @@ export const DraggableExerciseItem = React.memo(function DraggableExerciseItem({
                   </button>
                 )}
 
-                {showPlateAndWarmup && (
+                {showPlateCalculator && (
                   <button
                     type="button"
                     className="rounded-lg p-1.5 text-muted hover:bg-elevated hover:text-primary-400 transition-colors cursor-pointer"
@@ -833,326 +868,21 @@ export const DraggableExerciseItem = React.memo(function DraggableExerciseItem({
                 </div>
               )}
 
-              {lastSession && lastSession.sets.length > 0 && (
-                <div className="mb-4 rounded-2xl border border-content/10 bg-page/35 p-3 text-xs">
-                  {ui.showHistoryPeekExpand ? (
-                    <button
-                      type="button"
-                      onClick={() => setShowHistoryPeek((prev) => !prev)}
-                      aria-expanded={showHistoryPeek}
-                      className="flex w-full items-center justify-between gap-2 text-left cursor-pointer"
-                    >
-                      <div className="flex min-w-0 items-center gap-1.5 text-muted">
-                        <RotateCcw size={13} className="shrink-0 text-primary-400" />
-                        <span className="font-bold text-content">Last session</span>
-                        <span className="text-[11px] text-muted">
-                          · {formatHistoryAge(lastSession.date)}
-                        </span>
-                      </div>
-                      <span className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-content/10 bg-surface/80 px-2 py-0.5 text-[10px] font-bold text-primary-400">
-                        <History size={11} />
-                        <span>Peek ({recentSessions.length})</span>
-                        {showHistoryPeek ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-                      </span>
-                    </button>
-                  ) : (
-                    <div className="flex w-full items-center justify-between gap-2 text-left">
-                      <div className="flex min-w-0 items-center gap-1.5 text-muted">
-                        <RotateCcw size={13} className="shrink-0 text-primary-400" />
-                        <span className="font-bold text-content">Last session</span>
-                        <span className="text-[11px] text-muted">
-                          · {formatHistoryAge(lastSession.date)}
-                        </span>
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="mt-2 flex flex-wrap gap-x-2.5 gap-y-1 text-muted font-medium">
-                    {(() => {
-                      let lastWorkingOrdinal = 0;
-                      return lastSession.sets.map((s, i) => {
-                        const st = getSetType(s);
-                        let tag = '';
-                        if (st === 'warmup') {
-                          tag = 'W';
-                        } else {
-                          lastWorkingOrdinal++;
-                          tag = st === 'drop' ? 'D' : st === 'failure' ? 'F' : `S${lastWorkingOrdinal}`;
-                        }
-                        const effortText =
-                          ui.showEffortColumn && !isWarmupSet(s)
-                            ? formatEffortLabel(s.rpe, effortScale)
-                            : '';
-                        return (
-                          <span key={s.id || i} className={cn(st === 'warmup' && 'opacity-70')}>
-                            {tag}: {formatSetSummary(s, mode, unit)}
-                            {effortText ? ` · ${effortText}` : ''}
-                          </span>
-                        );
-                      });
-                    })()}
-                  </div>
-
-                  {ui.showHistoryPeekExpand && (
-                    <AnimatePresence>
-                      {showHistoryPeek && recentSessions.length > 0 && (
-                        <motion.div
-                          initial={{ height: 0, opacity: 0 }}
-                          animate={{ height: 'auto', opacity: 1 }}
-                          exit={{ height: 0, opacity: 0 }}
-                          className="overflow-hidden"
-                        >
-                          <div className="mt-3 space-y-2.5 border-t border-content/10 pt-3">
-                            {benchmarks.hasHistory && (
-                              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/25 bg-amber-500/10 px-2.5 py-1.5 text-[11px]">
-                                <span className="inline-flex items-center gap-1 font-extrabold uppercase tracking-wider text-amber-400">
-                                  <Trophy size={11} /> Target to Beat
-                                </span>
-                                <div className="flex flex-wrap items-center gap-2 font-mono font-bold text-content tabular-nums">
-                                  {mode === 'timed' ? (
-                                    <span>{formatDurationCompact(benchmarks.bestDuration)}</span>
-                                  ) : benchmarks.bestWeight > 0 ? (
-                                    <>
-                                      <span>{benchmarks.bestWeight}{unit}</span>
-                                      {benchmarks.best1RM > 0 && (
-                                        <span className="text-muted">· {benchmarks.best1RM}{unit} e1RM</span>
-                                      )}
-                                    </>
-                                  ) : (
-                                    <span>{benchmarks.bestReps} reps</span>
-                                  )}
-                                </div>
-                              </div>
-                            )}
-
-                            <div className="space-y-2">
-                              {recentSessions.map((sess) => (
-                                <div
-                                  key={sess.sessionId + sess.date}
-                                  className="rounded-xl border border-content/10 bg-surface/60 p-2.5 space-y-1.5"
-                                >
-                                  <div className="flex items-center justify-between gap-2 text-[11px]">
-                                    <span className="font-bold text-content">
-                                      {format(new Date(sess.date), 'MMM d')}
-                                      <span className="ml-1.5 font-medium text-muted">
-                                        ({formatHistoryAge(sess.date)})
-                                      </span>
-                                    </span>
-                                    <div className="flex items-center gap-1.5 font-mono tabular-nums">
-                                      {sess.best1RM !== null && (
-                                        <span className="font-bold text-emerald-400">
-                                          {sess.best1RM}{unit} e1RM
-                                        </span>
-                                      )}
-                                      {sess.totalVolume > 0 && (
-                                        <span className="text-muted">
-                                          {sess.totalVolume.toLocaleString()}{unit}
-                                        </span>
-                                      )}
-                                      {sess.volumeDeltaPct !== null && sess.volumeDeltaPct !== 0 && (
-                                        <span
-                                          className={cn(
-                                            'rounded px-1 py-0.5 text-[9px] font-black',
-                                            sess.volumeDeltaPct > 0
-                                              ? 'bg-emerald-500/15 text-emerald-400'
-                                              : 'bg-amber-500/15 text-amber-400',
-                                          )}
-                                        >
-                                          {sess.volumeDeltaPct > 0 ? '+' : ''}
-                                          {sess.volumeDeltaPct}%
-                                        </span>
-                                      )}
-                                    </div>
-                                  </div>
-
-                                  <div className="flex flex-wrap gap-1">
-                                    {sess.workingSets.map((ws, idx) => {
-                                      const wt = getSetType(ws);
-                                      const prefix = wt === 'drop' ? 'D: ' : wt === 'failure' ? 'F: ' : '';
-                                      const eff = !isWarmupSet(ws) ? formatEffortLabel(ws.rpe, effortScale) : '';
-                                      return (
-                                        <span
-                                          key={ws.id || idx}
-                                          className="rounded-md border border-content/10 bg-page/60 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-content/90 tabular-nums"
-                                        >
-                                          {prefix}{formatSetSummary(ws, mode, unit)}
-                                          {eff ? ` · ${eff}` : ''}
-                                        </span>
-                                      );
-                                    })}
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-                  )}
-                </div>
+              {benchmarks && (
+                <ExerciseHistoryPeek
+                  exercise={coachBaseExercise}
+                  benchmarks={benchmarks}
+                  mode={mode}
+                  unit={unit}
+                  effortScale={effortScale}
+                  showEffortColumn={ui.showEffortColumn}
+                  showHistoryPeekExpand={ui.showHistoryPeekExpand}
+                  showHistoryPeek={showHistoryPeek}
+                  setShowHistoryPeek={setShowHistoryPeek}
+                />
               )}
 
-              {coach.status === 'deload_day' && (
-                <div className="mb-4 rounded-xl bg-sky-500/12 border border-sky-500/25 p-3 flex items-start gap-3 w-full min-w-0">
-                  <span className="text-sky-600 dark:text-sky-400 text-lg shrink-0">❄️</span>
-                  <div className="min-w-0">
-                    <p className="text-sm font-bold text-sky-700 dark:text-sky-300 leading-tight">
-                      {mode === 'timed'
-                        ? `Deload Day — ${formatDurationCompact(coach.targetDuration)}`
-                        : mode === 'assisted_reps'
-                          ? `Deload Day — -${coach.targetWeight}${unit} × ${coach.targetReps}`
-                          : `Deload Day — ${coach.targetWeight}${unit} × ${coach.targetReps}`}
-                    </p>
-                    <p className="text-[11px] font-semibold text-sky-700/85 dark:text-sky-400/90 mt-1 leading-snug">
-                      {coach.rationale}
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              {coach.status === 'layoff_ramp' && (
-                <div className="mb-4 rounded-xl bg-sky-500/12 border border-sky-500/25 p-3 flex items-start gap-3 w-full min-w-0">
-                  <RotateCcw className="text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" size={17} />
-                  <div className="min-w-0">
-                    <p className="text-sm font-bold text-sky-700 dark:text-sky-300 leading-tight">
-                      {mode === 'timed'
-                        ? `Welcome Back Ramp — ${formatDurationCompact(coach.targetDuration)}`
-                        : mode === 'assisted_reps'
-                          ? `Welcome Back Ramp — -${coach.targetWeight}${unit} × ${coach.targetReps}`
-                          : `Welcome Back Ramp — ${coach.targetWeight}${unit} × ${coach.targetReps}`}
-                    </p>
-                    <p className="text-[11px] font-semibold text-sky-700/85 dark:text-sky-400/90 mt-1 leading-snug">
-                      {coach.rationale}
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              {coach.status === 'first_session' && (
-                <div className="mb-4 rounded-xl bg-primary-500/10 border border-primary-500/20 p-3 flex items-start gap-3 w-full min-w-0">
-                  <Sparkles className="text-primary-600 dark:text-primary-400 shrink-0 mt-0.5" size={18} />
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-content leading-tight">
-                      {mode === 'timed'
-                        ? `First session! Aim for ${formatDurationCompact(coach.targetDuration)}`
-                        : mode === 'bodyweight_reps' && coach.targetWeight === 0
-                          ? `First session! Aim for ${coach.targetReps} bodyweight reps`
-                          : mode === 'assisted_reps'
-                            ? `First session! Aim for ${coach.targetReps} reps (-${coach.targetWeight}${unit} assist)`
-                            : `First session! Aim for ${coach.targetReps} reps at ${coach.targetWeight}${unit}`}
-                    </p>
-                    <p className="text-[11px] font-semibold text-muted mt-1 leading-snug">
-                      {coach.rationale}
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              {coach.status === 'auto_deload' && (
-                <div className="mb-4 rounded-xl bg-red-500/10 border border-red-500/25 p-3 flex items-start gap-3 w-full min-w-0">
-                  <span className="text-red-600 dark:text-red-400 text-base shrink-0">📉</span>
-                  <div className="min-w-0">
-                    <p className="text-sm font-bold text-red-700 dark:text-red-300 leading-tight">
-                      {mode === 'timed'
-                        ? `Auto-Deload — ${formatDurationCompact(coach.targetDuration)}`
-                        : mode === 'assisted_reps'
-                          ? `More Assistance — -${coach.targetWeight}${unit} × ${coach.targetReps}`
-                          : `Auto-Deload — ${coach.targetWeight}${unit} × ${coach.targetReps}`}
-                    </p>
-                    <p className="text-[11px] font-semibold text-red-700/85 dark:text-red-400/90 mt-1 leading-snug">
-                      {coach.rationale}
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              {coach.status === 'fatigue_hold' && (
-                <div className="mb-4 rounded-xl bg-amber-500/12 border border-amber-500/25 p-3 flex items-start gap-3 w-full min-w-0">
-                  <Zap className="text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" size={17} />
-                  <div className="min-w-0">
-                    <p className="text-sm font-bold text-amber-800 dark:text-amber-300 leading-tight">
-                      {mode === 'timed'
-                        ? `Fatigue Guard — ${formatDurationCompact(coach.targetDuration)}`
-                        : `Fatigue Guard — ${coach.targetWeight}${unit} × ${coach.targetReps}`}
-                    </p>
-                    <p className="text-[11px] font-semibold text-amber-800/85 dark:text-amber-400/90 mt-1 leading-snug">
-                      {coach.rationale}
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              {coach.status === 'retry' && (
-                <div className="mb-4 rounded-xl bg-amber-500/12 border border-amber-500/25 p-3 flex items-start gap-3 w-full min-w-0">
-                  <span className="text-amber-700 dark:text-amber-400 text-base shrink-0">⚡</span>
-                  <div className="min-w-0">
-                    <p className="text-sm font-bold text-amber-800 dark:text-amber-300 leading-tight">
-                      {mode === 'timed'
-                        ? `Try again — ${formatDurationCompact(coach.targetDuration)}`
-                        : `Try again — ${coach.targetWeight}${unit} × ${coach.targetReps}`}
-                    </p>
-                    <p className="text-[11px] font-semibold text-amber-800/85 dark:text-amber-400/90 mt-1 leading-snug">
-                      {coach.rationale}
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              {coach.status === 'rpe_hold' && (
-                <div className="mb-4 rounded-xl bg-amber-500/12 border border-amber-500/25 p-3 flex items-start gap-3 w-full min-w-0">
-                  <span className="text-amber-700 dark:text-amber-400 text-base shrink-0">⚖️</span>
-                  <div className="min-w-0">
-                    <p className="text-sm font-bold text-amber-800 dark:text-amber-300 leading-tight">
-                      {mode === 'timed'
-                        ? `Consolidate — ${formatDurationCompact(coach.targetDuration)}`
-                        : `Consolidate — ${coach.targetWeight}${unit} × ${coach.targetReps}`}
-                    </p>
-                    <p className="text-[11px] font-semibold text-amber-800/85 dark:text-amber-400/90 mt-1 leading-snug">
-                      {coach.rationale}
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              {coach.status === 'overload' && (
-                <div className="mb-4 rounded-xl bg-emerald-500/12 border border-emerald-500/25 p-3 flex items-start gap-3 w-full min-w-0">
-                  <TrendingUp className="text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" size={18} />
-                  <div className="min-w-0">
-                    <p className="text-sm font-bold text-emerald-700 dark:text-emerald-300 leading-tight">
-                      {mode === 'timed'
-                        ? `Overload! Aim for ${formatDurationCompact(coach.targetDuration)}`
-                        : mode === 'assisted_reps'
-                          ? `Progress! Reduce assist to -${coach.targetWeight}${unit} × ${coach.targetReps}`
-                          : mode === 'bodyweight_reps' && coach.targetWeight === 0
-                            ? `Progress! Aim for ${coach.targetReps} bodyweight reps`
-                            : coach.progressionKind === 'double_reps'
-                              ? `Double Progression — Aim for ${coach.targetWeight}${unit} × ${coach.targetReps}`
-                              : coach.progressionKind === 'double_weight_reset'
-                                ? `Step Up! Bump to ${coach.targetWeight}${unit} × ${coach.targetReps}`
-                                : `Overload! Aim for ${coach.targetWeight}${unit} × ${coach.targetReps}`}
-                    </p>
-                    <p className="text-[11px] font-semibold text-emerald-700/85 dark:text-emerald-400/90 mt-1 leading-snug">
-                      {coach.rationale}
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              {coach.status === 'maintain' && (
-                <div className="mb-4 rounded-xl bg-primary-500/10 border border-primary-500/20 p-3 flex items-start gap-3 w-full min-w-0">
-                  <Sparkles className="text-primary-600 dark:text-primary-400 shrink-0 mt-0.5" size={18} />
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-content leading-tight">
-                      {mode === 'timed'
-                        ? `Maintain — ${formatDurationCompact(coach.targetDuration)}`
-                        : `Maintain — ${coach.targetWeight}${unit} × ${coach.targetReps}`}
-                    </p>
-                    <p className="text-[11px] font-semibold text-muted mt-1 leading-snug">
-                      {coach.rationale}
-                    </p>
-                  </div>
-                </div>
-              )}
+              {coach && <ExerciseCoachBanner coach={coach} mode={mode} unit={unit} />}
 
               {ui.showLiveAutoregulation && showLiveNudge && liveNudge && (
                 <div
@@ -1425,37 +1155,42 @@ export const DraggableExerciseItem = React.memo(function DraggableExerciseItem({
                     <div className="flex items-center rounded-xl bg-surface border border-content/10 overflow-hidden min-w-0">
                       <button
                         type="button"
-                        disabled={quickTarget.set.weight <= 0}
+                        disabled={downDelta <= 0}
                         onClick={() =>
                           onSetUpdate(
                             exercise.id,
                             quickTarget.set.id,
                             'weight',
-                            stepSetWeight(quickTarget.set.weight, -weightStep),
+                            nextDown,
                           )
                         }
-                        aria-label={`Decrease ${quickTarget.label} load by ${weightStep} ${unit}`}
+                        aria-label={downDelta > 0 ? `Decrease ${quickTarget.label} load by ${downDelta} ${unit}` : `${quickTarget.label} at minimum load`}
                         className="flex-1 h-9 flex items-center justify-center text-xs font-bold text-content hover:bg-content/5 active:bg-content/10 transition-colors tabular-nums disabled:opacity-35 disabled:pointer-events-none"
                       >
-                        -{weightStep}
+                        {downDelta > 0 ? `-${downDelta}` : 'MIN'}
                       </button>
                       <span className="px-1.5 text-[10px] font-bold uppercase text-muted border-x border-content/10 select-none shrink-0">
                         {weightColLabel}
                       </span>
                       <button
                         type="button"
+                        disabled={atMax}
                         onClick={() =>
                           onSetUpdate(
                             exercise.id,
                             quickTarget.set.id,
                             'weight',
-                            stepSetWeight(quickTarget.set.weight, weightStep),
+                            nextUp,
                           )
                         }
-                        aria-label={`Increase ${quickTarget.label} load by ${weightStep} ${unit}`}
-                        className="flex-1 h-9 flex items-center justify-center text-xs font-bold text-primary-400 hover:bg-primary-500/10 active:bg-primary-500/20 transition-colors tabular-nums"
+                        aria-label={
+                          atMax
+                            ? `${quickTarget.label} at ${resolvedGym.name} max`
+                            : `Increase ${quickTarget.label} load by ${upDelta} ${unit}`
+                        }
+                        className="flex-1 h-9 flex items-center justify-center text-xs font-bold text-primary-400 hover:bg-primary-500/10 active:bg-primary-500/20 transition-colors tabular-nums disabled:opacity-40 disabled:pointer-events-none"
                       >
-                        +{weightStep}
+                        {atMax ? 'MAX' : `+${upDelta}`}
                       </button>
                     </div>
 
@@ -1558,233 +1293,24 @@ export const DraggableExerciseItem = React.memo(function DraggableExerciseItem({
                 {(() => {
                   let workingOrdinal = 0;
                   return exercise.sets.map((set) => {
-                    const setType = getSetType(set);
-                    const warmup = setType === 'warmup';
-                    if (!warmup) workingOrdinal++;
-
-                    const rirValue = set.rpe === undefined ? undefined : rpeToRir(set.rpe);
-                    const rirOptions =
-                      rirValue !== undefined && !RIR_OPTIONS.some((v) => v === rirValue)
-                        ? [...RIR_OPTIONS, rirValue].sort((a, b) => b - a)
-                        : [...RIR_OPTIONS];
-
-                    const effortToneClass =
-                      set.rpe === undefined
-                        ? 'text-muted/60'
-                        : set.rpe >= 9.5
-                          ? 'text-red-400'
-                          : set.rpe >= 8.5
-                            ? 'text-amber-400'
-                            : 'text-emerald-400';
-
-                    const typeButtonClass =
-                      setType === 'warmup'
-                        ? 'bg-sky-500/15 border-sky-500/35 text-sky-400'
-                        : setType === 'drop'
-                          ? 'bg-amber-500/15 border-amber-500/35 text-amber-400'
-                          : setType === 'failure'
-                            ? 'bg-red-500/15 border-red-500/35 text-red-400'
-                            : 'bg-page border-content/10 text-muted hover:text-content';
-
-                    const typeBadgeLabel =
-                      setType === 'warmup'
-                        ? 'W'
-                        : setType === 'drop'
-                          ? 'D'
-                          : setType === 'failure'
-                            ? 'F'
-                            : String(workingOrdinal);
-
-                    const prHit = livePRSetMap?.get(set.id);
-
+                    if (!isWarmupSet(set)) workingOrdinal++;
+                    const reviewId = set.formReviewId;
                     return (
-                      <div
+                      <ExerciseSetRow
                         key={set.id}
-                        className={cn(
-                          'rounded-xl p-1 transition-colors min-w-0 w-full',
-                          set.completed
-                            ? prHit
-                              ? 'bg-amber-500/10 ring-1 ring-amber-500/25'
-                              : warmup
-                                ? 'bg-sky-900/10'
-                                : 'bg-emerald-900/10'
-                            : 'bg-transparent',
-                        )}
-                      >
-                        <div
-                          className={cn(
-                            'grid items-center gap-1.5 min-w-0 w-full',
-                            ui.showEffortColumn
-                              ? 'grid-cols-[34px_1fr_1fr_52px_34px_26px]'
-                              : 'grid-cols-[30px_1fr_1fr_40px_28px]',
-                          )}
-                        >
-                        {ui.showSetTypeTagging ? (
-                          <button
-                            type="button"
-                            onClick={() => onSetUpdate(exercise.id, set.id, 'setType', getNextSetType(set.setType))}
-                            title="Tap to change set type (Working → Warmup → Drop → Failure)"
-                            aria-label={`Set type ${setType}, tap to change`}
-                            className={cn(
-                              'flex h-9 w-[34px] items-center justify-center rounded-lg border text-xs font-black transition-all active:scale-95',
-                              typeButtonClass,
-                            )}
-                          >
-                            {typeBadgeLabel}
-                          </button>
-                        ) : (
-                          <div className="flex h-9 w-[30px] items-center justify-center rounded-lg border border-content/10 bg-page text-xs font-black text-muted">
-                            {typeBadgeLabel}
-                          </div>
-                        )}
-                        <input
-                          type="number"
-                          value={set.weight || ''}
-                          onChange={(e) => onSetUpdate(exercise.id, set.id, 'weight', Number(e.target.value))}
-                          className={cn(
-                            'h-11 w-full min-w-0 rounded-xl bg-page/70 text-center text-base font-bold text-content placeholder:text-muted/60 outline-none',
-                            warmup && 'opacity-75',
-                            set.completed && (warmup ? 'text-sky-700 dark:text-sky-300' : 'text-emerald-700 dark:text-emerald-300'),
-                          )}
-                          placeholder={mode === 'bodyweight_reps' || mode === 'timed' ? 'BW' : '0'}
-                        />
-                        {mode === 'timed' ? (
-                          <input
-                            type="number"
-                            value={set.duration || ''}
-                            onChange={(e) =>
-                              onSetUpdate(
-                                exercise.id,
-                                set.id,
-                                'duration',
-                                Math.max(0, Math.round(Number(e.target.value) || 0)),
-                              )
-                            }
-                            className={cn(
-                              'h-11 w-full min-w-0 rounded-xl bg-page/70 text-center text-base font-bold text-content placeholder:text-muted/60 outline-none',
-                              warmup && 'opacity-75',
-                              set.completed && (warmup ? 'text-sky-700 dark:text-sky-300' : 'text-emerald-700 dark:text-emerald-300'),
-                            )}
-                            placeholder="45"
-                          />
-                        ) : (
-                          <input
-                            type="number"
-                            value={set.reps || ''}
-                            onChange={(e) => onSetUpdate(exercise.id, set.id, 'reps', Number(e.target.value))}
-                            className={cn(
-                              'h-11 w-full min-w-0 rounded-xl bg-page/70 text-center text-base font-bold text-content placeholder:text-muted/60 outline-none',
-                              warmup && 'opacity-75',
-                              set.completed && (warmup ? 'text-sky-700 dark:text-sky-300' : 'text-emerald-700 dark:text-emerald-300'),
-                            )}
-                            placeholder="0"
-                          />
-                        )}
-                        {ui.showEffortColumn && (
-                          warmup ? (
-                            <div className="text-center text-xs font-bold text-muted/40">—</div>
-                          ) : (
-                            <select
-                              aria-label={effortScale === 'rir' ? 'RIR' : 'RPE'}
-                              value={
-                                set.rpe === undefined
-                                  ? ''
-                                  : effortScale === 'rir'
-                                    ? String(rpeToRir(set.rpe))
-                                    : String(set.rpe)
-                              }
-                              onChange={(e) => {
-                                const raw = e.target.value;
-                                if (raw === '') {
-                                  onSetUpdate(exercise.id, set.id, 'rpe', undefined);
-                                } else {
-                                  const parsed = Number(raw);
-                                  onSetUpdate(
-                                    exercise.id,
-                                    set.id,
-                                    'rpe',
-                                    effortScale === 'rir' ? rirToRpe(parsed) : parsed,
-                                  );
-                                }
-                              }}
-                              className={cn(
-                                'h-11 w-full min-w-0 rounded-xl bg-page text-center text-xs font-bold outline-none cursor-pointer px-0.5 appearance-none',
-                                effortToneClass,
-                              )}
-                            >
-                              <option value="" className="bg-card text-content">
-                                —
-                              </option>
-                              {effortScale === 'rir'
-                                ? rirOptions.map((opt) => (
-                                    <option key={opt} value={String(opt)} className="bg-card text-content">
-                                      {opt}
-                                    </option>
-                                  ))
-                                : RPE_OPTIONS.map((opt) => (
-                                    <option key={opt} value={String(opt)} className="bg-card text-content">
-                                      {opt}
-                                    </option>
-                                  ))}
-                            </select>
-                          )
-                        )}
-                        <div className="flex justify-center">
-                          <button
-                            className={cn(
-                              'flex h-8 w-8 items-center justify-center rounded-lg border-2',
-                              set.completed
-                                ? warmup
-                                  ? 'border-sky-500 bg-sky-500 text-white'
-                                  : 'border-emerald-500 bg-emerald-500 text-white'
-                                : 'border-content/20 bg-transparent',
-                            )}
-                            onClick={() => onSetToggle(exercise.id, set.id)}
-                          >
-                            {set.completed && <CheckCircle2 size={16} />}
-                          </button>
-                        </div>
-                        <button
-                          className="flex h-7 w-7 items-center justify-center text-muted hover:text-red-500"
-                          onClick={() => onSetDelete(exercise.id, set.id)}
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                        </div>
-                        {(prHit || (set.formReviewId && onOpenFormReview)) && (
-                          <div className="mt-1 flex flex-wrap items-center gap-1.5 px-1">
-                            {prHit && (
-                              <>
-                                <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-400">
-                                  <Trophy size={9} />
-                                  <span>{prHit.shortTag}</span>
-                                </span>
-                                <span className="font-mono text-[10px] font-bold text-amber-700 dark:text-amber-300 tabular-nums">
-                                  {prHit.valueLabel}
-                                  {prHit.deltaLabel ? ` (${prHit.deltaLabel})` : ''}
-                                </span>
-                              </>
-                            )}
-                            {set.formReviewId && onOpenFormReview && (
-                              <button
-                                type="button"
-                                onClick={() => onOpenFormReview(set.formReviewId!, exercise)}
-                                className={cn(
-                                  'inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider cursor-pointer transition-colors',
-                                  (set.formScore ?? 0) >= 85
-                                    ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
-                                    : (set.formScore ?? 0) >= 70
-                                      ? 'border-amber-500/35 bg-amber-500/15 text-amber-800 dark:text-amber-300'
-                                      : 'border-red-500/35 bg-red-500/15 text-red-700 dark:text-red-400',
-                                )}
-                              >
-                                <Camera size={9} />
-                                <span>Form {set.formScore ?? '--'}%</span>
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </div>
+                        exerciseId={exercise.id}
+                        set={set}
+                        workingOrdinal={workingOrdinal}
+                        mode={mode}
+                        effortScale={effortScale}
+                        showEffortColumn={ui.showEffortColumn}
+                        showSetTypeTagging={ui.showSetTypeTagging}
+                        prHit={livePRSetMap?.get(set.id)}
+                        onSetToggle={onSetToggle}
+                        onSetUpdate={onSetUpdate}
+                        onSetDelete={onSetDelete}
+                        onOpenFormReview={reviewId && onOpenFormReview ? () => onOpenFormReview(reviewId, exercise) : undefined}
+                      />
                     );
                   });
                 })()}
@@ -1835,11 +1361,11 @@ interface WorkoutBlockProps {
   setChartConfig: React.Dispatch<React.SetStateAction<{ isOpen: boolean; exercise: Exercise | null }>>;
   handleToggleSuperset: (index: number) => void;
   settings: AppSettings | null;
+  activeGym?: GymProfile;
   isDeloadDay?: boolean;
   muscleReadinessMap?: Record<string, MuscleRecoveryStatus>;
   mesocycleProgress?: MesocycleProgressSummary | null;
   todayReadinessScore?: number | null;
-  livePRMapsByExercise?: Record<string, Map<string, LivePRHit>>;
   plateauByExerciseName?: Record<string, PlateauAlert>;
   handleApplyPlateauAction?: (exId: string, action: 'micro_deload' | 'rep_shift') => void;
   onQuickSwapExercise?: (
@@ -1879,11 +1405,11 @@ export const WorkoutBlock = React.memo(function WorkoutBlock({
   setChartConfig,
   handleToggleSuperset,
   settings,
+  activeGym,
   isDeloadDay,
   muscleReadinessMap,
   mesocycleProgress,
   todayReadinessScore,
-  livePRMapsByExercise,
   plateauByExerciseName,
   handleApplyPlateauAction,
   onQuickSwapExercise,
@@ -1892,6 +1418,10 @@ export const WorkoutBlock = React.memo(function WorkoutBlock({
 }: WorkoutBlockProps) {
   const controls = useDragControls();
   const [showGroupRestPresets, setShowGroupRestPresets] = React.useState(false);
+  const handleOpenChart = React.useCallback((e: React.MouseEvent, exercise: Exercise) => {
+    e.stopPropagation();
+    setChartConfig({ isOpen: true, exercise });
+  }, [setChartConfig]);
 
   const firstMeta = block.exercises.length >= 2 ? supersetMap.get(block.exercises[0].id) : undefined;
   const roundProgress = firstMeta ? getSupersetRoundProgress(block.exercises) : null;
@@ -1996,22 +1526,19 @@ export const WorkoutBlock = React.memo(function WorkoutBlock({
             onOpenPlateCalc={handleOpenPlateCalc}
             onOpenFormCam={handleOpenFormCam}
             onOpenFormReview={handleOpenFormReview}
-            onOpenChart={(e, ex) => {
-              e.stopPropagation();
-              setChartConfig({ isOpen: true, exercise: ex });
-            }}
+            onOpenChart={handleOpenChart}
             onToggleSuperset={handleToggleSuperset}
             isSupersettedWithNext={isSupersettedWithNext}
             isSupersettedWithPrev={isSupersettedWithPrev}
             supersetMeta={supersetMeta}
             isSupersetNextUp={activeSupersetFocusId === exercise.id}
             settings={settings}
+            activeGym={activeGym}
             dragControls={controls}
             isDeloadDay={isDeloadDay}
             muscleReadiness={muscleReadinessMap?.[exercise.id] ?? null}
             mesocycleProgress={mesocycleProgress}
             todayReadinessScore={todayReadinessScore}
-            livePRSetMap={livePRMapsByExercise?.[exercise.id]}
             plateauAlert={plateauByExerciseName?.[exercise.name.toLowerCase().trim()] ?? null}
             onApplyPlateauAction={handleApplyPlateauAction}
             onQuickSwapExercise={onQuickSwapExercise}

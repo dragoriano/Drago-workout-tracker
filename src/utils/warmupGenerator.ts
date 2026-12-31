@@ -1,6 +1,7 @@
-import type { Set } from '../types';
-import { isWarmupSet } from './strength';
-import type { WeightUnit } from './strength';
+import type { ExerciseEquipment, GymProfile, Set } from '../types';
+import { classifyExerciseLoadSource, snapWeightToGym } from './gymInventory';
+import { cleanPlateSizes, findPlateLoad } from './plateLoads';
+import { DEFAULT_PLATES, isWarmupSet, type WeightUnit } from './strength';
 import { generateId } from './uuid';
 
 export const REST_TIMER_PRESETS = [45, 60, 90, 120, 150, 180] as const;
@@ -55,60 +56,58 @@ export function roundToIncrement(
  */
 export function generateWarmupSets(
   workingWeight: number,
-  options: { barbellWeight: number; availablePlates: number[]; unit: WeightUnit },
+  options: {
+    barbellWeight: number;
+    availablePlates: number[];
+    unit: WeightUnit;
+    exerciseName?: string;
+    explicitEquipment?: ExerciseEquipment;
+    gym?: GymProfile | null;
+  },
 ): Set[] {
   if (!Number.isFinite(workingWeight) || workingWeight <= 0) {
     return [];
   }
 
+  const { gym, exerciseName, explicitEquipment, unit } = options;
+  const source = classifyExerciseLoadSource(exerciseName ?? '', explicitEquipment);
   const safeBarWeight = Number.isFinite(options.barbellWeight)
     ? Math.max(0, options.barbellWeight)
     : 0;
-  const increment = getSmallestWeightIncrement(
-    options.availablePlates,
-    options.unit,
-  );
+  const plates = cleanPlateSizes(options.availablePlates);
+  const bar = source === 'plate_loaded_machine' ? 0 : safeBarWeight;
+  const increment = getSmallestWeightIncrement(options.availablePlates, unit);
+  const useLegacyLightWarmups = !gym && !exerciseName && !explicitEquipment
+    && workingWeight <= Math.round(safeBarWeight * 1.15 * 10000) / 10000;
+  const tiers = useLegacyLightWarmups && workingWeight <= safeBarWeight
+    ? [{ pct: 0.5, reps: 8 }]
+    : WARMUP_TIERS;
 
-  if (workingWeight <= safeBarWeight) {
-    const lightWeight = roundToIncrement(workingWeight * 0.5, increment, 0);
-    if (lightWeight > 0 && lightWeight < workingWeight) {
-      return [
-        {
-          id: generateId(),
-          weight: lightWeight,
-          reps: 8,
-          completed: false,
-          setType: 'warmup',
-        },
-      ];
-    }
-    return [];
-  }
-
-  const barFloorThreshold = Math.round(safeBarWeight * 1.15 * 10000) / 10000;
-  const tierFloor = workingWeight > barFloorThreshold ? safeBarWeight : 0;
-  const seenWeights = new Set<number>();
   const warmups: Set[] = [];
-
-  for (const tier of WARMUP_TIERS) {
-    const rounded = roundToIncrement(
-      workingWeight * tier.pct,
-      increment,
-      tierFloor,
-    );
-    if (rounded <= 0 || rounded >= workingWeight || seenWeights.has(rounded)) {
-      continue;
+  const seenWeights = new Set<number>();
+  for (const tier of tiers) {
+    const target = workingWeight * tier.pct;
+    let weight: number;
+    if (gym && (exerciseName || explicitEquipment)) {
+      weight = snapWeightToGym(target, exerciseName ?? '', gym, unit, { explicitEquipment }).weight;
+    } else if (useLegacyLightWarmups) {
+      weight = roundToIncrement(target, increment);
+    } else if (source === 'bodyweight' || source === 'kettlebell') {
+      weight = roundToIncrement(target, 0.5);
+    } else {
+      weight = findPlateLoad(target, bar, plates.length > 0 ? plates : DEFAULT_PLATES[unit], 'nearest').weight;
     }
-    seenWeights.add(rounded);
+
+    if (weight <= 0 || weight >= workingWeight || seenWeights.has(weight)) continue;
+    seenWeights.add(weight);
     warmups.push({
       id: generateId(),
-      weight: rounded,
+      weight,
       reps: tier.reps,
       completed: false,
       setType: 'warmup',
     });
   }
-
   return warmups;
 }
 

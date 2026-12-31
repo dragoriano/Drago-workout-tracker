@@ -1,15 +1,22 @@
 import type { Goal, Measurement, WorkoutSession } from '../types';
 import { computeStreaks } from './analytics';
 import { getBestSet1RM, isWarmupSet } from './strength';
+import { convertWeight } from './strengthStandards';
+import { parseWeightUnit } from './workoutUnits';
 
 export function computeGoalMetricValue(
-  goal: Pick<Goal, 'trackingType' | 'linkedExerciseName'>,
+  goal: Pick<Goal, 'trackingType' | 'linkedExerciseName'> & { unit?: string },
   sessions: WorkoutSession[],
   measurements: Measurement[],
   now = Date.now(),
 ): number | null {
   const mode = goal.trackingType;
   if (!mode || mode === 'manual') return null;
+  const unit = parseWeightUnit(goal.unit);
+  const inGoalUnit = (value: number, source?: string) => {
+    const from = parseWeightUnit(source);
+    return unit && from && unit !== from ? convertWeight(value, from, unit) : value;
+  };
 
   if (mode === 'exercise_e1rm') {
     const targetName = goal.linkedExerciseName?.trim().toLowerCase();
@@ -18,7 +25,10 @@ export function computeGoalMetricValue(
     for (const session of sessions) {
       for (const ex of session.exercisesSnapshot || []) {
         if (ex.name.trim().toLowerCase() !== targetName) continue;
-        const bestSet = getBestSet1RM(ex.sets);
+        const sets = unit && session.weightUnit && unit !== session.weightUnit
+          ? ex.sets.map(s => ({ ...s, weight: inGoalUnit(s.weight, session.weightUnit) }))
+          : ex.sets;
+        const bestSet = getBestSet1RM(sets);
         if (bestSet && bestSet.e1rm > best) {
           best = bestSet.e1rm;
         }
@@ -36,9 +46,7 @@ export function computeGoalMetricValue(
         if (ex.name.trim().toLowerCase() !== targetName) continue;
         for (const set of ex.sets || []) {
           if (!set.completed || isWarmupSet(set)) continue;
-          if (set.weight > maxWeight) {
-            maxWeight = set.weight;
-          }
+          maxWeight = Math.max(maxWeight, inGoalUnit(set.weight, session.weightUnit));
         }
       }
     }
@@ -67,10 +75,10 @@ export function computeGoalMetricValue(
     for (const session of sessions) {
       if (!session.date || isNaN(new Date(session.date).getTime())) continue;
       if (session.date >= cutoff && session.date <= now + 60_000) {
-        total += session.totalVolume || 0;
+        total += inGoalUnit(session.totalVolume || 0, session.weightUnit);
       }
     }
-    return Math.round(total);
+    return total;
   }
 
   if (mode === 'streak_days') {
@@ -88,7 +96,7 @@ export function computeGoalMetricValue(
           !isNaN(new Date(m.date).getTime()),
       )
       .sort((a, b) => b.date - a.date);
-    return weightLogs.length > 0 ? weightLogs[0].value : null;
+    return weightLogs.length > 0 ? inGoalUnit(weightLogs[0].value, weightLogs[0].unit) : null;
   }
 
   return null;
@@ -154,8 +162,8 @@ export function reconcileAutoGoals(
       continue;
     }
 
-    const nextValue = Math.round(rawMetric * 10) / 10;
-    const nextCompleted = goal.completed || isGoalAchieved(goal, nextValue);
+    const nextValue = Math.round(rawMetric * 100) / 100;
+    const nextCompleted = goal.completed || isGoalAchieved(goal, rawMetric);
 
     if (nextValue !== goal.currentValue || nextCompleted !== goal.completed) {
       const nextGoal: Goal = {

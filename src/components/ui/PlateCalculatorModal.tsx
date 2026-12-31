@@ -1,7 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { AlertTriangle, Calculator, Check, Disc, Minus, Plus, RotateCcw } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
+import type { ExerciseEquipment } from '../../types';
 import { cn } from '../../utils/cn';
+import {
+  hasExplicitGymInventory,
+  classifyExerciseLoadSource,
+  PLATE_CATALOG,
+  resolveActiveGym,
+  snapWeightToGym,
+  stepWeightInGym,
+} from '../../utils/gymInventory';
 import {
   BARBELL_PRESETS,
   buildTrainingPercentageTable,
@@ -22,6 +31,7 @@ interface PlateCalculatorModalProps {
   isOpen: boolean;
   initialWeight?: number;
   exerciseName?: string;
+  explicitEquipment?: ExerciseEquipment;
   onApplyWeight?: (weight: number) => void;
   onClose: () => void;
 }
@@ -30,6 +40,7 @@ export function PlateCalculatorModal({
   isOpen,
   initialWeight,
   exerciseName,
+  explicitEquipment,
   onApplyWeight,
   onClose,
 }: PlateCalculatorModalProps) {
@@ -37,16 +48,28 @@ export function PlateCalculatorModal({
   const updateSettings = useAppStore((s) => s.updateSettings);
 
   const unit: WeightUnit = settings?.weightUnit === 'lbs' ? 'lbs' : 'kg';
+  const activeGym = resolveActiveGym(settings);
+  const showGymName = hasExplicitGymInventory(settings);
+  const plateLoadedMachine = Boolean(exerciseName) &&
+    classifyExerciseLoadSource(exerciseName!, explicitEquipment) === 'plate_loaded_machine';
+  const loadSourceName = plateLoadedMachine ? 'Plate-loaded machine' : 'Barbell';
+  const loadSourceLabel = plateLoadedMachine ? 'machine' : 'barbell';
   const standardBarWeight = DEFAULT_BARBELL_WEIGHT[unit];
-  const barbellWeight = resolveBarbellWeight(settings?.barbellWeight, unit);
+  const barbellWeight = plateLoadedMachine ? 0 : resolveBarbellWeight(activeGym.barbellWeight, unit);
   const availablePlates =
-    settings?.availablePlates && settings.availablePlates.length > 0
-      ? settings.availablePlates
+    activeGym.availablePlates && activeGym.availablePlates.length > 0
+      ? activeGym.availablePlates
       : DEFAULT_PLATES[unit];
 
-  const step = unit === 'kg' ? 2.5 : 5;
-  const quickTargets = unit === 'kg' ? [40, 60, 80, 100, 120, 140] : [95, 135, 185, 225, 275, 315];
+  const loadableWeight = (weight: number) =>
+    snapWeightToGym(weight, loadSourceName, activeGym, unit).weight;
+  const quickTargets = Array.from(new Set(
+    (unit === 'kg' ? [40, 60, 80, 100, 120, 140] : [95, 135, 185, 225, 275, 315]).map(loadableWeight),
+  ));
 
+  const targetId = useId();
+  const rmWeightId = useId();
+  const rmRepsId = useId();
   const [tab, setTab] = useState<'plates' | '1rm'>('plates');
   const [targetInput, setTargetInput] = useState('');
   const [rmWeightInput, setRmWeightInput] = useState('80');
@@ -76,16 +99,17 @@ export function PlateCalculatorModal({
   const epley1rm = calculateEstimated1RM(parsedRmWeight, parsedRmReps);
   const brzycki1rm = calculateBrzycki1RM(parsedRmWeight, parsedRmReps);
   const avg1rm = epley1rm > 0 ? Math.round(((epley1rm + brzycki1rm) / 2) * 10) / 10 : 0;
-  const pctRows = buildTrainingPercentageTable(avg1rm, unit);
+  const pctRows = buildTrainingPercentageTable(avg1rm, unit).map((row) => ({
+    ...row,
+    weight: loadableWeight((avg1rm * row.percent) / 100),
+  }));
 
   const parsedTarget = Number(targetInput);
   const safeTarget = Number.isFinite(parsedTarget) && parsedTarget >= 0 ? parsedTarget : 0;
   const breakdown = calculateBarbellPlates(safeTarget, barbellWeight, availablePlates);
 
-  const adjustTarget = (delta: number) => {
-    const next = Math.max(0, Math.round((safeTarget + delta) * 100) / 100);
-    setTargetInput(String(next));
-  };
+  const nextLower = Math.max(barbellWeight, stepWeightInGym(safeTarget, -1, loadSourceName, activeGym, unit));
+  const nextHigher = stepWeightInGym(safeTarget, 1, loadSourceName, activeGym, unit);
 
   const togglePlate = (plate: number) => {
     const exists = availablePlates.includes(plate);
@@ -121,8 +145,14 @@ export function PlateCalculatorModal({
       }
       description={
         tab === 'plates'
-          ? exerciseName || `Standard Olympic bar (${standardBarWeight} ${unit}) & plates per side`
-          : 'Estimate Epley/Brzycki 1RM & tap any % row to load the barbell'
+          ? exerciseName
+            ? showGymName
+              ? `${activeGym.name} · ${exerciseName}`
+              : exerciseName
+            : showGymName
+              ? `${activeGym.name} · ${barbellWeight} ${unit} bar and plates per side`
+              : `${barbellWeight} ${unit} bar and plates per side`
+          : `Estimate Epley/Brzycki 1RM and tap a % row to load the ${loadSourceLabel}`
       }
       layout="sheet"
       size="md"
@@ -160,10 +190,11 @@ export function PlateCalculatorModal({
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-muted">
+                <label htmlFor={rmWeightId} className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-muted">
                   Weight ({unit})
                 </label>
                 <input
+                  id={rmWeightId}
                   type="number"
                   inputMode="decimal"
                   min={0}
@@ -173,10 +204,11 @@ export function PlateCalculatorModal({
                 />
               </div>
               <div>
-                <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-muted">
+                <label htmlFor={rmRepsId} className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-muted">
                   Reps Completed
                 </label>
                 <input
+                  id={rmRepsId}
                   type="number"
                   inputMode="numeric"
                   min={1}
@@ -205,7 +237,7 @@ export function PlateCalculatorModal({
 
             <div className="space-y-1.5">
               <p className="text-[10px] font-bold uppercase tracking-widest text-muted">
-                Training Percentages (Tap row to load barbell)
+                Training Percentages (Tap row to load {loadSourceLabel})
               </p>
               {pctRows.map((row) => (
                 <button
@@ -231,7 +263,7 @@ export function PlateCalculatorModal({
         ) : (
           <>
         {/* Non-standard bar notice */}
-        {barbellWeight !== standardBarWeight && (
+        {!plateLoadedMachine && barbellWeight !== standardBarWeight && (
           <div className="flex items-center justify-between gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs">
             <span className="font-semibold text-amber-300">
               Using {barbellWeight} {unit} bar (standard is {standardBarWeight} {unit})
@@ -249,7 +281,7 @@ export function PlateCalculatorModal({
 
         {/* Target Weight Control */}
         <div>
-          <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-widest text-muted">
+          <label htmlFor={targetId} className="mb-1.5 block text-[10px] font-bold uppercase tracking-widest text-muted">
             Target Total Weight ({unit})
           </label>
           <div className="flex items-center gap-2">
@@ -257,14 +289,16 @@ export function PlateCalculatorModal({
               type="button"
               variant="secondary"
               size="icon"
-              onClick={() => adjustTarget(-step)}
+              disabled={nextLower >= safeTarget}
+              onClick={() => setTargetInput(String(nextLower))}
               className="h-12 w-12 shrink-0 rounded-2xl"
-              aria-label={`Decrease by ${step} ${unit}`}
+              aria-label="Decrease to previous loadable weight"
             >
               <Minus size={18} />
             </Button>
             <div className="relative flex-1">
               <input
+                id={targetId}
                 type="number"
                 inputMode="decimal"
                 step="any"
@@ -281,9 +315,10 @@ export function PlateCalculatorModal({
               type="button"
               variant="secondary"
               size="icon"
-              onClick={() => adjustTarget(step)}
+              disabled={nextHigher <= safeTarget}
+              onClick={() => setTargetInput(String(nextHigher))}
               className="h-12 w-12 shrink-0 rounded-2xl"
-              aria-label={`Increase by ${step} ${unit}`}
+              aria-label="Increase to next loadable weight"
             >
               <Plus size={18} />
             </Button>
@@ -310,7 +345,7 @@ export function PlateCalculatorModal({
         </div>
 
         {/* Barbell Presets (near top for immediate visibility) */}
-        <div>
+        {!plateLoadedMachine && <div>
           <div className="mb-1.5 flex items-center justify-between">
             <p className="text-[10px] font-bold uppercase tracking-widest text-muted">
               Barbell Weight
@@ -350,7 +385,7 @@ export function PlateCalculatorModal({
               );
             })}
           </div>
-        </div>
+        </div>}
 
         {/* 3-Metric Breakdown + Symmetrical Barbell Visual */}
         <div className="liquid-glass rounded-3xl p-4">
@@ -362,7 +397,7 @@ export function PlateCalculatorModal({
               </p>
             </div>
             <div className="border-x border-content/10">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-muted">Barbell</p>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-muted">{plateLoadedMachine ? 'Base' : 'Barbell'}</p>
               <p className="font-mono text-base font-bold text-content tabular-nums">
                 {breakdown.barbellWeight} {unit}
               </p>
@@ -416,7 +451,7 @@ export function PlateCalculatorModal({
               <div className="absolute left-0 right-2 h-2.5 rounded-r bg-zinc-500/55" />
               {rightDiscs.length === 0 ? (
                 <span className="relative z-10 ml-2 rounded bg-elevated px-2 py-0.5 text-[10px] font-semibold text-muted">
-                  Bar only
+                  {plateLoadedMachine ? 'No plates' : 'Bar only'}
                 </span>
               ) : (
                 rightDiscs.map((disc) => {
@@ -442,7 +477,8 @@ export function PlateCalculatorModal({
           {/* Explicit equation & chips */}
           <div className="mt-3 border-t border-content/8 pt-3 space-y-2">
             <p className="text-[11px] font-semibold text-muted font-mono tabular-nums">
-              {breakdown.barbellWeight} bar + {breakdown.perSideWeight}L + {breakdown.perSideWeight}R ={' '}
+              {!plateLoadedMachine && `${breakdown.barbellWeight} bar + `}
+              {breakdown.perSideWeight}L + {breakdown.perSideWeight}R ={' '}
               <span className="font-bold text-content">{breakdown.achievableWeight} {unit}</span>
             </p>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -466,7 +502,7 @@ export function PlateCalculatorModal({
             <span>
               {safeTarget < barbellWeight
                 ? `Target is below bar weight (${barbellWeight} ${unit}).`
-                : `Closest loadable weight: ${breakdown.achievableWeight} ${unit}`}
+                : `Highest load at or below target is ${breakdown.achievableWeight} ${unit}.`}
             </span>
           </div>
         )}
@@ -474,10 +510,12 @@ export function PlateCalculatorModal({
         {/* Available plates inventory */}
         <div>
           <p className="mb-2 text-[10px] font-bold uppercase tracking-widest text-muted">
-            Available Gym Plates ({unit})
+            {showGymName
+              ? `${activeGym.name} Plates (${unit})`
+              : `Available Gym Plates (${unit})`}
           </p>
           <div className="flex flex-wrap gap-1.5">
-            {DEFAULT_PLATES[unit].map((plate) => {
+            {PLATE_CATALOG[unit].map((plate) => {
               const enabled = availablePlates.includes(plate);
               return (
                 <button

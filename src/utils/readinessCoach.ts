@@ -153,7 +153,7 @@ export function scaleExerciseSetsForReadiness(
       const effectiveFactor = mode === 'assisted_reps' ? assistedFactor : factor;
       const rawScaled = Math.max(0, s.weight * effectiveFactor);
       const scaled = settings
-        ? roundSmartLoad(rawScaled, ex.name, settings)
+        ? roundSmartLoad(rawScaled, ex.name, settings, 'nearest', ex.equipment)
         : Math.max(0, Math.round(rawScaled * 2) / 2);
       return { ...s, weight: scaled };
     });

@@ -332,6 +332,7 @@ export function parseExternalWorkoutCsv(
 
     sessions.push({
       id: generateId(),
+      weightUnit: targetUnit,
       programId: FREESTYLE_PROGRAM_ID,
       dayId: FREESTYLE_PROGRAM_ID,
       workoutName: first.workoutName,

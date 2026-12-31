@@ -39,6 +39,7 @@ import { useAppStore } from '../../store/useAppStore';
 import { PremiumIcon } from '../../components/ui/PremiumIcon';
 import { getUiVisibility } from '../../utils/uiMode';
 import { JOINT_AREAS } from '../../utils/jointGuard';
+import { profileStorage } from '../../storage/accountScope';
 import {
   discardWorkoutDraft,
   findActiveWorkoutDraft,
@@ -88,8 +89,11 @@ export function HomePage() {
 
   useEffect(() => {
     const syncDraft = () => {
-      if (typeof localStorage === 'undefined') return;
-      setActiveDraft(findActiveWorkoutDraft(localStorage, programs));
+      try {
+        setActiveDraft(findActiveWorkoutDraft(profileStorage(), programs));
+      } catch {
+        setActiveDraft(null);
+      }
     };
     syncDraft();
     window.addEventListener('focus', syncDraft);
@@ -326,7 +330,7 @@ export function HomePage() {
                 title="Discard draft"
                 onClick={() => {
                   const snapshotKey = activeDraft.cacheKey;
-                  const raw = discardWorkoutDraft(localStorage, snapshotKey);
+                  const raw = discardWorkoutDraft(profileStorage(), snapshotKey);
                   setActiveDraft(null);
                   if (raw) {
                     toast('Discarded workout draft', {
@@ -334,8 +338,8 @@ export function HomePage() {
                       action: {
                         label: 'Undo',
                         onClick: () => {
-                          localStorage.setItem(snapshotKey, raw);
-                          setActiveDraft(findActiveWorkoutDraft(localStorage, programs));
+                          profileStorage().setItem(snapshotKey, raw);
+                          setActiveDraft(findActiveWorkoutDraft(profileStorage(), programs));
                         },
                       },
                     });

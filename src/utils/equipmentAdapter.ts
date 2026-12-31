@@ -69,7 +69,8 @@ export function findEquipmentMismatches(
   const mismatches: EquipmentMismatchItem[] = [];
 
   for (const exercise of exercises) {
-    const eq = inferExerciseEquipment(exercise.name);
+    if (exercise.sets.some(set => set.completed)) continue;
+    const eq = inferExerciseEquipment(exercise.name, exercise.equipment);
     if (allowed.has(eq)) continue;
 
     const mapped = mapToMuscleGroup(exercise.primaryMuscle || '');

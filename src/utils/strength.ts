@@ -1,4 +1,5 @@
 import type { EffortScale, Set, SetType } from '../types';
+import { findPlateLoad } from './plateLoads';
 
 export type WeightUnit = 'kg' | 'lbs';
 
@@ -136,40 +137,11 @@ export function calculateBarbellPlates(
   const safeBar = Number.isFinite(barbellWeight) ? Math.max(0, barbellWeight) : 0;
   const safeTarget = Number.isFinite(targetWeight) ? Math.max(0, targetWeight) : 0;
 
-  if (safeTarget <= safeBar) {
-    return {
-      targetWeight: safeTarget,
-      barbellWeight: safeBar,
-      achievableWeight: safeBar,
-      perSideWeight: 0,
-      platesPerSide: [],
-      remainderPerSide: 0,
-      isExact: Math.round(safeTarget * 100) === Math.round(safeBar * 100),
-    };
-  }
-
-  const sortedPlates = Array.from(
-    new Set(availablePlates.filter((p) => Number.isFinite(p) && p > 0)),
-  ).sort((a, b) => b - a);
-
-  let remainingScaled = Math.round(((safeTarget - safeBar) / 2) * 100);
-  let loadedPerSideScaled = 0;
-  const platesPerSide: Array<{ weight: number; count: number }> = [];
-
-  for (const plate of sortedPlates) {
-    const plateScaled = Math.round(plate * 100);
-    if (plateScaled <= 0) continue;
-    const count = Math.floor(remainingScaled / plateScaled);
-    if (count > 0) {
-      platesPerSide.push({ weight: plate, count });
-      remainingScaled -= count * plateScaled;
-      loadedPerSideScaled += count * plateScaled;
-    }
-  }
-
-  const perSideWeight = loadedPerSideScaled / 100;
-  const achievableWeight = Math.round((safeBar + perSideWeight * 2) * 100) / 100;
-  const remainderPerSide = remainingScaled / 100;
+  const { weight: achievableWeight, platesPerSide } = findPlateLoad(
+    safeTarget, safeBar, availablePlates, 'down', { includePlates: true },
+  );
+  const perSideWeight = Math.round((achievableWeight - safeBar) * 500) / 1000;
+  const remainderPerSide = Math.round(Math.max(0, safeTarget - achievableWeight) * 1000) / 2000;
 
   return {
     targetWeight: safeTarget,
@@ -178,7 +150,7 @@ export function calculateBarbellPlates(
     perSideWeight,
     platesPerSide,
     remainderPerSide,
-    isExact: remainingScaled === 0,
+    isExact: Math.abs(safeTarget - achievableWeight) <= 1e-6,
   };
 }
 

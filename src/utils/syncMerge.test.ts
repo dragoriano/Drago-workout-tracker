@@ -6,7 +6,7 @@ import {
   mergeCollectionsByKey,
   pruneSyncTombstones,
 } from './syncMerge.ts';
-import type { WorkoutProgram } from '../types/index.ts';
+import type { AppSettings, Goal, WorkoutProgram, WorkoutSession } from '../types/index.ts';
 
 describe('syncMerge', () => {
   it('merges entities by newest timestamp and prevents deleted items from resurrecting', () => {
@@ -38,7 +38,7 @@ describe('syncMerge', () => {
       [p1Old],
       [p1New, p2Deleted],
       (p) => p.id,
-      (p) => p.updatedAt,
+      (p) => p.updatedAt ?? p.createdAt,
       'programs',
       tombstones,
     );
@@ -77,5 +77,118 @@ describe('syncMerge', () => {
 
     assert.equal(payload.dailyFuelLogs?.[0].waterMl, 1500);
     assert.equal(payload.cardioLogs?.length, 1);
+  });
+
+  it('uses edit time for backdated sessions and falls back to event and creation dates for older backups', () => {
+    const original: WorkoutSession = {
+      id: 'session',
+      programId: 'program',
+      dayId: 'day',
+      date: 3000,
+      totalVolume: 0,
+      PRs: [],
+      duration: 0,
+      exercisesSnapshot: [],
+    };
+    const earlierLegacy = { ...original, date: 2000 };
+    const backdatedEdit = { ...original, date: 1000, updatedAt: 4000 };
+    const goal: Goal = {
+      id: 'goal',
+      title: 'Squat',
+      targetValue: 100,
+      currentValue: 0,
+      unit: 'kg',
+      deadline: null,
+      completed: false,
+      createdAt: 1000,
+    };
+    const laterGoal = { ...goal, createdAt: 2000, currentValue: 10 };
+
+    const legacy = mergeBackupPayloads(
+      { sessions: [earlierLegacy], goals: [goal] },
+      { sessions: [original], goals: [laterGoal] },
+    );
+    assert.deepEqual(legacy.sessions, [original]);
+    assert.deepEqual(legacy.goals, [laterGoal]);
+
+    const edited = { sessions: [backdatedEdit] };
+    assert.deepEqual(mergeBackupPayloads(legacy, edited).sessions, [backdatedEdit]);
+    assert.deepEqual(mergeBackupPayloads(edited, legacy).sessions, [backdatedEdit]);
+  });
+
+  it('propagates durable deletions between devices and restores only strictly newer edits', () => {
+    const log = {
+      id: 'cardio',
+      date: 1000,
+      activity: 'walk' as const,
+      durationMinutes: 20,
+      intensity: 'zone2' as const,
+    };
+    const key = makeTombstoneKey('cardioLogs', log.id);
+    const other = makeTombstoneKey('goals', 'other');
+    const originalBackup = { cardioLogs: [{ ...log, updatedAt: 2000 }] };
+    const cloudBackup = mergeBackupPayloads(
+      { tombstones: { [key]: 4000 } },
+      { ...originalBackup, tombstones: { [key]: 3500, [other]: 3000 } },
+      { [key]: 4500 },
+    );
+    assert.deepEqual(cloudBackup.tombstones, { [key]: 4500, [other]: 3000 });
+    assert.deepEqual(cloudBackup.cardioLogs, []);
+
+    const staleDevice = { cardioLogs: [log] };
+    const downloaded = mergeBackupPayloads(staleDevice, cloudBackup);
+    assert.deepEqual(downloaded.cardioLogs, []);
+    assert.deepEqual(downloaded.tombstones, cloudBackup.tombstones);
+    const tiedEdit = { ...log, updatedAt: 4500 };
+    assert.deepEqual(mergeBackupPayloads(downloaded, { cardioLogs: [tiedEdit] }).cardioLogs, []);
+
+    const recreated = { ...log, updatedAt: 5000 };
+    const restored = mergeBackupPayloads(downloaded, { cardioLogs: [recreated] });
+    assert.deepEqual(restored.cardioLogs, [recreated]);
+    assert.deepEqual(restored.tombstones, cloudBackup.tombstones);
+    assert.deepEqual(mergeBackupPayloads(staleDevice, restored).cardioLogs, [recreated]);
+  });
+
+  it('resolves equal edit times consistently regardless of merge direction and JSON property order', () => {
+    const other: WorkoutProgram = {
+      name: 'Alpha',
+      id: 'program',
+      theme: 'emerald',
+      status: 'active',
+      createdAt: 1000,
+      updatedAt: 2000,
+      days: [],
+    };
+    const { id, ...details } = other;
+    const winner = { id, ...details, name: 'Zulu' };
+    const first = { programs: [other] };
+    const second = { programs: [winner] };
+
+    assert.deepEqual(mergeBackupPayloads(first, second).programs, [winner]);
+    assert.deepEqual(mergeBackupPayloads(second, first).programs, [winner]);
+  });
+
+  it('picks the newest settings on both devices and resolves unstamped settings consistently', () => {
+    const legacy: AppSettings = {
+      theme: 'system',
+      themeColor: 'emerald',
+      smartSuggestions: true,
+      overloadWarnings: true,
+      autoDeload: false,
+      soundEnabled: true,
+      voiceCountdownEnabled: false,
+      syncEnabled: true,
+    };
+    const older: AppSettings = { ...legacy, theme: 'light', updatedAt: 2000 };
+    const newer: AppSettings = { ...legacy, theme: 'dark', updatedAt: 3000 };
+    assert.deepEqual(mergeBackupPayloads({ settings: legacy }, { settings: newer }).settings, newer);
+    assert.deepEqual(mergeBackupPayloads({ settings: older }, { settings: newer }).settings, newer);
+    assert.deepEqual(mergeBackupPayloads({ settings: newer }, { settings: older }).settings, newer);
+
+    const otherLegacy: AppSettings = { ...legacy, theme: 'light' };
+    assert.deepEqual(
+      mergeBackupPayloads({ settings: legacy }, { settings: otherLegacy }).settings,
+      mergeBackupPayloads({ settings: otherLegacy }, { settings: legacy }).settings,
+    );
   });
 });

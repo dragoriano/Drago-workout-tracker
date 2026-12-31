@@ -848,4 +848,134 @@ describe('Smart Coach v2 — Double Progression, Context & Live Autoregulation',
     assert.equal(evalRes.status, 'overload');
     assert.equal(evalRes.targetWeight, 82.5);
   });
+
+  it('snaps coach progression to active gym stack and pivots to +reps at gym ceiling', () => {
+    const gymSettings: AppSettings = {
+      ...BASE_SETTINGS,
+      gyms: [
+        {
+          id: 'g-hotel',
+          name: 'Hotel Gym',
+          equipmentPreset: 'dumbbells_only',
+          barbellWeight: 20,
+          availablePlates: [20, 10, 5, 2.5],
+          dumbbellRange: { min: 2, max: 24, step: 2 },
+          cableRange: { min: 2.5, max: 50, step: 2.5, addOnStep: 0 },
+          machineRange: { min: 5, max: 80, step: 5, addOnStep: 0 },
+        },
+      ],
+      activeGymId: 'g-hotel',
+    };
+
+    // Pin machine jumps by real 5 kg stack step instead of generic 2.5 kg
+    const machEx = makeExercise({
+      name: 'Leg Extension',
+      sets: makeSets(40, 12, false),
+      history: [
+        { sessionId: 'm1', date: 1000, sets: makeSets(40, 12, true, 2) },
+        { sessionId: 'm2', date: 2000, sets: makeSets(40, 12, true, 2) },
+      ],
+    });
+    const machEval = evaluateExerciseCoach(machEx, false, gymSettings);
+    assert.equal(machEval.status, 'overload');
+    assert.equal(machEval.targetWeight, 45);
+
+    // Dumbbell Bench Press at Hotel Gym ceiling (24 kg) pivots to +1 rep
+    const maxDbEx = makeExercise({
+      name: 'Dumbbell Bench Press',
+      sets: makeSets(24, 10, false),
+      history: [
+        { sessionId: 'd1', date: 1000, sets: makeSets(24, 10, true, 2) },
+        { sessionId: 'd2', date: 2000, sets: makeSets(24, 10, true, 2) },
+      ],
+    });
+    const maxDbEval = evaluateExerciseCoach(maxDbEx, false, gymSettings);
+    assert.equal(maxDbEval.status, 'overload');
+    assert.equal(maxDbEval.progressionKind, 'double_reps');
+    assert.equal(maxDbEval.targetWeight, 24);
+    assert.equal(maxDbEval.targetReps, 11);
+    assert.match(maxDbEval.rationale, /Hotel Gym max/i);
+
+    // Live autoregulation skips upward bump when already at gym max
+    const atMaxLive = makeExercise({
+      name: 'Dumbbell Bench Press',
+      sets: [
+        { id: 'x1', weight: 24, reps: 12, completed: true, rpe: 6 },
+        { id: 'x2', weight: 24, reps: 8, completed: false },
+      ],
+    });
+    assert.equal(evaluateLiveSetAutoregulation(atMaxLive, gymSettings), null);
+  });
+
+  it('progresses each custom dumbbell set to the next weight across a split rack', () => {
+    const gymSettings: AppSettings = {
+      ...BASE_SETTINGS,
+      gyms: [{
+        id: 'g-split',
+        name: 'Split Rack',
+        equipmentPreset: 'home_gym',
+        barbellWeight: 20,
+        availablePlates: [10, 5],
+        dumbbellRange: { min: 2, max: 20, step: 4, splitBelow: 8, lightStep: 1 },
+        cableRange: { min: 5, max: 50, step: 5 },
+        machineRange: { min: 5, max: 50, step: 5 },
+      }],
+    };
+    const sets = [
+      { id: 'top', weight: 8, reps: 8, completed: true },
+      { id: 'backoff', weight: 6, reps: 8, completed: true },
+    ];
+    const press = makeExercise({
+      name: 'High Incline Press',
+      equipment: 'Dumbbell',
+      sets: sets.map((set) => ({ ...set, completed: false })),
+      history: [{ sessionId: 'a', date: 1000, sets }, { sessionId: 'b', date: 2000, sets }],
+    });
+
+    assert.equal(evaluateExerciseCoach(press, false, gymSettings).targetWeight, 12);
+    assert.deepEqual(computeSmartSets(press, false, gymSettings).map((set) => set.weight), [12, 7]);
+    assert.equal(evaluateLiveSetAutoregulation({
+      ...press,
+      sets: [
+        { ...sets[0], rpe: 6 },
+        { ...sets[1], weight: 8, completed: false },
+      ],
+    }, gymSettings), null);
+  });
+
+  it('uses the next smaller assistance on a stack and progresses reps at its lightest setting', () => {
+    const gymSettings: AppSettings = {
+      ...BASE_SETTINGS,
+      gyms: [{
+        id: 'g-stack',
+        name: 'Stack Gym',
+        equipmentPreset: 'full_gym',
+        barbellWeight: 20,
+        availablePlates: [10, 5],
+        dumbbellRange: { min: 2, max: 20, step: 2 },
+        cableRange: { min: 5, max: 50, step: 5 },
+        machineRange: { min: 5, max: 80, step: 5, addOnStep: 1.25 },
+      }],
+    };
+    const assistedExercise = (weight: number) => makeExercise({
+      name: 'Assisted Pull-Up',
+      trackingMode: 'assisted_reps',
+      sets: makeSets(weight, 4, false, 2),
+      history: [
+        { sessionId: 'a', date: 1000, sets: makeSets(weight, 4, true, 2) },
+        { sessionId: 'b', date: 2000, sets: makeSets(weight, 4, true, 2) },
+      ],
+    });
+
+    assert.deepEqual(
+      computeSmartSets(assistedExercise(10), false, gymSettings).map((set) => set.weight),
+      [6.25, 6.25],
+    );
+    const minimum = assistedExercise(5);
+    const evaluation = evaluateExerciseCoach(minimum, false, gymSettings);
+    assert.equal(evaluation.progressionKind, 'double_reps');
+    assert.equal(evaluation.targetWeight, 5);
+    assert.equal(evaluation.targetReps, 5);
+    assert.deepEqual(computeSmartSets(minimum, false, gymSettings).map((set) => set.reps), [5, 5]);
+  });
 });

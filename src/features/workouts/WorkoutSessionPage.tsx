@@ -1,7 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
-import { Calculator, ChevronLeft, RotateCcw, Dumbbell, CheckCircle2, Trophy, X, Edit2, Plus, Zap, Sparkles, Timer, Flame } from 'lucide-react';
-import type { Exercise, ExerciseTrackingMode, FormReview, GymEquipmentProfile, Set, WorkoutSession } from '../../types';
+import { Calculator, ChevronLeft, RotateCcw, Dumbbell, CheckCircle2, Trophy, X, Edit2, Plus, Zap, Sparkles, Timer, Flame, Check, Pencil } from 'lucide-react';
+import type { Exercise, ExerciseTrackingMode, FormReview, Set, WorkoutDay, WorkoutProgram } from '../../types';
+import { db } from '../../storage/db';
+import { useWorkoutDraft } from './hooks/useWorkoutDraft';
+import { useWorkoutCompletion } from './hooks/useWorkoutCompletion';
+import { useSessionGym } from './hooks/useSessionGym';
+import { useSessionCoaching } from './hooks/useSessionCoaching';
+import { convertWeight } from '../../utils/strengthStandards';
 import { motion, AnimatePresence, Reorder } from 'framer-motion';
 import confetti from 'canvas-confetti';
 import { toast } from 'sonner';
@@ -10,7 +16,10 @@ import { ConfirmModal } from '../../components/ui/ConfirmModal';
 import { Button } from '../../components/ui/Button';
 import { Progress } from '../../components/ui/Progress';
 import { SwapModal } from '../../components/ui/SwapModal';
+import { AppDialog } from '../../components/ui/Dialog';
+import { GymProfileModal } from '../../components/ui/GymProfileModal';
 import { PlateCalculatorModal } from '../../components/ui/PlateCalculatorModal';
+import { formatGymSummary, resolveActiveGym } from '../../utils/gymInventory';
 import { EXERCISE_DATABASE, getExerciseMuscleGroups } from '../../data/exercises';
 import { generateId } from '../../utils/uuid';
 import { useAppStore } from '../../store/useAppStore';
@@ -25,42 +34,12 @@ import {
   resolveSupersetSetCompletion,
   toggleSupersetLink,
 } from '../../utils/supersets';
-import {
-  computeOverloadSpikePercent,
-  computeSmartSets,
-  detectSessionPRs,
-  roundSmartLoad,
-} from '../../utils/workoutCoach';
-import { detectLiftPlateaus, type PlateauAlert } from '../../utils/coachingInsights';
-import { evaluateProactiveFatigue } from '../../utils/proactiveFatigue';
-import { computeWeeklyVolumeLandmarks } from '../../utils/volumeLandmarks';
-import {
-  buildFreestyleExercise,
-  buildProgramFromFreestyle,
-  CatalogExerciseItem,
-  FREESTYLE_PROGRAM_ID,
-  mergeExerciseCatalog,
-} from '../../utils/customExercises';
-import { buildRepeatedSessionExercises } from '../../utils/repeatSession';
-import { findEquipmentMismatches } from '../../utils/equipmentAdapter';
-import { EQUIPMENT_PROFILE_META } from '../../utils/programBlueprints';
-import {
-  computeMuscleRecovery,
-  isTrackedMuscleGroup,
-  MuscleRecoveryStatus,
-  resolveExerciseBroadMuscles,
-  type BroadMuscleGroup,
-} from '../../utils/muscleRecovery';
-import {
-  getSuggestedFreestyleTitle,
-  pickRecommendedExercisesForMuscles,
-} from '../../utils/anatomicalRecovery';
-import {
-  evaluateLiveSetPR,
-  getExerciseLivePRSetMap,
-  type LivePRHit,
-} from '../../utils/liveSessionPR';
-import { computeMesocycleProgress, formatMesocycleTargetEffort } from '../../utils/mesocycle';
+import { computeSmartSets, roundSmartLoad } from '../../utils/workoutCoach';
+import { buildExerciseSwap, buildFreestyleExercise, type CatalogExerciseItem } from '../../utils/customExercises';
+import { isTrackedMuscleGroup, type BroadMuscleGroup } from '../../utils/muscleRecovery';
+import { getSuggestedFreestyleTitle, pickRecommendedExercisesForMuscles } from '../../utils/anatomicalRecovery';
+import { evaluateLiveSetPR } from '../../utils/liveSessionPR';
+import { formatMesocycleTargetEffort } from '../../utils/mesocycle';
 
 const CameraFormCoachModal = React.lazy(() =>
   import('./components/CameraFormCoachModal').then((m) => ({
@@ -77,28 +56,11 @@ const VideoUploadFormModal = React.lazy(() =>
     default: m.VideoUploadFormModal,
   })),
 );
+import { scaleExerciseSetsForReadiness } from '../../utils/readinessCoach';
+import { playPRFanfare, playSetCompleteCue, triggerHaptic } from '../../utils/workoutAudio';
+import { acquireWorkoutWakeLock, releaseWorkoutWakeLock } from '../../utils/nativeHardware';
 import {
-  evaluateReadinessPrescription,
-  getTodayReadinessCheckin,
-  scaleExerciseSetsForReadiness,
-} from '../../utils/readinessCoach';
-import {
-  playCountdownTick,
-  playPRFanfare,
-  playRestFinishChime,
-  playSetCompleteCue,
-  triggerHaptic,
-} from '../../utils/workoutAudio';
-import {
-  acquireWorkoutWakeLock,
-  cancelBackgroundRestAlert,
-  releaseWorkoutWakeLock,
-  scheduleBackgroundRestAlert,
-} from '../../utils/nativeHardware';
-import {
-  DEFAULT_PLATES,
   isWarmupSet,
-  resolveBarbellWeight,
   type WeightUnit,
 } from '../../utils/strength';
 import { applyWarmupSets, generateWarmupSets } from '../../utils/warmupGenerator';
@@ -106,7 +68,7 @@ import { getUiVisibility } from '../../utils/uiMode';
 import { suggestWarmupRoutine } from '../../utils/conditioning';
 import type { ParsedVoiceCommand } from '../../utils/voiceSetParser';
 import { WorkoutBlock } from './components/SessionExerciseCard';
-import { RestTimerOverlay } from './components/RestTimerOverlay';
+import { SessionRestTimer, type RestTimerHandle } from './components/SessionRestTimer';
 import { QuickAddExerciseModal } from './components/QuickAddExerciseModal';
 import { VoiceLogButton } from './components/VoiceLogButton';
 import { WarmupMobilityModal } from './components/WarmupMobilityModal';
@@ -125,15 +87,40 @@ const ExerciseTechniqueModal = React.lazy(() =>
 
 export function WorkoutSessionPage() {
   const { programId, dayId } = useParams();
-  const [searchParams] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
-  const isFreestyle = !programId && !dayId;
-  const routeState = (location.state as {
-    repeatSession?: WorkoutSession;
-    seedExercises?: CatalogExerciseItem[];
-    workoutName?: string;
-  } | null) ?? null;
+  const isHydrated = useAppStore(s => s.isHydrated);
+  const unit = useAppStore(s => s.settings?.weightUnit ?? 'kg');
+  const program = useAppStore(s => s.programs.find(p => p.id === programId));
+  const day = program?.days.find(d => d.id === dayId);
+
+  if (!isHydrated) {
+    return <div className="p-4 flex justify-center items-center h-full text-muted">Loading...</div>;
+  }
+  if ((programId || dayId) && (!program || !day)) {
+    return (
+      <div className="p-8 flex flex-col items-center justify-center h-[100dvh] bg-page text-content gap-4 text-center">
+        <p className="text-lg font-bold text-red-500">Workout day or program not found.</p>
+        <button
+          onClick={() => navigate('/')}
+          className="rounded-xl bg-primary-500 px-6 py-2 font-bold text-white hover:bg-primary-400"
+        >
+          Go Back Home
+        </button>
+      </div>
+    );
+  }
+
+  // Never mount draft autosave before hydration or reuse state across workout routes.
+  return <ActiveWorkout key={location.key + unit} program={program} day={day} />;
+}
+
+function ActiveWorkout({ program, day }: { key?: React.Key; program?: WorkoutProgram; day?: WorkoutDay }) {
+  const programId = program?.id;
+  const dayId = day?.id;
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const isFreestyle = !program;
 
   const targetMuscles = React.useMemo<BroadMuscleGroup[]>(() => {
     const raw = searchParams.get('muscles');
@@ -144,28 +131,27 @@ export function WorkoutSessionPage() {
       .filter((m): m is BroadMuscleGroup => isTrackedMuscleGroup(m));
   }, [searchParams]);
 
-  const programs = useAppStore(s => s.programs);
   const sessions = useAppStore(s => s.sessions);
   const customExercises = useAppStore(s => s.customExercises);
   const readinessCheckins = useAppStore(s => s.readinessCheckins);
-  const formReviews = useAppStore(s => s.formReviews);
   const settings = useAppStore(s => s.settings);
-  const updateSettings = useAppStore(s => s.updateSettings);
+  const sessionUnit: WeightUnit = settings?.weightUnit === 'lbs' ? 'lbs' : 'kg';
+  const activeGym = React.useMemo(() => resolveActiveGym(settings), [settings]);
   const ui = getUiVisibility(settings);
-  const isHydrated = useAppStore(s => s.isHydrated);
-
-  const program = programId ? (programs.find(p => p.id === programId) || null) : null;
-  const day = program && dayId ? program.days.find(d => d.id === dayId) : null;
-
-  const [exercises, setExercises] = useState<Exercise[]>([]);
-  const [freestyleName, setFreestyleName] = useState('Quick Workout');
+  const {
+    cacheKey, isFinishingRef, exercises, setExercises, freestyleName, setFreestyleName,
+    startTime, setStartTime, pendingReviewIds, setPendingReviewIds, showReplaceDraft,
+    setShowReplaceDraft, newFreestyle, newProgramExercises,
+  } = useWorkoutDraft({
+    program, day, sessions, customExercises, readinessCheckins, settings, targetMuscles, sessionUnit,
+  });
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [isAddExerciseOpen, setIsAddExerciseOpen] = useState(false);
   const [saveAsProgram, setSaveAsProgram] = useState(false);
-  const [startTime, setStartTime] = useState(Date.now());
-  const [restTimer, setRestTimer] = useState<number | null>(null);
-  const [initialRestTimer, setInitialRestTimer] = useState<number | null>(null);
-  const [restSubtitle, setRestSubtitle] = useState<string>('Recovery');
+  const restTimerRef = useRef<RestTimerHandle>(null);
+  const startRestTimer = React.useCallback((seconds: number, label?: string) => {
+    restTimerRef.current?.start(seconds, label);
+  }, []);
   const [activeSupersetFocusId, setActiveSupersetFocusId] = useState<string | null>(null);
   const [supersetBanner, setSupersetBanner] = useState<{
     groupLabel: string;
@@ -174,13 +160,21 @@ export function WorkoutSessionPage() {
     targetExerciseId: string;
   } | null>(null);
   const supersetBannerTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [showOverloadWarning, setShowOverloadWarning] = useState(false);
-  const [overloadPercent, setOverloadPercent] = useState(0);
-  const [isDeloadDay, setIsDeloadDay] = useState(false);
-  const [expandedExercises, setExpandedExercises] = useState<Record<string, boolean>>({});
+  const isDeloadDay = !!day?.isDeloadDay;
+  const [expandedExercises, setExpandedExercises] = useState<Record<string, boolean>>(() =>
+    exercises.length ? { [exercises[0].id]: true } : {},
+  );
 
   const [noteConfig, setNoteConfig] = useState<{isOpen: boolean, exerciseId: string, initialValue: string} | null>(null);
   const [isWarmupModalOpen, setIsWarmupModalOpen] = useState(false);
+  const {
+    isGymSwitcherOpen, setIsGymSwitcherOpen, gymEditorOpen, editingGym, showSnapBanner,
+    setShowSnapBanner, savedGyms, fullCatalog, equipmentMismatches, unsnappedSummary,
+    handleSelectGym, handleOpenGymEditor, handleCloseGymEditor, handleSaveGymFromSession,
+    handleDeleteGymFromSession, handleSnapLoadsToGym, handleAdaptAllToProfile,
+  } = useSessionGym({
+    exercises, setExercises, sessions, customExercises, settings, activeGym, sessionUnit, isDeloadDay,
+  });
   const [techniqueExerciseId, setTechniqueExerciseId] = useState<string | null>(null);
   const [swapConfig, setSwapConfig] = useState<{isOpen: boolean, exercise: Exercise} | null>(null);
   const [chartConfig, setChartConfig] = useState<{isOpen: boolean, exercise: Exercise | null}>({isOpen: false, exercise: null});
@@ -190,7 +184,13 @@ export function WorkoutSessionPage() {
     exerciseName?: string;
     weight: number;
   }>({ isOpen: false, weight: 0 });
-  const [showFinishConfirm, setShowFinishConfirm] = useState(false);
+  const {
+    isFinishing, showFinishConfirm, setShowFinishConfirm, handleFinishWorkout,
+    showOverloadWarning, overloadPercent, acknowledgeOverload,
+  } = useWorkoutCompletion({
+    program, day, settings, activeGym, exercises, pendingReviewIds, saveAsProgram,
+    cacheKey, startTime, freestyleName, isFinishingRef,
+  });
   const [prNotification, setPrNotification] = useState<{
     exerciseName: string;
     headline: string;
@@ -199,17 +199,6 @@ export function WorkoutSessionPage() {
     secondaryTags: string[];
   } | null>(null);
   const prToastTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingSessionId = useRef<string | null>(null);
-  const isFinishingRef = useRef(false);
-  const initializedSessionKeyRef = useRef<string | null>(null);
-  const finishNavTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [restEndTime, setRestEndTime] = useState<number | null>(null);
-  const [isRestPaused, setIsRestPaused] = useState(false);
-  const [pausedRestRemaining, setPausedRestRemaining] = useState<number | null>(null);
-  const lastSpokenSecondRef = useRef<number | null>(null);
-  const lastTickedSecondRef = useRef<number | null>(null);
-  const settingsRef = useRef(settings);
-  settingsRef.current = settings;
   const [showRestartConfirm, setShowRestartConfirm] = useState(false);
   const [readinessApplied, setReadinessApplied] = useState(false);
   const [fatigueApplied, setFatigueApplied] = useState(false);
@@ -219,7 +208,6 @@ export function WorkoutSessionPage() {
     review: FormReview;
     exercise: Exercise;
   } | null>(null);
-  const pendingFormReviewIdsRef = useRef<string[]>([]);
 
   useEffect(() => {
     if (settings?.keepAwakeDuringWorkout === false) {
@@ -240,189 +228,9 @@ export function WorkoutSessionPage() {
     };
   }, [settings?.keepAwakeDuringWorkout]);
 
-  useEffect(() => {
-    if (isRestPaused || restEndTime === null || !settings?.restNotificationsEnabled) {
-      cancelBackgroundRestAlert();
-      return;
-    }
-
-    scheduleBackgroundRestAlert(
-      restEndTime,
-      'Rest Complete — Dragoriano',
-      restSubtitle ? `Time for ${restSubtitle}` : 'Time to hit your next set.',
-    );
-    return () => {
-      cancelBackgroundRestAlert();
-    };
-  }, [restEndTime, isRestPaused, restSubtitle, settings?.restNotificationsEnabled]);
-
-  useEffect(() => {
-    return () => {
-      if (finishNavTimeoutRef.current) {
-        clearTimeout(finishNavTimeoutRef.current);
-      }
-      if (prToastTimeoutRef.current) {
-        clearTimeout(prToastTimeoutRef.current);
-      }
-      cancelBackgroundRestAlert();
-    };
+  useEffect(() => () => {
+    if (prToastTimeoutRef.current) clearTimeout(prToastTimeoutRef.current);
   }, []);
-
-  useEffect(() => {
-    if (!isHydrated || (!isFreestyle && (!program || !day)) || isFinishingRef.current) return;
-
-    const sessionKey = isFreestyle
-      ? `freestyle_${routeState?.repeatSession?.id || routeState?.workoutName || targetMuscles.join(',')}`
-      : `${programId}_${dayId}`;
-    if (initializedSessionKeyRef.current === sessionKey) return;
-    initializedSessionKeyRef.current = sessionKey;
-
-    if (isFreestyle && routeState?.repeatSession) {
-      const cloned = buildRepeatedSessionExercises(routeState.repeatSession, sessions);
-      setIsDeloadDay(false);
-      setExercises(cloned);
-      setFreestyleName(routeState.repeatSession.workoutName || 'Repeated Workout');
-      if (cloned.length > 0) setExpandedExercises({ [cloned[0].id]: true });
-      return;
-    }
-
-    if (isFreestyle && routeState?.seedExercises && routeState.seedExercises.length > 0) {
-      const seeded = routeState.seedExercises.map((item) =>
-        buildFreestyleExercise(item, sessions, settings, {
-          setsCount: 3,
-          defaultReps: 10,
-          defaultDuration: 45,
-          trackingMode: item.trackingMode,
-        }),
-      );
-      setIsDeloadDay(false);
-      setExercises(seeded);
-      if (routeState.workoutName) setFreestyleName(routeState.workoutName);
-      if (seeded.length > 0) setExpandedExercises({ [seeded[0].id]: true });
-      return;
-    }
-
-    // 1. Try to recover active session
-    const cacheKey = isFreestyle
-      ? 'dragoriano_session_freestyle'
-      : `dragoriano_session_${programId}_${dayId}`;
-    const cachedStr = localStorage.getItem(cacheKey);
-    if (cachedStr) {
-      try {
-        const cached = JSON.parse(cachedStr);
-        if (cached.exercises && cached.exercises.length > 0) {
-          const ageInMs = Date.now() - (cached.startTime || 0);
-          // Only auto-restore if session is less than 16 hours old
-          if (ageInMs < 16 * 60 * 60 * 1000) {
-            const restoredExercises = cached.exercises.map((ex: any) => {
-              const globalHistory = sessions
-                .filter(s => s.exercisesSnapshot?.some(e => e.name.toLowerCase().trim() === ex.name.toLowerCase().trim()))
-                .map(s => {
-                  const matchingEx = s.exercisesSnapshot.find(e => e.name.toLowerCase().trim() === ex.name.toLowerCase().trim());
-                  return {
-                    sessionId: s.id,
-                    date: s.date,
-                    sets: matchingEx?.sets || []
-                  };
-                })
-                .sort((a, b) => a.date - b.date);
-              return { ...ex, history: globalHistory };
-            });
-            setExercises(restoredExercises);
-            if (isFreestyle && cached.workoutName) setFreestyleName(cached.workoutName);
-            if (cached.startTime) setStartTime(cached.startTime);
-            setExpandedExercises({ [restoredExercises[0].id]: true });
-
-            const isDeload = !!day?.isDeloadDay;
-            setIsDeloadDay(isDeload);
-            return; // Successfully restored from draft
-          } else {
-            localStorage.removeItem(cacheKey); // Prune old stale data
-          }
-        }
-      } catch (e) {
-        console.error("Failed to parse cached session", e);
-      }
-    }
-
-    if (isFreestyle || !day) {
-      setIsDeloadDay(false);
-      setExercises([]);
-      if (isFreestyle && targetMuscles.length > 0) {
-        setFreestyleName(getSuggestedFreestyleTitle(targetMuscles));
-      }
-      return;
-    }
-
-    // 2. Normal Initialization (Apply Smart Suggestions & Auto Deload)
-    const isDeload = !!day.isDeloadDay;
-    setIsDeloadDay(isDeload);
-    const initMeso = computeMesocycleProgress(program, sessions);
-    const initReadiness = getTodayReadinessCheckin(readinessCheckins);
-    const initRecovery = computeMuscleRecovery(sessions, {
-      customExercises,
-      resolveFallbackMuscles: getExerciseMuscleGroups,
-    });
-
-    const processedExercises = day.exercises.map(ex => {
-      const globalHistory = sessions
-        .filter(s => s.exercisesSnapshot?.some(e => e.name.toLowerCase().trim() === ex.name.toLowerCase().trim()))
-        .map(s => {
-          const matchingEx = s.exercisesSnapshot.find(e => e.name.toLowerCase().trim() === ex.name.toLowerCase().trim());
-          return {
-            sessionId: s.id,
-            date: s.date,
-            sets: matchingEx?.sets || []
-          };
-        })
-        .sort((a, b) => a.date - b.date);
-      const exWithHistory = { ...ex, history: globalHistory };
-      const { primary } = resolveExerciseBroadMuscles(
-        exWithHistory,
-        customExercises,
-        getExerciseMuscleGroups,
-      );
-      const muscleStatus = primary
-        ? initRecovery.find((r) => r.muscle === primary) ?? null
-        : null;
-      return {
-        ...exWithHistory,
-        sets: computeSmartSets(exWithHistory, isDeload, settings, {
-          mesocycle: initMeso,
-          muscleReadiness: muscleStatus,
-          todayReadinessScore: initReadiness?.score ?? null,
-        }),
-      };
-    });
-
-    setExercises(processedExercises);
-    if (processedExercises.length > 0) {
-      setExpandedExercises({ [processedExercises[0].id]: true });
-    }
-  }, [isHydrated, isFreestyle, programId, dayId, program, day]);
-
-  useEffect(() => {
-    if (isFinishingRef.current) return;
-    const cacheKey = isFreestyle
-      ? 'dragoriano_session_freestyle'
-      : programId && dayId
-        ? `dragoriano_session_${programId}_${dayId}`
-        : null;
-    if (!cacheKey) return;
-
-    if (exercises.length > 0) {
-      localStorage.setItem(
-        cacheKey,
-        JSON.stringify({
-          startTime,
-          workoutName: isFreestyle ? freestyleName : undefined,
-          exercises,
-        }),
-      );
-    } else if (isFreestyle) {
-      localStorage.removeItem(cacheKey);
-    }
-  }, [exercises, startTime, freestyleName, isFreestyle, programId, dayId]);
 
   const toggleExercise = (id: string) => {
     setExpandedExercises(prev => ({
@@ -518,7 +326,7 @@ export function WorkoutSessionPage() {
           sets: ex.sets.map((s) => {
             if (s.completed || isWarmupSet(s)) return s;
             const nextWeight =
-              s.weight > 0 ? roundSmartLoad(s.weight * factor, ex.name, settings) : s.weight;
+              s.weight > 0 ? roundSmartLoad(s.weight * factor, ex.name, settings, 'nearest', ex.equipment) : s.weight;
             return {
               ...s,
               weight: nextWeight,
@@ -612,13 +420,6 @@ export function WorkoutSessionPage() {
   };
 
   const handleGenerateWarmup = (exerciseId: string) => {
-    const unit: WeightUnit = settings?.weightUnit === 'lbs' ? 'lbs' : 'kg';
-    const barbellWeight = resolveBarbellWeight(settings?.barbellWeight, unit);
-    const availablePlates =
-      settings?.availablePlates && settings.availablePlates.length > 0
-        ? settings.availablePlates
-        : DEFAULT_PLATES[unit];
-
     setExercises(prev =>
       prev.map(ex => {
         if (ex.id !== exerciseId) return ex;
@@ -627,9 +428,12 @@ export function WorkoutSessionPage() {
         if (!Number.isFinite(workingWeight) || workingWeight <= 0) return ex;
 
         const warmups = generateWarmupSets(workingWeight, {
-          barbellWeight,
-          availablePlates,
-          unit,
+          barbellWeight: activeGym.barbellWeight,
+          availablePlates: activeGym.availablePlates,
+          unit: sessionUnit,
+          exerciseName: ex.name,
+          explicitEquipment: ex.equipment,
+          gym: activeGym,
         });
         if (warmups.length === 0) return ex;
 
@@ -735,101 +539,6 @@ export function WorkoutSessionPage() {
     }
   };
 
-  const startRestTimer = (seconds: number, label = 'Recovery') => {
-    if (seconds <= 0) return;
-    const end = Date.now() + seconds * 1000;
-    lastSpokenSecondRef.current = null;
-    lastTickedSecondRef.current = null;
-    setIsRestPaused(false);
-    setPausedRestRemaining(null);
-    setRestSubtitle(label);
-    setInitialRestTimer(seconds);
-    setRestEndTime(end);
-    setRestTimer(seconds);
-  };
-
-  const handleToggleRestPause = () => {
-    if (isRestPaused) {
-      const resumeSec = Math.max(1, pausedRestRemaining ?? restTimer ?? 1);
-      lastSpokenSecondRef.current = null;
-      lastTickedSecondRef.current = null;
-      setRestEndTime(Date.now() + resumeSec * 1000);
-      setPausedRestRemaining(null);
-      setIsRestPaused(false);
-    } else {
-      const remaining =
-        restEndTime !== null
-          ? Math.max(1, Math.ceil((restEndTime - Date.now()) / 1000))
-          : Math.max(1, restTimer ?? 1);
-      setRestEndTime(null);
-      setPausedRestRemaining(remaining);
-      setRestTimer(remaining);
-      setIsRestPaused(true);
-    }
-  };
-
-  const handleToggleRestSound = () => {
-    const current = settingsRef.current;
-    const nextVal = !(current?.soundEnabled ?? true);
-    if (current) {
-      useAppStore.getState().updateSettings({ soundEnabled: nextVal }).catch(() => {});
-    }
-  };
-
-  useEffect(() => {
-    if (isRestPaused || restEndTime === null) return;
-
-    let completed = false;
-    const tick = () => {
-      if (completed) return;
-      const remaining = Math.max(0, Math.ceil((restEndTime - Date.now()) / 1000));
-      const currentSettings = settingsRef.current;
-
-      if (remaining <= 0) {
-        completed = true;
-        clearInterval(interval);
-        playRestFinishChime(Boolean(currentSettings?.soundEnabled));
-        triggerHaptic('rest_done', Boolean(currentSettings?.vibrateOnComplete));
-        lastSpokenSecondRef.current = null;
-        lastTickedSecondRef.current = null;
-        setRestEndTime(null);
-        setRestTimer(null);
-        setInitialRestTimer(null);
-        setIsRestPaused(false);
-        setPausedRestRemaining(null);
-        return;
-      }
-
-      setRestTimer((prev) => (prev === remaining ? prev : remaining));
-
-      if (remaining >= 1 && remaining <= 3 && lastTickedSecondRef.current !== remaining) {
-        lastTickedSecondRef.current = remaining;
-        playCountdownTick(remaining, Boolean(currentSettings?.soundEnabled));
-        triggerHaptic('tick', Boolean(currentSettings?.vibrateOnComplete));
-      }
-
-      if (currentSettings?.voiceCountdownEnabled && remaining >= 1 && remaining <= 5 && lastSpokenSecondRef.current !== remaining) {
-        lastSpokenSecondRef.current = remaining;
-        try {
-          const utterance = new SpeechSynthesisUtterance(String(remaining));
-          utterance.rate = 1.5;
-          utterance.pitch = 1.2;
-          window.speechSynthesis.speak(utterance);
-        } catch {}
-      }
-    };
-
-    const interval = setInterval(tick, 250);
-    tick();
-    document.addEventListener('visibilitychange', tick);
-    window.addEventListener('focus', tick);
-    return () => {
-      clearInterval(interval);
-      document.removeEventListener('visibilitychange', tick);
-      window.removeEventListener('focus', tick);
-    };
-  }, [restEndTime, isRestPaused]);
-
   const handleOpenNotes = (e: React.MouseEvent, ex: Exercise) => {
     e.stopPropagation();
     setNoteConfig({ isOpen: true, exerciseId: ex.id, initialValue: ex.notes || '' });
@@ -863,13 +572,14 @@ export function WorkoutSessionPage() {
     setFormCamExercise(ex);
   };
 
-  const handleOpenFormReview = (reviewId: string, ex: Exercise) => {
-    const found = formReviews.find((r) => r.id === reviewId);
-    if (!found) {
-      toast.error('Form review not found on this device');
-      return;
+  const handleOpenFormReview = async (reviewId: string, ex: Exercise) => {
+    try {
+      const review = await db.getFormReview(reviewId);
+      if (review) setActiveFormReview({ review, exercise: ex });
+      else toast.error('Form review not found on this device');
+    } catch {
+      toast.error('Could not load the form review. Please try again.');
     }
-    setActiveFormReview({ review: found, exercise: ex });
   };
 
   const handleApplyFormReviewToSet = async (review: FormReview, applyEstRpe: boolean) => {
@@ -925,7 +635,9 @@ export function WorkoutSessionPage() {
 
     if (cmd.kind === 'log_set') {
       const patch: Partial<Set> = {};
-      if (cmd.weight !== undefined) patch.weight = cmd.weight;
+      if (cmd.weight !== undefined) {
+        patch.weight = Math.round(convertWeight(cmd.weight, cmd.unit ?? sessionUnit, sessionUnit) * 100) / 100;
+      }
       if (cmd.reps !== undefined) patch.reps = cmd.reps;
       if (cmd.rpe !== undefined && ui.showEffortColumn) patch.rpe = cmd.rpe;
       handleToggleSet(activeEx.id, targetSet.id, patch);
@@ -954,46 +666,25 @@ export function WorkoutSessionPage() {
     primary?: string,
     secondary?: string[],
   ) => {
-    const globalHistory = sessions
-      .filter((s) => s.exercisesSnapshot.some((e) => e.name.toLowerCase() === newName.toLowerCase()))
-      .map((s) => {
-        const matchingEx = s.exercisesSnapshot.find(
-          (e) => e.name.toLowerCase() === newName.toLowerCase(),
-        );
-        return {
-          sessionId: s.id,
-          date: s.date,
-          sets: matchingEx?.sets || [],
-        };
-      })
-      .sort((a, b) => a.date - b.date);
-
-    const mockEx: Exercise = {
-      ...targetExercise,
+    const current = exercises.find(ex => ex.id === targetExercise.id);
+    if (!current) return;
+    const replacement = fullCatalog.find(item => item.name.toLowerCase() === newName.toLowerCase()) ?? {
       name: newName,
-      muscleGroup: newMuscleGroups || targetExercise.muscleGroup,
+      muscleGroups: newMuscleGroups || [],
       primaryMuscle: primary || '',
       secondaryMuscles: secondary || [],
-      history: globalHistory,
-      notes: '',
     };
-
-    const newSets = computeSmartSets(mockEx, isDeloadDay, settings, {
+    const next = buildExerciseSwap(current, replacement, sessions, settings, isDeloadDay, {
       mesocycle: mesocycleProgress,
       muscleReadiness: muscleReadinessMap[targetExercise.id] ?? null,
       todayReadinessScore: todayReadiness?.score ?? null,
     });
-
-    setExercises((prev) =>
-      prev.map((ex) =>
-        ex.id === targetExercise.id
-          ? {
-              ...mockEx,
-              sets: newSets,
-            }
-          : ex,
-      ),
-    );
+    if (next === current) {
+      toast.info('This lift has logged sets. Add the new exercise separately to keep them.');
+      return;
+    }
+    setExercises(prev => prev.map(ex => ex === current ? next : ex));
+    setShowSnapBanner(true);
   };
 
   const handleApplySwap = async (
@@ -1009,152 +700,6 @@ export function WorkoutSessionPage() {
 
   const handleToggleSuperset = async (index: number) => {
     setExercises((prev) => toggleSupersetLink(prev, index, generateId));
-  };
-
-  const handleFinishWorkout = async () => {
-    if ((!isFreestyle && (!program || !day)) || exercises.length === 0) return;
-
-    isFinishingRef.current = true;
-    const cacheKey = isFreestyle
-      ? 'dragoriano_session_freestyle'
-      : `dragoriano_session_${program!.id}_${day!.id}`;
-    localStorage.removeItem(cacheKey);
-
-    const sessionId = generateId();
-    const { totalVolume, detectedPRs } = detectSessionPRs(exercises);
-
-    const updatedExercises = exercises.map((ex) => ({
-      ...ex,
-      history: [...ex.history, { sessionId, date: Date.now(), sets: ex.sets }],
-    }));
-
-    const finalTitle = freestyleName.trim() || 'Quick Workout';
-    const session: WorkoutSession = {
-      id: sessionId,
-      programId: isFreestyle ? FREESTYLE_PROGRAM_ID : program!.id,
-      dayId: isFreestyle ? FREESTYLE_PROGRAM_ID : day!.id,
-      ...(isFreestyle ? { workoutName: finalTitle } : {}),
-      date: Date.now(),
-      totalVolume,
-      PRs: detectedPRs,
-      duration: Math.floor((Date.now() - startTime) / 1000),
-      exercisesSnapshot: updatedExercises
-    };
-
-    await useAppStore.getState().saveSession(session);
-    if (pendingFormReviewIdsRef.current.length > 0) {
-      await useAppStore
-        .getState()
-        .assignFormReviewsToSession(pendingFormReviewIdsRef.current, sessionId);
-      pendingFormReviewIdsRef.current = [];
-    }
-
-    if (!isFreestyle && program && day) {
-      const updatedProgram = {
-        ...program,
-        days: program.days.map(d => d.id === day.id ? { ...d, exercises: updatedExercises } : d)
-      };
-      await useAppStore.getState().saveProgram(updatedProgram);
-
-      if (settings?.overloadWarnings) {
-        const sameDaySessions = sessions.filter((s) => s.dayId === day.id && s.id !== session.id);
-        const pctIncrease = computeOverloadSpikePercent(totalVolume, sameDaySessions);
-        if (pctIncrease > 20) {
-          pendingSessionId.current = sessionId;
-          setOverloadPercent(pctIncrease);
-          setShowOverloadWarning(true);
-          return;
-        }
-      }
-    } else if (isFreestyle && saveAsProgram) {
-      const hasActiveProgram = programs.some((p) => p.status === 'active');
-      const template = buildProgramFromFreestyle(
-        finalTitle,
-        exercises,
-        hasActiveProgram ? 'paused' : 'active',
-      );
-      await useAppStore.getState().saveProgram(template);
-    }
-
-    finishAndNavigate(sessionId);
-  };
-
-  const finishAndNavigate = (sessionId?: string) => {
-    triggerHaptic('rest_done', Boolean(settings?.vibrateOnComplete));
-    playPRFanfare(Boolean(settings?.soundEnabled));
-
-    // Removed unconditional confetti to only trigger when actual PR is achieved during the workout
-
-    // Fire-and-forget sync
-    Promise.all([
-      import('../../supabase/supabaseClient'),
-      import('../../storage/supabaseSync'),
-    ]).then(async ([{ supabase }, { pushToSupabase }]) => {
-      if (!supabase) return;
-      const { data } = await supabase.auth.getSession();
-      if (data.session?.user) {
-        await pushToSupabase(data.session.user.id);
-      }
-    }).catch(err => console.error('Auto-sync failed:', err));
-
-    finishNavTimeoutRef.current = setTimeout(() => {
-      navigate(`/workout/summary/${sessionId || ''}`);
-    }, 2000);
-  };
-
-  // ── Reordering & Equipment Adapt Logic ──────────────────────────
-  const activeProfile: GymEquipmentProfile = settings?.gymEquipmentProfile || 'full_gym';
-  const activeProfileMeta =
-    EQUIPMENT_PROFILE_META.find((p) => p.id === activeProfile) ?? EQUIPMENT_PROFILE_META[0];
-  const fullCatalog = React.useMemo(
-    () => mergeExerciseCatalog(EXERCISE_DATABASE, customExercises),
-    [customExercises],
-  );
-  const equipmentMismatches = React.useMemo(
-    () => findEquipmentMismatches(exercises, activeProfile, fullCatalog, settings?.flaggedJoints),
-    [exercises, activeProfile, fullCatalog, settings?.flaggedJoints],
-  );
-
-  const cycleGymEquipmentProfile = () => {
-    const idx = EQUIPMENT_PROFILE_META.findIndex((p) => p.id === activeProfile);
-    const next = EQUIPMENT_PROFILE_META[(idx + 1) % EQUIPMENT_PROFILE_META.length];
-    updateSettings({ gymEquipmentProfile: next.id });
-    toast.success(`Gym profile: ${next.shortLabel}`);
-  };
-
-  const handleAdaptAllToProfile = () => {
-    if (equipmentMismatches.length === 0) return;
-    const previousExercises = exercises;
-    let adaptedCount = 0;
-
-    setExercises((prev) =>
-      prev.map((ex) => {
-        const hit = equipmentMismatches.find((m) => m.exercise.id === ex.id);
-        if (!hit?.replacement) return ex;
-        adaptedCount++;
-        const rep = hit.replacement;
-        return {
-          ...ex,
-          name: rep.name,
-          primaryMuscle: rep.primaryMuscle,
-          secondaryMuscles: rep.secondaryMuscles,
-          muscleGroup: rep.muscleGroups,
-          ...(rep.trackingMode ? { trackingMode: rep.trackingMode } : {}),
-        };
-      }),
-    );
-
-    if (adaptedCount > 0) {
-      toast(`Adapted ${adaptedCount} ${adaptedCount === 1 ? 'exercise' : 'exercises'} to ${activeProfileMeta.shortLabel}`, {
-        duration: 5000,
-        action: {
-          label: 'Undo',
-          onClick: () => setExercises(previousExercises),
-        },
-      });
-    } else {
-      toast.info('Use manual Swap for remaining gear-specific lifts');
-    }
   };
 
   const supersetMap = React.useMemo(() => computeSupersetMap(exercises), [exercises]);
@@ -1229,111 +774,15 @@ export function WorkoutSessionPage() {
     setExercises((prev) => cleanupOrphanSupersets(prev.filter((ex) => ex.id !== exId)));
   };
 
-  const muscleRecovery = React.useMemo(
-    () =>
-      computeMuscleRecovery(sessions, {
-        customExercises,
-        resolveFallbackMuscles: getExerciseMuscleGroups,
-      }),
-    [sessions, customExercises],
-  );
-
-  const muscleReadinessMap = React.useMemo(() => {
-    const map: Record<string, MuscleRecoveryStatus> = {};
-    for (const ex of exercises) {
-      const { primary } = resolveExerciseBroadMuscles(
-        ex,
-        customExercises,
-        getExerciseMuscleGroups,
-      );
-      if (!primary) continue;
-      const status = muscleRecovery.find((r) => r.muscle === primary);
-      if (status) map[ex.id] = status;
-    }
-    return map;
-  }, [exercises, muscleRecovery, customExercises]);
-
+  const {
+    muscleRecovery, muscleReadinessMap, plateauByExerciseName,
+    mesocycleProgress, todayReadiness, readinessPrescription, proactiveFatigue,
+  } = useSessionCoaching({
+    exercises, sessions, customExercises, readinessCheckins, settings, program, isDeloadDay,
+  });
   const collapseAll = () => setExpandedExercises({});
-
-  if (!isHydrated) {
-    return <div className="p-4 flex justify-center items-center h-full text-muted">Loading...</div>;
-  }
-
-  if (!isFreestyle && (!program || !day)) {
-    return (
-      <div className="p-8 flex flex-col items-center justify-center h-[100dvh] bg-page text-content gap-4 text-center">
-        <p className="text-lg font-bold text-red-500">Workout day or program not found.</p>
-        <button
-          onClick={() => navigate('/')}
-          className="rounded-xl bg-primary-500 px-6 py-2 font-bold text-white hover:bg-primary-400"
-        >
-          Go Back Home
-        </button>
-      </div>
-    );
-  }
-
-  const livePRMapsByExercise = React.useMemo(() => {
-    const unitLabel: WeightUnit = settings?.weightUnit === 'lbs' ? 'lbs' : 'kg';
-    const out: Record<string, Map<string, LivePRHit>> = {};
-    for (const ex of exercises) {
-      out[ex.id] = getExerciseLivePRSetMap(ex, unitLabel);
-    }
-    return out;
-  }, [exercises, settings?.weightUnit]);
-
   const totalSets = exercises.reduce((acc, ex) => acc + ex.sets.length, 0);
   const completedSets = exercises.reduce((acc, ex) => acc + ex.sets.filter(s => s.completed).length, 0);
-  const plateauByExerciseName = React.useMemo(() => {
-    const unitLabel: WeightUnit = settings?.weightUnit === 'lbs' ? 'lbs' : 'kg';
-    const alerts = detectLiftPlateaus(sessions, { unit: unitLabel });
-    const out: Record<string, PlateauAlert> = {};
-    for (const a of alerts) {
-      out[a.exerciseName.toLowerCase().trim()] = a;
-    }
-    return out;
-  }, [sessions, settings?.weightUnit]);
-
-  const weeklyVolumeSummary = React.useMemo(
-    () =>
-      computeWeeklyVolumeLandmarks(sessions, {
-        experienceLevel: settings?.trainingExperience || 'intermediate',
-        customExercises,
-        resolveFallbackMuscles: getExerciseMuscleGroups,
-      }),
-    [sessions, settings?.trainingExperience, customExercises],
-  );
-
-  const mesocycleProgress = React.useMemo(
-    () => computeMesocycleProgress(program, sessions),
-    [program, sessions],
-  );
-  const todayReadiness = React.useMemo(
-    () => getTodayReadinessCheckin(readinessCheckins),
-    [readinessCheckins],
-  );
-  const readinessPrescription = React.useMemo(
-    () => evaluateReadinessPrescription(todayReadiness, mesocycleProgress),
-    [todayReadiness, mesocycleProgress],
-  );
-  const proactiveFatigue = React.useMemo(
-    () =>
-      evaluateProactiveFatigue({
-        sessions,
-        readinessCheckins,
-        volumeSummary: weeklyVolumeSummary,
-        isDeloadWeek: Boolean(isDeloadDay || mesocycleProgress?.currentWeekSpec.isDeload),
-        effortScale: settings?.effortScale || 'rpe',
-      }),
-    [
-      sessions,
-      readinessCheckins,
-      weeklyVolumeSummary,
-      isDeloadDay,
-      mesocycleProgress,
-      settings?.effortScale,
-    ],
-  );
   const totalVolume = exercises.reduce(
     (acc, ex) => {
       const mode = getExerciseTrackingMode(ex);
@@ -1345,7 +794,7 @@ export function WorkoutSessionPage() {
 
   return (
     <div className="flex h-[100dvh] w-full justify-center bg-transparent font-sans text-content overflow-x-hidden">
-      <div className="relative flex h-full w-full max-w-[460px] flex-col bg-transparent sm:border-x sm:border-content/10 sm:shadow-2xl">
+      <div inert={isFinishing} aria-busy={isFinishing} className="relative flex h-full w-full max-w-[460px] flex-col bg-transparent sm:border-x sm:border-content/10 sm:shadow-2xl">
         <header className="liquid-glass-strong sticky top-0 z-40 border-x-0 border-t-0">
           <div className="w-full space-y-2 px-4 pb-2.5 pt-safe">
             {/* Row 1: Back button, full unobstructed workout title, elapsed timer */}
@@ -1560,12 +1009,12 @@ export function WorkoutSessionPage() {
               </button>
               <button
                 type="button"
-                onClick={cycleGymEquipmentProfile}
-                title="Switch active gym equipment profile"
+                onClick={() => setIsGymSwitcherOpen(true)}
+                title="Switch active gym & available weights"
                 className="liquid-btn-glass inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-bold text-sky-700 dark:text-sky-300 cursor-pointer"
               >
                 <Dumbbell size={12} />
-                <span>Gear: {activeProfileMeta.shortLabel}</span>
+                <span>Gear: {activeGym.name}</span>
               </button>
             </div>
 
@@ -1574,7 +1023,7 @@ export function WorkoutSessionPage() {
                 <p className="min-w-0 font-semibold text-sky-800 dark:text-sky-300 truncate">
                   {equipmentMismatches.length}{' '}
                   {equipmentMismatches.length === 1 ? 'lift exceeds' : 'lifts exceed'}{' '}
-                  {activeProfileMeta.shortLabel}
+                  {activeGym.name}
                 </p>
                 <button
                   type="button"
@@ -1583,6 +1032,33 @@ export function WorkoutSessionPage() {
                 >
                   Adapt All
                 </button>
+              </div>
+            )}
+
+            {showSnapBanner && unsnappedSummary.setCount > 0 && (
+              <div className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-500/35 bg-emerald-500/12 px-3 py-2 text-xs">
+                <p className="min-w-0 font-semibold text-emerald-800 dark:text-emerald-300 truncate tabular-nums">
+                  {unsnappedSummary.setCount}{' '}
+                  {unsnappedSummary.setCount === 1 ? 'set differs' : 'sets differ'} from{' '}
+                  {activeGym.name} weights
+                </p>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleSnapLoadsToGym}
+                    className="rounded-lg border border-emerald-500/40 bg-emerald-500/20 px-2.5 py-1 text-[10px] font-black uppercase text-emerald-800 dark:text-emerald-200 hover:bg-emerald-500/30 transition-colors cursor-pointer"
+                  >
+                    Snap Loads
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowSnapBanner(false)}
+                    aria-label="Dismiss weight adjustment banner"
+                    className="flex h-6 w-6 items-center justify-center rounded-lg text-muted hover:text-content cursor-pointer"
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -1719,11 +1195,11 @@ export function WorkoutSessionPage() {
                   setChartConfig={setChartConfig}
                   handleToggleSuperset={handleToggleSuperset}
                   settings={settings}
+                  activeGym={activeGym}
                   isDeloadDay={isDeloadDay}
                   muscleReadinessMap={muscleReadinessMap}
                   mesocycleProgress={mesocycleProgress}
                   todayReadinessScore={todayReadiness?.score ?? null}
-                  livePRMapsByExercise={livePRMapsByExercise}
                   plateauByExerciseName={plateauByExerciseName}
                   handleApplyPlateauAction={handleApplyPlateauAction}
                   onQuickSwapExercise={(targetEx, newName, newMuscles, primary, secondary) => {
@@ -1766,12 +1242,12 @@ export function WorkoutSessionPage() {
           </div>
           <Button
             size="lg"
-            disabled={exercises.length === 0}
+            disabled={isFinishing || exercises.length === 0}
             onClick={() => setShowFinishConfirm(true)}
             className="w-full font-extrabold"
           >
             <CheckCircle2 size={18} />
-            Finish Workout
+            {isFinishing ? 'Finishing…' : 'Finish Workout'}
           </Button>
         </div>
       </div>
@@ -1806,57 +1282,7 @@ export function WorkoutSessionPage() {
         )}
       </AnimatePresence>
 
-      <RestTimerOverlay
-        restTimer={restTimer}
-        initialRestTimer={initialRestTimer}
-        subtitle={restSubtitle}
-        isPaused={isRestPaused}
-        soundEnabled={Boolean(settings?.soundEnabled ?? true)}
-        onTogglePause={handleToggleRestPause}
-        onToggleSound={handleToggleRestSound}
-        onSubtract15={() => {
-          if (isRestPaused) {
-            const nextRem = Math.max(1, (pausedRestRemaining ?? restTimer ?? 15) - 15);
-            setPausedRestRemaining(nextRem);
-            setRestTimer(nextRem);
-            return;
-          }
-          if (restEndTime === null) return;
-          const nextEnd = Math.max(Date.now() + 1000, restEndTime - 15000);
-          const nextRemaining = Math.max(1, Math.ceil((nextEnd - Date.now()) / 1000));
-          lastSpokenSecondRef.current = null;
-          lastTickedSecondRef.current = null;
-          setRestEndTime(nextEnd);
-          setRestTimer(nextRemaining);
-        }}
-        onAdd15={() => {
-          if (isRestPaused) {
-            const nextRem = (pausedRestRemaining ?? restTimer ?? 0) + 15;
-            setPausedRestRemaining(nextRem);
-            setRestTimer(nextRem);
-            setInitialRestTimer((prev) => (prev || 0) + 15);
-            return;
-          }
-          const baseEnd = restEndTime ?? Date.now();
-          const nextEnd = baseEnd + 15000;
-          const nextRemaining = Math.max(1, Math.ceil((nextEnd - Date.now()) / 1000));
-          lastSpokenSecondRef.current = null;
-          lastTickedSecondRef.current = null;
-          setRestEndTime(nextEnd);
-          setRestTimer(nextRemaining);
-          setInitialRestTimer((prev) => (prev || 0) + 15);
-        }}
-        onSelectPreset={(seconds) => startRestTimer(seconds, restSubtitle)}
-        onSkip={() => {
-          lastSpokenSecondRef.current = null;
-          lastTickedSecondRef.current = null;
-          setRestEndTime(null);
-          setRestTimer(null);
-          setInitialRestTimer(null);
-          setIsRestPaused(false);
-          setPausedRestRemaining(null);
-        }}
-      />
+      <SessionRestTimer ref={restTimerRef} />
 
       <AnimatePresence>
         {prNotification && (
@@ -1939,8 +1365,10 @@ export function WorkoutSessionPage() {
         isOpen={plateCalcConfig.isOpen}
         initialWeight={plateCalcConfig.weight}
         exerciseName={plateCalcConfig.exerciseName}
+        explicitEquipment={exercises.find(ex => ex.id === plateCalcConfig.exerciseId)?.equipment}
         onApplyWeight={
-          plateCalcConfig.exerciseId
+          plateCalcConfig.exerciseId && exercises.some(ex =>
+            ex.id === plateCalcConfig.exerciseId && ex.sets.some(s => !s.completed))
             ? (newWeight) => {
                 const targetExId = plateCalcConfig.exerciseId;
                 setExercises((prev) =>
@@ -1948,11 +1376,11 @@ export function WorkoutSessionPage() {
                     if (ex.id !== targetExId || ex.sets.length === 0) return ex;
                     const nextWorkingIdx = ex.sets.findIndex((s) => !s.completed && !isWarmupSet(s));
                     const nextIdx = nextWorkingIdx !== -1 ? nextWorkingIdx : ex.sets.findIndex((s) => !s.completed);
-                    const idxToUpdate = nextIdx !== -1 ? nextIdx : ex.sets.length - 1;
+                    if (nextIdx === -1) return ex;
                     return {
                       ...ex,
                       sets: ex.sets.map((s, idx) =>
-                        idx === idxToUpdate ? { ...s, weight: newWeight } : s,
+                        idx === nextIdx ? { ...s, weight: newWeight } : s,
                       ),
                     };
                   }),
@@ -1961,6 +1389,87 @@ export function WorkoutSessionPage() {
             : undefined
         }
         onClose={() => setPlateCalcConfig({ isOpen: false, weight: 0 })}
+      />
+
+      <AppDialog
+        open={isGymSwitcherOpen}
+        onOpenChange={setIsGymSwitcherOpen}
+        title={
+          <span className="flex items-center gap-2">
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-sky-500/15 text-sky-500 dark:text-sky-400">
+              <Dumbbell size={17} />
+            </span>
+            Switch Gym
+          </span>
+        }
+        description="Coach, warm-ups & steppers auto-adjust to your active gym"
+        layout="sheet"
+        size="sm"
+      >
+        <div className="space-y-2">
+          {savedGyms.map((gym) => {
+            const isActive = gym.id === activeGym.id;
+            return (
+              <div
+                key={gym.id}
+                className={`flex items-center gap-2 rounded-2xl border p-3 transition-colors ${
+                  isActive
+                    ? 'border-sky-500/45 bg-sky-500/14'
+                    : 'border-content/10 bg-surface hover:border-content/20'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => handleSelectGym(gym)}
+                  aria-pressed={isActive}
+                  className="flex min-w-0 flex-1 items-center gap-2.5 text-left cursor-pointer"
+                >
+                  <span
+                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${
+                      isActive
+                        ? 'border-sky-500 bg-sky-500 text-white'
+                        : 'border-content/20 text-transparent'
+                    }`}
+                  >
+                    <Check size={12} />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-extrabold text-content">{gym.name}</p>
+                    <p className="truncate text-[11px] font-medium text-muted tabular-nums">
+                      {formatGymSummary(gym, sessionUnit)}
+                    </p>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleOpenGymEditor(gym)}
+                  aria-label={`Edit ${gym.name}`}
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-content/10 bg-card/60 text-muted hover:text-content transition-colors cursor-pointer"
+                >
+                  <Pencil size={13} />
+                </button>
+              </div>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => handleOpenGymEditor(null)}
+            className="liquid-btn-glass flex w-full items-center justify-center gap-1.5 rounded-2xl py-2.5 text-xs font-bold text-content cursor-pointer"
+          >
+            <Plus size={14} />
+            <span>Add New Gym</span>
+          </button>
+        </div>
+      </AppDialog>
+
+      <GymProfileModal
+        isOpen={gymEditorOpen}
+        gym={editingGym}
+        unit={sessionUnit}
+        canDelete={savedGyms.length > 1}
+        onSave={handleSaveGymFromSession}
+        onDelete={handleDeleteGymFromSession}
+        onClose={handleCloseGymEditor}
       />
       
       <AnimatePresence>
@@ -2010,10 +1519,8 @@ export function WorkoutSessionPage() {
                     type="button"
                     variant="primary"
                     size="lg"
-                    onClick={() => {
-                      setShowFinishConfirm(false);
-                      handleFinishWorkout();
-                    }}
+                    disabled={isFinishing}
+                    onClick={handleFinishWorkout}
                     className="flex-1"
                   >
                     Finish
@@ -2025,6 +1532,24 @@ export function WorkoutSessionPage() {
         )}
       </AnimatePresence>
       <ConfirmModal
+        isOpen={showReplaceDraft}
+        title="Replace your current workout?"
+        message="Starting a new workout will discard your in-progress sets."
+        confirmText="Replace"
+        cancelText="Resume"
+        isDestructive
+        onCancel={() => setShowReplaceDraft(false)}
+        onConfirm={() => {
+          const next = newFreestyle();
+          setShowReplaceDraft(false);
+          setStartTime(Date.now());
+          setFreestyleName(next.name);
+          setExercises(next.exercises);
+          setExpandedExercises(next.exercises.length ? { [next.exercises[0].id]: true } : {});
+          setPendingReviewIds([]);
+        }}
+      />
+      <ConfirmModal
         isOpen={showRestartConfirm}
         title="Restart Workout"
         message="Clear all logged sets and timers for this session?"
@@ -2033,10 +1558,6 @@ export function WorkoutSessionPage() {
         onCancel={() => setShowRestartConfirm(false)}
         onConfirm={() => {
           setShowRestartConfirm(false);
-          const cacheKey = isFreestyle
-            ? 'dragoriano_session_freestyle'
-            : `dragoriano_session_${programId}_${dayId}`;
-          localStorage.removeItem(cacheKey);
           setStartTime(Date.now());
           if (isFreestyle || !day) {
             setExercises((prev) =>
@@ -2048,36 +1569,7 @@ export function WorkoutSessionPage() {
             toast.success('Workout restarted');
             return;
           }
-          const isDeload = !!day.isDeloadDay;
-          setIsDeloadDay(isDeload);
-          const processedExercises = day.exercises.map((ex) => {
-            const globalHistory = sessions
-              .filter((s) =>
-                s.exercisesSnapshot?.some(
-                  (e) => e.name.toLowerCase().trim() === ex.name.toLowerCase().trim(),
-                ),
-              )
-              .map((s) => {
-                const matchingEx = s.exercisesSnapshot.find(
-                  (e) => e.name.toLowerCase().trim() === ex.name.toLowerCase().trim(),
-                );
-                return {
-                  sessionId: s.id,
-                  date: s.date,
-                  sets: matchingEx?.sets || [],
-                };
-              })
-              .sort((a, b) => a.date - b.date);
-            const exWithHistory = { ...ex, history: globalHistory };
-            return {
-              ...exWithHistory,
-              sets: computeSmartSets(exWithHistory, isDeload, settings, {
-                mesocycle: mesocycleProgress,
-                muscleReadiness: muscleReadinessMap[ex.id] ?? null,
-                todayReadinessScore: todayReadiness?.score ?? null,
-              }),
-            };
-          });
+          const processedExercises = newProgramExercises();
           setExercises(processedExercises);
           if (processedExercises.length > 0) {
             setExpandedExercises({ [processedExercises[0].id]: true });
@@ -2099,10 +1591,7 @@ export function WorkoutSessionPage() {
           }}
           onReviewReady={(review) => {
             const sourceEx = formCamExercise!;
-            pendingFormReviewIdsRef.current = [
-              ...pendingFormReviewIdsRef.current.filter((id) => id !== review.id),
-              review.id,
-            ];
+            setPendingReviewIds((ids) => [...ids.filter((id) => id !== review.id), review.id]);
             setFormCamExercise(null);
             setActiveFormReview({ review, exercise: sourceEx });
           }}
@@ -2115,10 +1604,7 @@ export function WorkoutSessionPage() {
           onClose={() => setUploadFormExercise(null)}
           onComplete={(review) => {
             const sourceEx = uploadFormExercise!;
-            pendingFormReviewIdsRef.current = [
-              ...pendingFormReviewIdsRef.current.filter((id) => id !== review.id),
-              review.id,
-            ];
+            setPendingReviewIds((ids) => [...ids.filter((id) => id !== review.id), review.id]);
             setUploadFormExercise(null);
             setActiveFormReview({ review, exercise: sourceEx });
           }}
@@ -2138,9 +1624,7 @@ export function WorkoutSessionPage() {
           }}
           onDeleteReview={async (id) => {
             await useAppStore.getState().deleteFormReview(id);
-            pendingFormReviewIdsRef.current = pendingFormReviewIdsRef.current.filter(
-              (pid) => pid !== id,
-            );
+            setPendingReviewIds((ids) => ids.filter((pid) => pid !== id));
             setExercises((prev) =>
               prev.map((ex) => ({
                 ...ex,
@@ -2178,7 +1662,7 @@ export function WorkoutSessionPage() {
           <h3 className="text-xl font-bold mb-2">Volume Spike Detected</h3>
           <p className="text-muted mb-2">Your volume is <span className="text-amber-400 font-bold">{overloadPercent}% higher</span> than your recent average for this day.</p>
           <p className="text-sm text-muted mb-6">Consider if this is intentional — high spikes can increase injury risk and impair recovery.</p>
-          <button className="liquid-btn-primary w-full rounded-2xl py-3.5 font-bold active:scale-95 transition-transform cursor-pointer" onClick={() => { setShowOverloadWarning(false); finishAndNavigate(pendingSessionId.current || undefined); }}>Understood, Finish</button>
+          <button className="liquid-btn-primary w-full rounded-2xl py-3.5 font-bold active:scale-95 transition-transform cursor-pointer" onClick={acknowledgeOverload}>Understood, Finish</button>
         </div>
       </div>}
       </div>

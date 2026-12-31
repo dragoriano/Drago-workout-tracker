@@ -1,4 +1,8 @@
 import { StrictMode } from 'react';
+import { ConfirmModal } from './components/ui/ConfirmModal';
+import { initializeAccount } from './storage/accountScope';
+import { currentUser, resolveStartupUser } from './storage/savedSession';
+import { getSavedUser, supabase } from './supabase/supabaseClient';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
@@ -22,8 +26,42 @@ window.onunhandledrejection = function(event) {
   console.error('Unhandled Promise Rejection:', event.reason);
 };
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+const root = createRoot(document.getElementById('root')!);
+
+async function start() {
+  const user = await resolveStartupUser(
+    window.location.href,
+    getSavedUser,
+    async () => (await supabase?.auth.getSession())?.data.session,
+  );
+  const uid = user?.id ?? null;
+  // Discard in-memory data and any workout carried in router state on an account change.
+  supabase?.auth.onAuthStateChange((_event, session) => {
+    if ((currentUser(session, getSavedUser)?.id ?? null) !== uid) {
+      root.unmount();
+      window.location.replace(import.meta.env.BASE_URL === './' ? '/' : import.meta.env.BASE_URL);
+    }
+  });
+  await initializeAccount(uid, () => new Promise<boolean>((resolve) => {
+    root.render(
+      <ConfirmModal
+        isOpen
+        title="Link this device’s workouts?"
+        message={`Link the offline profile, including drafts and photos, to ${user?.email || 'this account'}? Workouts will sync to this account. Choose Keep separate to leave the profile available when signed out. This is a one-time choice.`}
+        confirmText="Link profile"
+        cancelText="Keep separate"
+        onConfirm={() => resolve(true)}
+        onCancel={() => resolve(false)}
+      />,
+    );
+  }));
+  root.render(<StrictMode><App /></StrictMode>);
+}
+
+start().catch((error) => {
+  console.error('Could not open workout profile', error);
+  root.render(<div className="p-6 text-content">
+    <p>Could not open your local workout profile. Your data has been left in place.</p>
+    <button className="mt-4 underline" onClick={() => window.location.reload()}>Try again</button>
+  </div>);
+});

@@ -34,6 +34,7 @@ export function ProgramDetailsPage() {
   const navigate = useNavigate();
 
   const programs = useAppStore(s => s.programs);
+  const customExercises = useAppStore(s => s.customExercises);
   const sessions = useAppStore(s => s.sessions);
   const settings = useAppStore(s => s.settings);
   const isHydrated = useAppStore(s => s.isHydrated);
@@ -271,6 +272,8 @@ export function ProgramDetailsPage() {
       const newExercise: Exercise = {
         id: editingExercise ? editingExercise.id : generateId(),
         name: exerciseForm.name,
+        equipment: customExercises.find(e => e.name.toLowerCase() === exerciseForm.name.trim().toLowerCase())?.equipment
+          ?? (editingExercise?.name === exerciseForm.name ? editingExercise?.equipment : undefined),
         muscleGroup: combinedMuscles,
         primaryMuscle: exerciseForm.primaryMuscle,
         secondaryMuscles: exerciseForm.secondaryMuscles,
