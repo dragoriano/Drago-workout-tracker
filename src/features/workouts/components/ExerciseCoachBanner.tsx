@@ -30,7 +30,9 @@ export const ExerciseCoachBanner = React.memo(function ExerciseCoachBanner({
 
   const profile = mode === 'weight_reps' ? coach.profile : undefined;
   if (profile) {
-    const action = coach.status === 'maintain'
+    const action = coach.repsModifier < 0
+      ? 'Ease back'
+      : coach.status === 'maintain'
       ? 'Maintain'
       : coach.progressionKind === 'double_reps'
         ? 'Add reps'
@@ -76,7 +78,7 @@ export const ExerciseCoachBanner = React.memo(function ExerciseCoachBanner({
                 </div>
               )}
             </dl>
-            <p className="mt-2">Log the weight and reps you actually complete. The coach compares them with the target to adjust future recommendations.</p>
+            <p className="mt-2">Rate this lift in the workout summary. Your rating and completed sets help shape the next target.</p>
           </div>
         </details>
       </div>

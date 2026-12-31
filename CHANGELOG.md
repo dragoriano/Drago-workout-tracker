@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+## [3.3.0] - 2026-12-31
+
+- Build a program from Workouts or the Home coaching dashboard. Choose your goal, equipment, experience, training frequency and time per workout. Review the schedule, working sets, duration estimates and any gaps caused by joint flags before saving a separate paused program.
+- The generator works offline. It leaves active routines, completed workouts and drafts untouched.
+
+## [3.2.0] - 2026-12-31
+
+- Smart Coach detects repeated work across at least four comparable sessions spanning ten days. It can suggest one extra rep on the first working set, a lighter session or a hold. Recovery checks and deloads take priority.
+- Home shows lift progress and how the next logged workout compared with a rated target. A rating and a plateau adjustment never stack.
+
+## [3.1.0] - 2026-12-31
+
+- Rate eligible coached lifts on the workout summary. Ratings are optional, editable and stored with completed targets, preserving original weights across display-unit changes, backups and sync.
+- The next workout explains how ratings and recorded performance informed the recommendation. Stale feedback writes cannot recreate deleted workouts.
+
+## [3.0.1] - 2026-12-31
+
+- Allow IndexedDB to retry after a failed open or closed connection. Expanded backup and sync regression checks.
+- Count a repeated exercise only once per workout in plateau alerts. Exclude stale or incompatible sessions and recognize lower effort at a matching load. Undoing a plateau adjustment now keeps subsequent edits, completions and deletions.
+
 ## [3.0.0] - 2026-12-31
 
 - Personal Training Intelligence brings the roadmap below into one offline PWA update. Open **Training coach** on Home for today's choice, effort, recovery, goal progress and a preview of next week's plan. Starting, changing and activating workouts remain explicit choices.

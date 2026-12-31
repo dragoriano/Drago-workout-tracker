@@ -3,6 +3,7 @@ import {
   Analytics,
   AppSettings,
   CardioLog,
+  CoachFeedback,
   CustomExercise,
   DailyFuelLog,
   FormReview,
@@ -13,7 +14,8 @@ import {
   WorkoutProgram,
   WorkoutSession,
 } from '../types';
-import { getEditTimestamp, nextEditTimestamp } from '../utils/editTimestamp';
+import { getEditTimestamp, nextEditTimestamp, stampLocalEdit } from '../utils/editTimestamp';
+import { rateExerciseTargets } from '../utils/coachFeedback';
 import {
   makeTombstoneKey,
   mergeBackupPayloads,
@@ -136,7 +138,10 @@ let dbPromise: Promise<IDBPDatabase<WorkoutDB>> | undefined;
 
 export const initDB = () => {
   if (!dbPromise) {
-    dbPromise = openDB<WorkoutDB>(getDatabaseName(), DB_VERSION, {
+    const opening = openDB<WorkoutDB>(getDatabaseName(), DB_VERSION, {
+      terminated() {
+        if (dbPromise === opening) dbPromise = undefined;
+      },
       upgrade(db, oldVersion, _newVersion, transaction) {
         // Version 1-3 migrations
         if (!db.objectStoreNames.contains('programs')) {
@@ -239,6 +244,10 @@ export const initDB = () => {
         }
       },
     });
+    dbPromise = opening;
+    void opening.catch(() => {
+      if (dbPromise === opening) dbPromise = undefined;
+    });
   }
   return dbPromise;
 };
@@ -246,9 +255,10 @@ export const initDB = () => {
 // Safe closing function for reloads/resets
 export const closeDB = async () => {
   if (dbPromise) {
-    const database = await dbPromise;
+    const opening = dbPromise;
+    const database = await opening;
     database.close();
-    dbPromise = undefined as any;
+    if (dbPromise === opening) dbPromise = undefined;
   }
 };
 
@@ -372,6 +382,25 @@ export const db = {
     const db = await initDB();
     await db.put('sessions', normalized);
     return normalized;
+  },
+  async rateCoachTarget(
+    sessionId: string,
+    exerciseId: string,
+    feedback: CoachFeedback | undefined,
+    expectedUpdatedAt: number | undefined,
+  ): Promise<WorkoutSession> {
+    const database = await initDB();
+    const tx = database.transaction('sessions', 'readwrite');
+    return commitTransaction(tx, async () => {
+      const current = await tx.store.get(sessionId);
+      if (!current || current.updatedAt !== expectedUpdatedAt) {
+        throw new Error('This workout changed. Reopen it and try again.');
+      }
+      const rated = rateExerciseTargets(normalizeSession(current), exerciseId, feedback);
+      const updated = stampLocalEdit(rated, getEditTimestamp(current));
+      await tx.store.put(updated);
+      return updated;
+    });
   },
   async finishWorkout(session: WorkoutSession, program: WorkoutProgram | undefined, reviewIds: string[]) {
     const normalizedSession = normalizeSession(session);

@@ -9,6 +9,7 @@ import type { RecoveryForecast } from '../../utils/recoveryForecast';
 import type { dailyCoaching } from '../../utils/dailyCoaching';
 import { AdaptiveProgramBuilder } from '../workouts/AdaptiveProgramBuilder';
 import { WeeklyCoaching } from './WeeklyCoaching';
+import { LiftReview } from './LiftReview';
 
 interface DashboardProps {
   now: number;
@@ -70,6 +71,7 @@ export default function CoachingDashboard({ now, program, forecast, goals, decis
       <p className="px-2 text-sm leading-relaxed text-muted break-words">{decision.reason}</p>
       <WeeklyCoaching sessions={sessions} customExercises={customExercises} unit={settings?.weightUnit ?? 'kg'}
         now={now} recoveryPriority={decision.cautious} />
+      {settings?.smartSuggestions && <LiftReview sessions={sessions} now={now} unit={settings.weightUnit ?? 'kg'} />}
       <Card className="space-y-4">
         <div className="flex items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 font-extrabold"><Target size={17} /> Active goals</h2>
@@ -94,6 +96,7 @@ export default function CoachingDashboard({ now, program, forecast, goals, decis
             settings={settings} recoveryPriority={forecast.priority} onSave={saveProgram} />
         </>
       ) : <Link className={linkStyle} to="/workouts">Choose a program to adapt <ArrowUpRight size={15} /></Link>}
+      <Link className={linkStyle} to="/workouts?build=smart">Build a program for your schedule <ArrowUpRight size={15} /></Link>
     </div>
   );
 }

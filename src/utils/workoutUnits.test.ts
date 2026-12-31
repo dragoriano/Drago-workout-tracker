@@ -18,8 +18,8 @@ function makeExercise(trackingMode: ExerciseTrackingMode, weight = 20): Exercise
 
 test('session conversion scales all loads, volume, and weight-based PRs', () => {
   const weights = makeExercise('weight_reps');
-  weights.sets[0].coachTarget = { weight: 22.5, reps: 10 };
-  weights.history[0].sets[0].coachTarget = { weight: 12.5, reps: 8 };
+  weights.sets[0].coachTarget = { weight: 22.5, reps: 10, feedback: 'too_easy' };
+  weights.history[0].sets[0].coachTarget = { weight: 12.5, reps: 8, feedback: 'too_hard' };
   const session: WorkoutSession = {
     id: 'session', programId: 'p', dayId: 'd1', date: 9, updatedAt: 10, duration: 2700,
     weightUnit: 'kg', totalVolume: 1200,
@@ -47,9 +47,9 @@ test('session conversion scales all loads, volume, and weight-based PRs', () => 
   assert.equal(converted.updatedAt, 10);
   assert.deepEqual(converted.exercisesSnapshot.map((exercise) => exercise.sets[0].weight), [44.09, 33.07, 11.02, 0, 22.05]);
   assert.deepEqual(converted.exercisesSnapshot[4].sets[0], { ...session.exercisesSnapshot[4].sets[0], weight: 22.05 });
-  assert.deepEqual(converted.exercisesSnapshot[0].sets[0].coachTarget, { weight: 49.6, reps: 10 });
+  assert.deepEqual(converted.exercisesSnapshot[0].sets[0].coachTarget, { weight: 49.6, reps: 10, feedback: 'too_easy' });
   assert.deepEqual(converted.exercisesSnapshot[0].history[0].sets[0], {
-    id: 's2', weight: 22.05, reps: 6, completed: true, coachTarget: { weight: 27.56, reps: 8 },
+    id: 's2', weight: 22.05, reps: 6, completed: true, coachTarget: { weight: 27.56, reps: 8, feedback: 'too_hard' },
   });
   assert.deepEqual(converted.PRs.map(({ value, previousValue }) => [value, previousValue]), [
     [44.09, 22.05], [440.92, 220.46], [66.14, 55.12], [45, 30], [8, 6],

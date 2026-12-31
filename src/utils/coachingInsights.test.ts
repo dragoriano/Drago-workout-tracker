@@ -37,6 +37,25 @@ function makeWeightedSession(
 }
 
 describe('detectLiftPlateaus', () => {
+  it('counts unique training exposures and ignores stale and future records', () => {
+    const a = makeWeightedSession('a', 10, 'Row', 60, 5);
+    const b = makeWeightedSession('b', 5, 'Row', 60, 5);
+    b.exercisesSnapshot!.push({ ...b.exercisesSnapshot![0], id: 'repeated' });
+    assert.deepEqual(detectLiftPlateaus([a, b, b, makeWeightedSession('future', -1, 'Row', 60, 5)]), []);
+    const c = makeWeightedSession('c', 0, 'Row', 60, 5);
+    assert.equal(detectLiftPlateaus([a, b, c]).length, 1);
+    assert.deepEqual(detectLiftPlateaus([a, b, c], { now: NOW + 30 * DAY_MS }), []);
+  });
+
+  it('compares like equipment and treats lower effort at the same weight as progress', () => {
+    const rows = [11, 6, 1].map(n => makeWeightedSession(String(n), n, 'Row', 60, 5));
+    rows[2].exercisesSnapshot![0].equipment = 'Cable';
+    assert.deepEqual(detectLiftPlateaus(rows), []);
+    rows[2].exercisesSnapshot![0].equipment = undefined;
+    rows[0].exercisesSnapshot![0].sets[0].rpe = 9;
+    rows[2].exercisesSnapshot![0].sets[0].rpe = 8;
+    assert.deepEqual(detectLiftPlateaus(rows), []);
+  });
   it('flags exercises stalled across 3+ sessions while ignoring progressing lifts', () => {
     const sessions = [
       // Bench stuck at 100x5 across 3 sessions

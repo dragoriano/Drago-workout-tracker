@@ -219,7 +219,11 @@ const sets = keyedArray('id', shape<WorkoutSet>({
   id,
   weight: number,
   reps: nonnegativeNumber,
-  coachTarget: optional(shape({ weight: positiveNumber, reps: positiveNumber })),
+  coachTarget: optional(shape<NonNullable<WorkoutSet['coachTarget']>>({
+    weight: positiveNumber,
+    reps: positiveNumber,
+    feedback: optional(choice('helpful', 'too_easy', 'too_hard')),
+  })),
   completed: boolean,
   duration: optional(nonnegativeNumber),
   setType: optional(choice('working', 'warmup', 'drop', 'failure')),

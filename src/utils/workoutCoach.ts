@@ -44,7 +44,12 @@ import {
   type SnapDirection,
 } from './gymInventory';
 import { getSmallestWeightIncrement, roundToIncrement } from './warmupGenerator';
-import { progressionProfile, type ProgressionProfile } from './progressionProfile';
+import {
+  liftResponse,
+  progressionProfile,
+  type ProgressionPlateau,
+  type ProgressionProfile,
+} from './progressionProfile';
 
 export type CoachStatus =
   | 'deload_day'
@@ -82,7 +87,9 @@ export interface SmartCoachContext {
 
 export interface CoachEvaluation {
   profile?: ProgressionProfile;
+  plateau?: ProgressionPlateau;
   repeatLastReps?: boolean;
+  firstWorkingRepsModifier?: number;
   status: CoachStatus;
   trackingMode: ExerciseTrackingMode;
   liftClass: LiftProgressionClass;
@@ -432,9 +439,92 @@ export function evaluateExerciseCoach(
   if (!settings?.smartSuggestions || base.trackingMode !== 'weight_reps') return base;
   const last = ex.history.at(-1)?.sets.filter(isWorkingSet) ?? [];
   const reference = last[0];
-  if (!reference || reference.weight <= 0 || (reference.setType && reference.setType !== 'working')) return base;
+  if (!reference || !Number.isFinite(reference.weight) || reference.weight <= 0 ||
+      (reference.setType && reference.setType !== 'working')) return base;
   const profile = progressionProfile(ex.history);
-  if (!profile) return base;
+  const personalized = profile ? evaluateProfileCoach(base, profile, reference, ex, settings, context) : base;
+  const response = liftResponse(ex.history);
+  const feedbackLabel = { helpful: 'Helpful', too_easy: 'Too easy', too_hard: 'Too hard' };
+  const outcomeText = { met: 'met', short: 'fell short of', exceeded: 'went beyond' };
+  const followUp = response.priorOutcome
+    ? ` After your “${feedbackLabel[response.priorOutcome.feedback]}” rating, you ${outcomeText[response.priorOutcome.outcome]} the next logged target.`
+    : '';
+  const plateau = profile?.plateau;
+  const holdWeight = roundSmartLoad(reference.weight, ex.name, settings, 'down', ex.equipment);
+  const normalDay = base.status === 'overload' || base.status === 'maintain';
+  const ready = context?.muscleReadiness?.readiness !== 'fatigued' &&
+    (context?.todayReadinessScore ?? 100) >= 40;
+  const matchingLoad = Math.abs(holdWeight - reference.weight) <= 0.025;
+  const canAdjust = normalDay && ready && matchingLoad;
+  const repRange = getTargetRepRange(base.liftClass, context?.mesocycle?.config?.goalFocus);
+  const effortAllowsMore = base.avgRecentRpe === null || base.avgRecentRpe < 8.5;
+  const atRepCeiling = reference.reps >= repRange.max;
+  const plateauNote = plateau ? `Plateau across ${plateau.sessions} comparable workouts. ` : '';
+
+  const adjustReps = (direction: 'more' | 'less' | 'same', reason: string): CoachEvaluation => {
+    const addRep = direction === 'more';
+    const repChange = direction === 'less' ? -1 : 0;
+    return {
+      ...personalized,
+      plateau,
+      status: addRep ? 'overload' : 'maintain',
+      progressionKind: addRep ? 'double_reps' : 'hold',
+      weightModifier: 0,
+      repsModifier: repChange,
+      firstWorkingRepsModifier: addRep ? 1 : undefined,
+      repeatLastReps: repChange === 0,
+      resetTargetReps: undefined,
+      fastTracked: false,
+      targetWeight: holdWeight,
+      targetReps: Math.max(1, reference.reps + (addRep ? 1 : repChange)),
+      rationale: `${plateauNote}${reason}${followUp}`,
+    };
+  };
+
+  if (canAdjust && response.latestFeedback === 'too_hard') {
+    if (reference.reps <= 1) return adjustReps('same', 'You rated the last target “Too hard”. Hold the single instead of increasing the load.');
+    return adjustReps('less', 'You rated the last target “Too hard”. Keep the load and aim for one fewer rep per set.');
+  }
+  const progressionRestricted = profile && (profile.recentLowered >= 2 || profile.missedIncreases >= 2);
+  if (canAdjust && !progressionRestricted && effortAllowsMore && !atRepCeiling &&
+      response.latestFeedback === 'too_easy' && response.latestOutcome !== 'short' &&
+      (personalized.status === 'maintain' || plateau)) {
+    return adjustReps('more', 'You rated the last target “Too easy”. Add one rep to the first working set at the same load.');
+  }
+  const recentOutcome = response.priorOutcome;
+  if (canAdjust && !response.latestFeedback && recentOutcome && personalized.status === 'overload' &&
+      ((recentOutcome.feedback === 'too_hard' && recentOutcome.outcome === 'met') ||
+        (recentOutcome.feedback === 'too_easy' && recentOutcome.outcome === 'short'))) {
+    return adjustReps('same', 'Repeat the load and reps from your last workout before attempting another increase.');
+  }
+  if (canAdjust && plateau && !response.latestFeedback && !progressionRestricted) {
+    if (effortAllowsMore && !atRepCeiling) {
+      return adjustReps('more', 'Add one rep to the first working set at the same load.');
+    }
+    if (reference.reps > repRange.min) {
+      return adjustReps('less', 'Try one easier session at the same load with one fewer rep per set, then rebuild.');
+    }
+    return adjustReps('same', 'Repeat the load and reps and allow a longer rest between working sets.');
+  }
+
+  const feedbackText = response.latestFeedback === 'helpful'
+    ? 'You rated the last target “Helpful”. The usual progression rules still apply. '
+    : response.latestFeedback ? `You rated the last target “${feedbackLabel[response.latestFeedback]}”. ` : '';
+  return {
+    ...personalized,
+    plateau,
+    rationale: `${plateauNote}${feedbackText}${personalized.rationale}${followUp}`,
+  };
+}
+
+function evaluateProfileCoach(
+  base: CoachEvaluation,
+  profile: ProgressionProfile,
+  reference: Set,
+  ex: Exercise,
+  settings: AppSettings,
+  context?: SmartCoachContext,
+): CoachEvaluation {
   const repeatedMisses = profile.missedIncreases >= 2;
   // Deloads, recovery holds, missed sessions and return-from-break rules take priority.
   if (base.status !== 'overload' && base.status !== 'maintain') {
@@ -934,7 +1024,10 @@ function evaluateBaseCoach(
   });
 }
 
-function nextWorkingReps(evaluation: CoachEvaluation, previous: Set | undefined, planned: number): number {
+function nextWorkingReps(evaluation: CoachEvaluation, previous: Set | undefined, planned: number, firstWorking = true): number {
+  if (evaluation.firstWorkingRepsModifier && firstWorking) {
+    return Math.max(1, (previous?.reps || planned || 8) + evaluation.firstWorkingRepsModifier);
+  }
   if (evaluation.repeatLastReps && previous) return previous.reps;
   if (evaluation.resetTargetReps !== undefined) return evaluation.resetTargetReps;
   if (evaluation.repsModifier !== 0) {
@@ -1050,7 +1143,7 @@ export function computeSmartSets(
       }
 
       const newWeight = computeExerciseTargetLoad(ls.weight, ex, settings, evaluation);
-      const nextReps = nextWorkingReps(evaluation, ls, s.reps);
+      const nextReps = nextWorkingReps(evaluation, ls, s.reps, workingIdx === 1);
 
       return {
         ...s,

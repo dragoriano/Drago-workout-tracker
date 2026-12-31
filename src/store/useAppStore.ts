@@ -3,6 +3,7 @@ import { db } from '../storage/db';
 import {
   AppSettings,
   CardioLog,
+  CoachFeedback,
   CustomExercise,
   DailyFuelLog,
   FormReview,
@@ -54,6 +55,7 @@ interface AppState {
   // ── Session actions ──────────────────────────────────────────────
   loadSessions: () => Promise<void>;
   saveSession: (session: WorkoutSession) => Promise<void>;
+  rateCoachTarget: (session: WorkoutSession, exerciseId: string, feedback?: CoachFeedback) => Promise<void>;
   finishWorkout: (session: WorkoutSession, program: WorkoutProgram | undefined, reviewIds: string[]) => Promise<void>;
   deleteSession: (id: string) => Promise<void>;
 
@@ -243,6 +245,15 @@ export const useAppStore = create<AppState>((set, get) => ({
     const saved = await db.saveSession(stampLocalEdit(tagged, getEditTimestamp(previous)));
     set((s) => ({ sessions: upsertSession(s.sessions, sessionInUnit(saved, displayUnit(s))) }));
     await get().syncAutoGoals();
+  },
+  rateCoachTarget: async (session, exerciseId, feedback) => {
+    const saved = await db.rateCoachTarget(session.id, exerciseId, feedback, session.updatedAt);
+    // Never replace a newer edit or reinsert a session that was deleted during the write.
+    set(state => {
+      const current = state.sessions.find(row => row.id === session.id);
+      if (!current || current.updatedAt !== session.updatedAt) return state;
+      return { sessions: upsertSession(state.sessions, sessionInUnit(saved, displayUnit(state))) };
+    });
   },
   finishWorkout: async (session, program, reviewIds) => {
     const current = get();

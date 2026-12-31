@@ -63,17 +63,30 @@ export async function verifyDeviceSync(client) {
     await open(pc);
     await sync(false);
     assert.deepEqual((await client.eval('device.snapshot()')).workouts, [['pc', 'lbs']]);
+    assert.deepEqual(await client.eval('device.retryFailedOpen()'), { rejected: true, workouts: ['pc'] });
+    const ratedTarget = { weight: 205, reps: 5, feedback: 'too_easy' };
+    assert.deepEqual(await client.eval("device.rateAndRestoreWorkout('pc')"), {
+      staleRejected: true, deletedRejected: true, timestampAdvanced: true, restored: ratedTarget,
+    });
     await client.eval('device.recreateFuel()');
     await sync(true);
     for (const [url, id] of [[phone, 'phone'], [pc, 'pc']]) {
       await open(url);
       await sync(true);
       assert.deepEqual(await client.eval('device.snapshot()'), {
-        workouts: [['pc', 'lbs']], water: [700], photos: [id], draft: id,
+        workouts: [['pc', 'lbs']], ratings: [['pc', ratedTarget]], water: [700], photos: [id], draft: id,
         plans: [['pc', 'paused', 'pc-day', 'pc-day'], ['phone', 'active', 'phone-day', 'phone-day']],
         readiness: [75],
       });
     }
+    await open(phone);
+    await sync(false);
+    await client.eval("device.clearWorkoutRating('pc')");
+    await sync(true);
+    await open(pc);
+    await sync(false);
+    assert.deepEqual((await client.eval('device.snapshot()')).ratings, []);
+    assert.deepEqual(cloud.data.sessions[0].exercisesSnapshot[0].sets[0].coachTarget, { weight: 205, reps: 5 });
   } finally {
     for (const server of servers) server.close();
   }

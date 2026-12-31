@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { ExerciseHistory, Set } from '../types';
-import { progressionProfile } from './progressionProfile.ts';
+import { isCoachFeedbackEligible, liftResponse, progressionProfile } from './progressionProfile.ts';
 
 function set(weight: number, reps: number, overrides: Partial<Set> = {}): Set {
   return { id: 'set', weight, reps, completed: true, ...overrides };
@@ -114,5 +114,59 @@ describe('progressionProfile', () => {
     const unchangedLoad = progressionProfile([session(1, set(20, 8)), session(2, set(20.02, 8)), session(3, set(20, 8))]);
     assert.equal(unchangedLoad?.cleanAtLoad, 3);
     assert.equal(unchangedLoad?.successfulIncreases, 0);
+  });
+
+  it('detects stable working performance across four comparable exposures', () => {
+    const start = 1_767_225_600_000;
+    const day = 86_400_000;
+    const history = Array.from({ length: 4 }, (_, i) =>
+      session(start + 4 * day * i, set(60, 8, { rpe: 8 }), set(60, 8, { rpe: 8 })),
+    );
+    assert.deepEqual(progressionProfile(history)?.plateau, { sessions: 4, weight: 60 });
+    assert.equal(progressionProfile(history.slice(1))?.plateau, undefined);
+
+    for (const changed of [
+      [set(60, 9), set(60, 8)],
+      [set(60, 8, { rpe: 7.5 }), set(60, 8, { rpe: 7.5 })],
+      [set(60, 8), set(60, 8), set(60, 8)],
+      [set(65, 8), set(60, 8)],
+      [set(60, 8), set(60, 8, { completed: false })],
+      [set(60, 8, { coachTarget: { weight: 65, reps: 8 } }), set(60, 8)],
+    ]) {
+      assert.equal(progressionProfile([...history.slice(0, 3), session(start + 12 * day, ...changed)])?.plateau, undefined);
+    }
+    assert.equal(progressionProfile([...history.slice(0, 3), session(start + 30 * day, ...history[3].sets)])?.plateau, undefined);
+    assert.equal(progressionProfile(history.map((entry, i) => session(start + day * i, ...entry.sets)))?.plateau, undefined);
+  });
+});
+
+describe('liftResponse', () => {
+  it('uses one valid rating per exposure and resolves it against the next recorded target', () => {
+    const tooHard = { weight: 25, reps: 8, feedback: 'too_hard' } as const;
+    const tooEasy = { weight: 25, reps: 8, feedback: 'too_easy' } as const;
+    const voted = set(25, 8, { coachTarget: tooHard });
+    const ignored = [
+      set(25, 8, { coachTarget: tooEasy, completed: false }),
+      set(25, 8, { coachTarget: tooEasy, setType: 'warmup' }),
+      set(25, 8, { coachTarget: tooEasy, setType: 'failure' }),
+      set(25, 8, { coachTarget: tooEasy, setType: 'drop' }),
+      set(25, 7.5, { coachTarget: tooEasy }),
+      set(25, 8, { coachTarget: { ...tooEasy, weight: NaN } }),
+    ];
+    assert.equal(isCoachFeedbackEligible(voted), true);
+    assert.ok(ignored.every((value) => !isCoachFeedbackEligible(value)));
+    const rated = session(1, voted, voted, voted, ...ignored);
+    assert.equal(liftResponse([rated]).latestFeedback, 'too_hard');
+    assert.equal(liftResponse([session(1, voted, voted, set(25, 8, { coachTarget: tooEasy }))]).latestFeedback, undefined);
+    const nextTarget = { weight: 25, reps: 7 };
+    const next = session(2, set(25.02, 7, { coachTarget: nextTarget }));
+    assert.deepEqual(liftResponse([rated, next]), {
+      latestFeedback: undefined,
+      latestOutcome: 'met',
+      priorOutcome: { feedback: 'too_hard', outcome: 'met' },
+    });
+    assert.equal(liftResponse([rated, session(2, set(25, 6, { coachTarget: nextTarget }))]).priorOutcome?.outcome, 'short');
+    assert.equal(liftResponse([rated, session(2, set(25, 8, { coachTarget: nextTarget }))]).priorOutcome?.outcome, 'exceeded');
+    assert.equal(liftResponse([rated, next, session(3, ...next.sets)]).priorOutcome, undefined);
   });
 });

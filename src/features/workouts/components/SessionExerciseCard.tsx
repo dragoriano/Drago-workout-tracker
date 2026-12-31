@@ -992,7 +992,9 @@ export const DraggableExerciseItem = React.memo(function DraggableExerciseItem({
                 </div>
               )}
 
-              {ui.showLiveAutoregulation && settings?.smartSuggestions && plateauAlert && !plateauDismissed && (
+              {ui.showLiveAutoregulation && settings?.smartSuggestions && plateauAlert && !plateauDismissed &&
+                !coach?.plateau && mode === 'weight_reps' && !isDeloadDay && coach?.status === 'maintain' &&
+                !coachBaseExercise.history.at(-1)?.sets.some(set => set.coachTarget?.feedback) && (
                 <div className="mb-4 rounded-xl border border-sky-500/30 bg-sky-500/10 p-3 space-y-2 w-full min-w-0">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">

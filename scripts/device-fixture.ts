@@ -1,7 +1,9 @@
 // Browser fixture for device-sync.mjs. Only the remote row is simulated.
 import { initializeAccount, getAccountId, profileStorage } from '../src/storage/accountScope';
-import { db } from '../src/storage/db';
+import { closeDB, db } from '../src/storage/db';
+import { importRecords, readLocalBackup } from '../src/storage/localBackup';
 import { syncProfile, type SyncTransport } from '../src/storage/syncProtocol';
+import { decodeLocalBackup, encodeLocalBackup } from '../src/utils/localBackup';
 
 const uid = 'smoke-user';
 type CloudRow = Awaited<ReturnType<SyncTransport['read']>>;
@@ -29,7 +31,12 @@ export async function seed(id: string) {
   await db.saveProgressPhoto({ id, date: Date.now(), pose: 'front', dataUrl: 'data:image/png;base64,AAAA' });
   await db.saveSession({
     id, programId: 'p', dayId: 'd', weightUnit: id === 'phone' ? 'kg' : 'lbs',
-    date: Date.now(), updatedAt: Date.now(), totalVolume: 0, PRs: [], duration: 60, exercisesSnapshot: [],
+    date, updatedAt: date, totalVolume: 1000, PRs: [], duration: 60,
+    exercisesSnapshot: [{
+      id: 'squat', name: 'Squat', trackingMode: 'weight_reps', notes: '', history: [],
+      restTimerConfig: 90, lastUpdated: date,
+      sets: [{ id: 'set', weight: 200, reps: 5, completed: true, coachTarget: { weight: 205, reps: 5 } }],
+    }],
   });
 }
 
@@ -66,9 +73,61 @@ export async function recreateFuel() {
   await db.saveDailyFuelLog({ ...fuel, waterMl: 700, updatedAt: Date.now() });
 }
 
-export async function snapshot() {
+export async function rateAndRestoreWorkout(id: string) {
+  const original = await db.getSession(id);
+  if (!original) throw new Error('Workout fixture is missing');
+
+  const [rated, stale] = await Promise.allSettled([
+    db.rateCoachTarget(id, 'squat', 'too_easy', original.updatedAt),
+    db.rateCoachTarget(id, 'squat', 'too_hard', original.updatedAt),
+  ]);
+  if (rated.status !== 'fulfilled') throw rated.reason;
+
+  const backup = await encodeLocalBackup(await readLocalBackup());
+  await db.deleteSession(id);
+  const [deleted] = await Promise.allSettled([
+    db.rateCoachTarget(id, 'squat', 'too_hard', rated.value.updatedAt),
+  ]);
+  await importRecords(await decodeLocalBackup(await backup.text(), 'kg'));
+
   return {
-    workouts: (await db.getSessions()).map(s => [s.id, s.weightUnit]),
+    staleRejected: stale.status === 'rejected',
+    deletedRejected: deleted.status === 'rejected',
+    timestampAdvanced: (rated.value.updatedAt ?? 0) > (original.updatedAt ?? 0),
+    restored: (await db.getSession(id))?.exercisesSnapshot[0].sets[0].coachTarget,
+  };
+}
+
+export async function retryFailedOpen() {
+  await closeDB();
+  const open = indexedDB.open;
+  let rejected = false;
+  try {
+    // Opening an existing database at an earlier version rejects asynchronously.
+    indexedDB.open = (name) => open.call(indexedDB, name, 1);
+    await db.getSessions();
+  } catch (error) {
+    rejected = error instanceof DOMException && error.name === 'VersionError';
+  } finally {
+    indexedDB.open = open;
+  }
+  return { rejected, workouts: (await db.getSessions()).map(s => s.id) };
+}
+
+export async function clearWorkoutRating(id: string) {
+  const session = await db.getSession(id);
+  if (!session) throw new Error('Workout fixture is missing');
+  await db.rateCoachTarget(id, 'squat', undefined, session.updatedAt);
+}
+
+export async function snapshot() {
+  const sessions = await db.getSessions();
+  return {
+    workouts: sessions.map(s => [s.id, s.weightUnit]),
+    ratings: sessions.flatMap(s => {
+      const target = s.exercisesSnapshot[0]?.sets[0]?.coachTarget;
+      return target?.feedback ? [[s.id, target]] : [];
+    }),
     plans: (await db.getPrograms()).map(p => [p.id, p.status, p.weekdaySchedule?.[1], p.days[0].id]),
     readiness: (await db.getReadinessCheckins()).map(c => c.score),
     water: (await db.getDailyFuelLogs()).map(log => log.waterMl),
