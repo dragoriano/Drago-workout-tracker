@@ -9,8 +9,5 @@ tsc_*.txt
 tmp/
 .env*
 !.env.example
-android/app/build/
-android/.gradle/
-android/build/
-android/local.properties
-android/app/src/main/assets/public/
+# Local build output left over from the removed Android app
+android/

@@ -18,82 +18,78 @@ export default defineConfig(({mode}) => {
     plugins: [
       react(),
       tailwindcss(),
-      ...(mode === 'android'
-        ? []
-        : [
-            VitePWA({
-              registerType: 'autoUpdate',
-              injectRegister: 'auto',
-              includeAssets: ['favicon.ico', 'icon-192x192.png', 'icon-512x512.png'],
-              workbox: {
-                cacheId: `dragotracker-v${appVersion}`,
-                cleanupOutdatedCaches: true,
-                clientsClaim: true,
-                skipWaiting: true,
-                runtimeCaching: [
-                  {
-                    urlPattern: /^https:\/\/cdn\.jsdelivr\.net\/npm\/@mediapipe\/tasks-vision.*/i,
-                    handler: 'CacheFirst',
-                    options: {
-                      cacheName: 'mediapipe-pose-models',
-                      expiration: {
-                        maxEntries: 12,
-                        maxAgeSeconds: 60 * 60 * 24 * 365,
-                      },
-                      cacheableResponse: {
-                        statuses: [0, 200],
-                      },
-                    },
-                  },
-                  {
-                    urlPattern: /^https:\/\/storage\.googleapis\.com\/mediapipe-models\/.*/i,
-                    handler: 'CacheFirst',
-                    options: {
-                      cacheName: 'mediapipe-pose-models',
-                      expiration: {
-                        maxEntries: 6,
-                        maxAgeSeconds: 60 * 60 * 24 * 365,
-                      },
-                      cacheableResponse: {
-                        statuses: [0, 200],
-                      },
-                    },
-                  },
-                ],
+      VitePWA({
+        registerType: 'autoUpdate',
+        injectRegister: 'auto',
+        includeAssets: ['favicon.ico', 'icon-192x192.png', 'icon-512x512.png'],
+        workbox: {
+          cacheId: `dragotracker-v${appVersion}`,
+          cleanupOutdatedCaches: true,
+          clientsClaim: true,
+          skipWaiting: true,
+          runtimeCaching: [
+            {
+              urlPattern: /^https:\/\/cdn\.jsdelivr\.net\/npm\/@mediapipe\/tasks-vision.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'mediapipe-pose-models',
+                expiration: {
+                  maxEntries: 12,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
               },
-              manifest: {
-                name: 'Dragoriano Workout Tracker',
-                short_name: 'GymTracker',
-                description: 'Premium Workout Tracking App',
-                theme_color: '#0B0E13',
-                background_color: '#0B0E13',
-                display: 'standalone',
-                orientation: 'portrait',
-                icons: [
-                  {
-                    src: 'icon-192x192.png',
-                    type: 'image/png',
-                    sizes: '192x192',
-                    purpose: 'any'
-                  },
-                  {
-                    src: 'icon-512x512.png',
-                    type: 'image/png',
-                    sizes: '512x512',
-                    purpose: 'any'
-                  },
-                  {
-                    src: 'icon-192x192.png',
-                    type: 'image/png',
-                    sizes: '192x192',
-                    purpose: 'maskable'
-                  }
-                ],
-                start_url: env.VITE_BASE_PATH || '/',
-                scope: env.VITE_BASE_PATH || '/'
-              }
-            }),
-          ]),
+            },
+            {
+              urlPattern: /^https:\/\/storage\.googleapis\.com\/mediapipe-models\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'mediapipe-pose-models',
+                expiration: {
+                  maxEntries: 6,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+          ],
+        },
+        manifest: {
+          name: 'Dragoriano Workout Tracker',
+          short_name: 'GymTracker',
+          description: 'Premium Workout Tracking App',
+          theme_color: '#0B0E13',
+          background_color: '#0B0E13',
+          display: 'standalone',
+          orientation: 'portrait',
+          icons: [
+            {
+              src: 'icon-192x192.png',
+              type: 'image/png',
+              sizes: '192x192',
+              purpose: 'any'
+            },
+            {
+              src: 'icon-512x512.png',
+              type: 'image/png',
+              sizes: '512x512',
+              purpose: 'any'
+            },
+            {
+              src: 'icon-192x192.png',
+              type: 'image/png',
+              sizes: '192x192',
+              purpose: 'maskable'
+            }
+          ],
+          start_url: env.VITE_BASE_PATH || '/',
+          scope: env.VITE_BASE_PATH || '/'
+        }
+      }),
     ],
     build: {
       rollupOptions: {
@@ -116,7 +112,7 @@ export default defineConfig(({mode}) => {
       },
       chunkSizeWarningLimit: 1000,
     },
-    base: mode === 'android' ? './' : (env.VITE_BASE_PATH || '/'),
+    base: env.VITE_BASE_PATH || '/',
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
@@ -130,7 +126,7 @@ export default defineConfig(({mode}) => {
       // Do not modifyâfile watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
       watch: {
-        ignored: ['**/android/**', '**/dist/**'],
+        ignored: ['**/dist/**'],
         awaitWriteFinish: { stabilityThreshold: 80, pollInterval: 20 },
       },
     },

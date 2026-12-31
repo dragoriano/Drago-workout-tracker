@@ -104,8 +104,6 @@ export function playPRFanfare(enabled: boolean): void {
   }
 }
 
-import { triggerNativeHaptic } from './nativeHardware';
-
 export type HapticKind = 'set' | 'tick' | 'rest_done' | 'pr';
 
 const HAPTIC_PATTERNS: Record<HapticKind, number | number[]> = {
@@ -116,25 +114,13 @@ const HAPTIC_PATTERNS: Record<HapticKind, number | number[]> = {
 };
 
 /**
- * Native Capacitor Haptics + Web navigator.vibrate wrapper for tactile gym feedback.
+ * Vibrates for tactile gym feedback where the browser supports it.
  */
 export function triggerHaptic(kind: HapticKind, enabled: boolean): void {
   if (!enabled || typeof window === 'undefined') return;
-  const pattern = kind === 'pr' ? 'pr' : kind === 'rest_done' ? 'rest_done' : 'tap';
-  triggerNativeHaptic(pattern)
-    .then((handled) => {
-      if (handled) return;
-      try {
-        window.navigator.vibrate?.(HAPTIC_PATTERNS[kind]);
-      } catch {
-        // Ignore unsupported platforms
-      }
-    })
-    .catch(() => {
-      try {
-        window.navigator.vibrate?.(HAPTIC_PATTERNS[kind]);
-      } catch {
-        // Ignore unsupported platforms
-      }
-    });
+  try {
+    window.navigator.vibrate?.(HAPTIC_PATTERNS[kind]);
+  } catch {
+    // Ignore unsupported platforms
+  }
 }

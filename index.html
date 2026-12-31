@@ -3,9 +3,8 @@
   <head>
     <script>
       // Clear service workers in local web development to avoid asset interception errors
-      const isNativeCapacitor = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
       const isLocalDevHost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-      if (!isNativeCapacitor && isLocalDevHost) {
+      if (isLocalDevHost) {
         if ('serviceWorker' in navigator) {
           navigator.serviceWorker.getRegistrations().then((registrations) => {
             if (registrations.length > 0) {

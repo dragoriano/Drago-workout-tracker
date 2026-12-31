@@ -10,7 +10,7 @@
 
 ## Project conventions
 
-- This is an offline-first React and TypeScript app built with Vite, packaged as a PWA and a Capacitor Android app. Keep core workout logging usable without Supabase or a network connection.
+- This is an offline-first React and TypeScript app built with Vite, shipped only as a PWA. The Android app was dropped on 2026-12-31. Keep core workout logging usable without Supabase or a network connection.
 - Follow existing patterns in `src/features` and `src/components`. Keep reusable workout calculations in `src/utils` with nearby `*.test.ts` tests.
 - For changes to persisted data, check `src/types`, the Zustand store in `src/store`, and IndexedDB and sync logic in `src/storage` together. Preserve existing workout history, draft sessions, and backup compatibility.
 - For shared UI changes, check mobile layouts in Beginner and Pro modes and both light and dark themes.
@@ -19,5 +19,4 @@
 
 - For code changes, run `npm run lint` (TypeScript) and `npm test`. Add focused regression coverage for changed behavior.
 - For UI or workflow changes, run `npm run build` before `npm run test:e2e`. The smoke suite uses Chrome or Chromium against the built `dist/` directory.
-- For Android packaging changes, run `npm run build:android` separately after web checks. It rebuilds the web assets and runs Capacitor sync.
 - Report which checks passed, failed, or could not run.

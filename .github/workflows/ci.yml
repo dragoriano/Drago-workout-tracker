@@ -38,12 +38,3 @@ jobs:
 
       - name: Mobile Chrome E2E Smoke Suite
         run: npm run test:e2e
-
-      - name: Android web bundle & Capacitor sync
-        run: npm run build:android
-
-      - name: Verify Android web asset constraints
-        run: |
-          test ! -f android/app/src/main/assets/public/sw.js
-          mp4_count=$(find android/app/src/main/assets/public -type f -name '*.mp4' | wc -l)
-          test "$mp4_count" -eq 0

@@ -84,45 +84,7 @@ export default function App() {
     if (metaTheme) {
       metaTheme.setAttribute('content', isDark ? '#070a10' : '#e8eef6');
     }
-
-    const isNative = (window as any).Capacitor?.isNativePlatform?.();
-    if (isNative) {
-      import('@capacitor/status-bar')
-        .then(async ({ StatusBar, Style }) => {
-          await StatusBar.setStyle({ style: isDark ? Style.Dark : Style.Light });
-          await StatusBar.setBackgroundColor({ color: isDark ? '#070a10' : '#e8eef6' });
-        })
-        .catch(() => {});
-    }
   }, [effectiveThemeColor, effectiveMode, settings]);
-
-  // Capacitor Native Back Button Integration
-  useEffect(() => {
-    const isNative = (window as any).Capacitor?.isNativePlatform?.();
-    if (!isNative) return;
-
-    let backListener: any;
-    const setupBackBtn = async () => {
-      try {
-        const { App: CapApp } = await import('@capacitor/app');
-        backListener = await CapApp.addListener('backButton', () => {
-          const path = window.location.pathname;
-          if (path === '/' || path.endsWith('/index.html') || path === '') {
-            CapApp.exitApp();
-          } else {
-            window.history.back();
-          }
-        });
-      } catch (e) {
-        console.debug('Native Back Button error:', e);
-      }
-    };
-    setupBackBtn();
-
-    return () => {
-      if (backListener) backListener.remove();
-    };
-  }, []);
 
   useEffect(() => {
     const maxTimer = setTimeout(() => {

@@ -4,6 +4,7 @@
 
 - Opening the app offline with an expired sign-in now opens that account's local profile immediately. Previously startup waited for Supabase and then showed the empty guest profile. A failed token refresh no longer counts as a sign-out.
 - Updated dependencies to clear all known vulnerabilities in shipped packages, including Capacitor, React Router and Vite.
+- Removed the Android app and Capacitor. The app is now a PWA only. Keep Screen Awake, rest alerts, vibration and sounds still use browser features.
 
 ## [2.11.0] - 2026-12-24
 
