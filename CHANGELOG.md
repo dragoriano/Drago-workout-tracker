@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [2.14.0] - 2026-12-31
+
+- Home suggests an optional, better-recovered workout in the same program when a planned muscle is marked fatigued and at least two working sets in the last 72 hours reached RPE 9 or missed a saved coach target.
+- Select **Compare** to see eligible days ranked by their lowest main-muscle recovery estimate. Compare exercises, working sets and estimated time. The explanation counts high-effort sets and missed targets separately, counting each set only once.
+- Preview the alternative and its exercises, restore the original, or start the chosen day. An active draft, a pinned workout today, a low readiness check-in or a deload takes priority. Suggestions respect joint guards and work offline.
+
 ## [2.13.1] - 2026-12-31
 
 - Report a bug from Settings, a workout, its summary or a routing error. Hold the Settings tab to capture the screen you are on, or use Alt + Shift + B.

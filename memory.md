@@ -6,9 +6,11 @@ Last reviewed on 2026-12-31. Read [AGENTS.md](AGENTS.md) for working conventions
 
 **On 2026-12-31**, [PR 10](https://github.com/dragoriano/Drago-workout-tracker/pull/10) merged v2.12.1 (floating timer and sync reliability, `907e946`) and v2.13.0 (offline Smart Coach v4, `84525e0`) to main at `212ce3e`. CI passed. The separate GitHub Pages job failed. Check the owner's Hostinger upload independently. Each version has a separate `tmp/website-v<version>/` and `tmp/Dragoriano-PWA-v<version>.zip`.
 
-**v2.13.1** on `codex/bug-reports` adds bug reporting. See [setup](README.md#bug-reporting-setup). The repository queue secret is configured. The owner chose public issues with **private screenshots** and a scheduled GitHub Actions publisher. Do not expose screenshots or owner details in issues. Deployment needs the main workflow and the complete Hostinger upload including PHP. Verify the scheduled job and private directory access after upload.
+**v2.14.0** adds adaptive workout days to Home. When Smart Suggestions is enabled, local recovery and recent performance can trigger a choice of alternative days. **Compare** shows duration, working sets, exercises, readiness estimates and the reason for suggesting a change. Preview and restore leave the program and history intact. Completing an alternate advances the usual rotation from that day. To verify the live version, check [the service worker](https://lbw-motion.com/dragotracker/sw.js) and Settings → About.
 
-**The 2.11.0 website release is finished:** merged, live and tested with the owner's account. Version 2.12.0 has been live since 2026-12-31. On the owner's Galaxy S24 Ultra, rest alerts are sent on time and reach the notification shade, but they don't pop up over other apps, even with "Show as pop-up" on. The cause is unknown. Version 2.12.0 adds a floating timer window instead, and the owner confirmed that it works on that phone.
+**v2.13.1** deployed to [lbw-motion.com/dragotracker](https://lbw-motion.com/dragotracker/) after [PR 11](https://github.com/dragoriano/Drago-workout-tracker/pull/11) merged at `dbf8604`. The scheduled GitHub publisher uses a dedicated Actions secret. Screenshots stay private for 90 days and only the designated signed-in owner can open the link. See [setup](README.md#bug-reporting-setup). Keep the queue directory outside public_html and never include user information in issue tests.
+
+**Phone testing history.** On the owner's Galaxy S24 Ultra, rest alerts reached the notification shade on time but did not pop up over other apps, even with "Show as pop-up" on. The cause is unknown. The owner confirmed the floating timer introduced in 2.12.0 worked on that phone.
 
 **PWA only since 2026-12-31:** the owner dropped the Android app. Do not propose Android work. [Pull request 3](https://github.com/dragoriano/Drago-workout-tracker/pull/3) removed the Android project, Capacitor packages and APK workflow. The code remains in Git history up to `eb0acc4`.
 
@@ -16,7 +18,8 @@ State on 2026-12-31. Check `git status -sb`, `git branch -a` and the pull reques
 
 | Branch | Contents | Status |
 | --- | --- | --- |
-| `main` | 2.13.0 (`212ce3e`) | Includes 2.12.1 and Smart Coach v4 |
+| `codex/adaptive-programming` | 2.14.0 | Adaptive workout previews and comparison, based on `dbf8604` |
+| `codex/bug-reports` | 2.13.1 (`dbf8604`) | Merged with bug reporting and Smart Coach v4 |
 | `release/v2.11.0`, `docs/release-notes-2.11.0`, `chore/security-updates` | Merged into `main` | Finished. Do not add commits |
 | `chore/pwa-only` | Android removal | Merged into `main` as `7ea5b85` |
 | `fix/phone-alerts` | 2.11.1, alerts and reminders on phones | Merged into `main` as `d740027` |
@@ -27,7 +30,7 @@ State on 2026-12-31. Check `git status -sb`, `git branch -a` and the pull reques
 
 The local `main` branch is still at v2.9.0 (`f6a3e92`). Fetch before starting new work and check whether the local release branch has merged.
 
-The live website runs the 2.12.0 build from `5d79d94`, kept in `tmp/website-v2.12.0`. Give every upload its own version.
+The v2.14.0 release files are in `tmp/website-v2.14.0`. The rollback build is in `tmp/website-v2.13.1`. Give every upload its own version.
 
 **Verification limits.** Two isolated Chrome origins exercise the sync protocol against a simulated cloud row. A live sync between physical devices and the updated picture-in-picture window on the owner's phone remain unverified.
 
@@ -60,7 +63,7 @@ The app uses React 19, TypeScript, Vite, Zustand and IndexedDB. Workout logging 
 
 ## Hosting and GitHub
 
-- The website is lbw-motion.com/dragotracker/. It changes only when the owner uploads the built files. Before 2.11.2, the host's CDN could serve an old `sw.js` for up to a week, for some browsers only. The `.htaccess` rule now stops it from caching the update files. After the 2.11.3 upload, every browser type got the new `sw.js`, and the owner had been asked not to clear the cache. Still check each `Accept-Encoding` after an upload. The host recompresses the two PNG icons, so those never match byte for byte.
+- Hostinger serves the tracker under `lbw-motion.com/dragotracker/`. Update only that subdirectory. The Hostinger file connector supports batched uploads. Upload new assets first, verify hashes, then update `index.html` and `sw.js`. Keep prior hashed assets available to old tabs. Preserve the `.htaccess` cache rules and recheck each `Accept-Encoding`. The host recompresses the two PNG icons.
 - GitHub Pages is not enabled, so the "Deploy Live PWA" workflow fails on every push to `main`. Merging does not update a website.
 - `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` are repository secrets since 2026-12-31. Use only the anon key, because it ships inside the app.
 - Row-level security is on for the Supabase `user_backups` table, confirmed on 2026-12-31. Its insert, update and select policies all require `auth.uid() = user_id`. There is no delete policy, so the app cannot delete a cloud backup. The repository has no SQL for this setup.
@@ -81,7 +84,8 @@ The app uses React 19, TypeScript, Vite, Zustand and IndexedDB. Workout logging 
 - **2.12.0:** the same checks passed with 312 tests. In desktop Chrome, the floating window kept counting while the app was hidden. The light theme was not checked by eye.
 - **2.12.1 local build** passed lint, 317 tests, the production build, mobile smoke tests and offline launch. The timer test checks captured video frames while Chrome is in the background and simulates the operating system window.
 - **2.13.0 local build** passed lint, 341 tests, the production build, mobile smoke tests and offline launch with a personalized squat target. Both ZIPs were checked against their production files.
+- **2.14.0** passed lint, 357 tests, PHP and publisher tests, the production build and the mobile smoke suite. Comparison, preview and restore worked in both modes and themes. A separate offline check selected the second alternative from the comparison and started it.
 - **Dependencies:** no known vulnerabilities in production packages. Four moderate ones remain in the PWA build tools.
-- **Live website:** every file except the two icons matches the `57add7d` build. A clean browser opened it online and offline.
+- **Live website 2.13.1** passed checks of all 57 assets, compressed entry files, Chrome installation, screenshot preview and offline workout start. An existing 2.12.0 browser session upgraded on reload. A synthetic queue entry with a sample screenshot was verified on the server. The [publisher](https://github.com/dragoriano/Drago-workout-tracker/actions/runs/52970884642) created [test issue 12](https://github.com/dragoriano/Drago-workout-tracker/issues/12), now closed. Anonymous screenshot access was denied. The temporary test job and fixture script were removed. A real Google sign-in, form submission and owner image retrieval still need live verification.
 - **Real account:** the owner signed in on the PC and reported that all their data was there.
 - **Unverified:** sync between two devices.
