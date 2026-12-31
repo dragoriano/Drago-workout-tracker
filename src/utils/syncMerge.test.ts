@@ -7,9 +7,24 @@ import {
   pruneSyncTombstones,
 } from './syncMerge.ts';
 import { getEditTimestamp, stampLocalEdit } from './editTimestamp';
-import { rateExerciseTargets, workoutVersion } from './coachFeedback';
+import { rateExerciseTargets, reconcileEditedTargets, restoreWorkoutRatings, workoutVersion } from './coachFeedback';
 import { compactSession, withExerciseHistory } from './workoutHistory';
 import type { AppSettings, Goal, WorkoutProgram, WorkoutSession } from '../types/index.ts';
+
+function coachedWorkout(weight: number, updatedAt: number): WorkoutSession {
+  return {
+    id: 'workout', programId: 'program', dayId: 'day', date: 1000, updatedAt,
+    duration: 40, totalVolume: weight * 5, PRs: [],
+    exercisesSnapshot: [{
+      id: 'press', name: 'Press', notes: '', history: [], lastUpdated: 1000, restTimerConfig: 90,
+      sets: [{ id: 'first', weight, reps: 5, completed: true, coachTarget: { weight: 90, reps: 5 } }],
+    }],
+  };
+}
+
+function mergeWorkouts(a: WorkoutSession, b: WorkoutSession): WorkoutSession {
+  return mergeBackupPayloads({ sessions: [a] }, { sessions: [b] }).sessions![0];
+}
 
 describe('syncMerge', () => {
   it('merges entities by newest timestamp and prevents deleted items from resurrecting', () => {
@@ -188,6 +203,62 @@ describe('syncMerge', () => {
     assert.deepEqual(cleared.exercisesSnapshot.map(ex => ex.sets[0].coachTarget?.feedback), [undefined, 'too_easy']);
     assert.deepEqual(mergeBackupPayloads({ sessions: [rated] }, { tombstones: { 'sessions:w': 1200 } }).sessions, []);
     assert.deepEqual(mergeBackupPayloads({ sessions: [rated] }, { sessions: [logged], tombstones: { 'sessions:w': 1200 } }).sessions, [logged]);
+  });
+
+  it('chooses the same equal-time workout edit regardless of when an independent rating arrives', () => {
+    const a = coachedWorkout(100, 2000);
+    const b = coachedWorkout(110, 2000);
+    const rated = rateExerciseTargets(coachedWorkout(90, 1500), 'press', 'helpful');
+    const results = [
+      mergeWorkouts(mergeWorkouts(a, rated), b),
+      mergeWorkouts(mergeWorkouts(b, rated), a),
+      mergeWorkouts(mergeWorkouts(a, b), rated),
+    ];
+    for (const row of results) {
+      assert.deepEqual(row, results[0]);
+      assert.equal(row.exercisesSnapshot[0].sets[0].weight, 110);
+      assert.equal(row.exercisesSnapshot[0].sets[0].coachTarget?.feedback, 'helpful');
+      assert.equal(workoutVersion(row), 2000);
+    }
+  });
+
+  it('keeps a simultaneous clear when the workout edit hides or deletes the only rated set', () => {
+    const base = rateExerciseTargets(coachedWorkout(90, 1500), 'press', 'too_hard');
+    const cleared = rateExerciseTargets(base, 'press', undefined);
+    for (const removeSet of [false, true]) {
+      const edited = structuredClone(base);
+      edited.updatedAt = cleared.updatedAt! + 1;
+      edited.workoutUpdatedAt = edited.updatedAt;
+      const hiddenSet = edited.exercisesSnapshot[0].sets[0];
+      hiddenSet.completed = false;
+      if (removeSet) edited.exercisesSnapshot[0].sets = [];
+      const synced = mergeWorkouts(reconcileEditedTargets(edited), cleared);
+      assert.deepEqual(synced.coachRatings?.press, { updatedAt: cleared.updatedAt });
+      if (removeSet) {
+        synced.exercisesSnapshot[0].sets = [{ ...hiddenSet, id: 'replacement', completed: true }];
+      } else {
+        synced.exercisesSnapshot[0].sets[0].completed = true;
+      }
+      assert.deepEqual(reconcileEditedTargets(synced).exercisesSnapshot[0].sets[0].coachTarget, {
+        weight: 90, reps: 5, feedbackAt: cleared.updatedAt,
+      });
+    }
+  });
+
+  it('restores old ratings or their absence over stale sync while preserving their original times', () => {
+    const base = coachedWorkout(90, 1500);
+    const helpful = rateExerciseTargets(base, 'press', 'helpful');
+    const cloud = rateExerciseTargets(helpful, 'press', 'too_hard');
+    for (const backup of [base, helpful]) {
+      const restored = restoreWorkoutRatings(stampLocalEdit(backup, getEditTimestamp(cloud)));
+      const synced = mergeWorkouts(restored, cloud);
+      assert.deepEqual(synced, mergeWorkouts(cloud, restored));
+      const originalTarget = backup.exercisesSnapshot[0].sets[0].coachTarget!;
+      const syncedTarget = synced.exercisesSnapshot[0].sets[0].coachTarget!;
+      assert.equal(syncedTarget.feedback, originalTarget.feedback);
+      assert.equal(syncedTarget.feedbackAt, originalTarget.feedbackAt ?? restored.updatedAt);
+      assert.equal(synced.coachRatings?.press.updatedAt, restored.updatedAt);
+    }
   });
 
   it('propagates durable deletions between devices and restores only strictly newer edits', () => {

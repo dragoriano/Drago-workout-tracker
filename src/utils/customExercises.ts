@@ -147,7 +147,7 @@ export function buildFreestyleExercise(
     id: generateId(),
     weight: 0,
     reps: trackingMode === 'timed' ? 1 : defaultReps,
-    ...(trackingMode === 'timed' ? { duration: defaultDuration } : {}),
+    ...(trackingMode === 'timed' && options.defaultDuration !== undefined ? { duration: defaultDuration } : {}),
     completed: false,
     setType: 'working' as const,
   }));

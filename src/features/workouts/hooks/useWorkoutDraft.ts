@@ -1,11 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import type {
   AppSettings, CustomExercise, Exercise, ReadinessCheckin, WorkoutDay, WorkoutProgram, WorkoutSession,
 } from '../../../types';
 import { getExerciseMuscleGroups } from '../../../data/exercises';
-import { profileStorage } from '../../../storage/accountScope';
+import { generateId } from '../../../utils/uuid';
+import { DraftConflictError, openDraftGuard } from '../../../utils/draftGuard';
+import { mirrorActiveGymToTopLevel, resolveActiveGym } from '../../../utils/gymInventory';
+import { getDatabaseName, profileStorage } from '../../../storage/accountScope';
 import { parseWorkoutDraft, serializeWorkoutDraft } from '../../../utils/activeWorkoutDraft';
 import { getSuggestedFreestyleTitle } from '../../../utils/anatomicalRecovery';
 import { buildFreestyleExercise, type CatalogExerciseItem } from '../../../utils/customExercises';
@@ -37,7 +40,7 @@ interface DraftOptions {
 
 /** Called only after hydration, in a subtree keyed by route and display unit. */
 export function useWorkoutDraft({
-  program, day, sessions, customExercises, readinessCheckins, settings, targetMuscles, sessionUnit, draftCacheKey,
+  program, day, sessions, customExercises, readinessCheckins, settings: appSettings, targetMuscles, sessionUnit, draftCacheKey,
 }: DraftOptions) {
   const location = useLocation();
   const isFreestyle = !program;
@@ -48,14 +51,25 @@ export function useWorkoutDraft({
   const repeatSession = sessions.find(s => s.id === routeState?.repeatSession?.id);
   const equipmentFor = (name: string) =>
     customExercises.find(e => e.name.trim().toLowerCase() === name.trim().toLowerCase())?.equipment;
-  const [initialDraft] = useState(() => {
-    try {
-      return parseWorkoutDraft(profileStorage().getItem(cacheKey));
-    } catch {
-      // A blocked storage read must never be followed by an overwrite.
-      return undefined;
-    }
+  const [draftGuard] = useState(() => {
+    let storage;
+    try { storage = profileStorage(); } catch { /* Storage may be blocked. */ }
+    return openDraftGuard(storage, cacheKey, getDatabaseName());
   });
+  const [initialDraft] = useState(() => parseWorkoutDraft(draftGuard.raw ?? null));
+  const [sessionId, setSessionId] = useState(() => initialDraft?.sessionId ?? generateId());
+  const [draftConflict, setDraftConflict] = useState(false);
+  const [sessionGymId, setSessionGymId] = useState(() => initialDraft?.gymId ?? resolveActiveGym(appSettings).id);
+  const settings = useMemo(() => {
+    if (!appSettings || resolveActiveGym(appSettings).id === sessionGymId) return appSettings;
+    const gyms = appSettings.gyms ?? [];
+    // Keep a deleted gym's identity for history filtering without adding it back to Settings.
+    const sessionGyms = gyms.some(g => g.id === sessionGymId) ? gyms : [...gyms, {
+      ...resolveActiveGym(appSettings), id: sessionGymId, name: initialDraft?.gymName || 'Previous gym',
+    }];
+    return mirrorActiveGymToTopLevel(appSettings, sessionGyms, sessionGymId);
+  }, [appSettings, sessionGymId, initialDraft]);
+  const activeGym = useMemo(() => resolveActiveGym(settings), [settings]);
   const [showReplaceDraft, setShowReplaceDraft] = useState(() => Boolean(
     initialDraft && isFreestyle && initialDraft.routeKey !== location.key &&
     (repeatSession || routeState?.seedExercises?.length)
@@ -79,8 +93,7 @@ export function useWorkoutDraft({
     };
   }
 
-  function newProgramExercises() {
-    if (!day) return [];
+  const coachContextForExercise = useMemo(() => {
     const mesocycle = computeMesocycleProgress(program, sessions);
     const readiness = getTodayReadinessCheckin(readinessCheckins);
     const recovery = computeMuscleRecovery(sessions, {
@@ -88,16 +101,23 @@ export function useWorkoutDraft({
       customExercises,
       resolveFallbackMuscles: getExerciseMuscleGroups,
     });
-    return day.exercises.map((ex) => {
-      const exercise = withExerciseHistory({ ...ex, equipment: ex.equipment ?? equipmentFor(ex.name) }, sessions);
+    return (exercise: Exercise) => {
       const { primary } = resolveExerciseBroadMuscles(exercise, customExercises, getExerciseMuscleGroups);
       return {
+        mesocycle,
+        muscleReadiness: recovery.find((r) => r.muscle === primary) ?? null,
+        todayReadinessScore: readiness?.score ?? null,
+      };
+    };
+  }, [program, sessions, readinessCheckins, customExercises]);
+
+  function newProgramExercises() {
+    if (!day) return [];
+    return day.exercises.map((ex) => {
+      const exercise = withExerciseHistory({ ...ex, equipment: ex.equipment ?? equipmentFor(ex.name) }, sessions);
+      return {
         ...exercise,
-        sets: computeSmartSets(exercise, !!day.isDeloadDay, settings, {
-          mesocycle,
-          muscleReadiness: recovery.find((r) => r.muscle === primary) ?? null,
-          todayReadinessScore: readiness?.score ?? null,
-        }),
+        sets: computeSmartSets(exercise, !!day.isDeloadDay, settings, coachContextForExercise(exercise)),
       };
     });
   }
@@ -116,43 +136,55 @@ export function useWorkoutDraft({
   });
   const [exercises, setExercises] = useState<Exercise[]>(initialWorkout.exercises);
   const [freestyleName, setFreestyleName] = useState(initialWorkout.name);
-  const [startTime, setStartTime] = useState(() => initialDraft?.startTime ?? Date.now());
+  const [startTime, updateStartTime] = useState(() => initialDraft?.startTime ?? Date.now());
+  function setStartTime(time: number) {
+    updateStartTime(time);
+    setSessionId(generateId());
+  }
   const [adjustmentHandled, setAdjustmentHandled] = useState(initialDraft?.adjustmentHandled ?? false);
   const [pendingReviewIds, setPendingReviewIds] = useState<string[]>(initialDraft?.pendingReviewIds ?? []);
   const isFinishingRef = useRef(false);
   const draftWarningShown = useRef(false);
 
   useEffect(() => {
-    if (isFinishingRef.current || showReplaceDraft) return;
-    try {
-      if (initialDraft === undefined) throw new Error('Draft storage unavailable');
-      if (exercises.length) {
-        // Opening an unchanged draft in another unit must not round its original loads.
-        const keepSource = initialDraft?.weightUnit && initialDraft.weightUnit !== sessionUnit &&
-          exercises === initialWorkout.exercises;
-        profileStorage().setItem(cacheKey, serializeWorkoutDraft({
-          startTime,
-          adjustmentHandled,
-          weightUnit: keepSource ? initialDraft.weightUnit : sessionUnit,
-          workoutName: isFreestyle ? freestyleName : day?.name,
-          exercises: keepSource ? initialDraft.exercises : exercises,
-          pendingReviewIds,
-          routeKey: location.key,
-        }));
-      } else {
-        profileStorage().removeItem(cacheKey);
-      }
+    function checkRevision() {
+      if (isFinishingRef.current) return;
+      try {
+        if (!draftGuard.current()) setDraftConflict(true);
+      } catch { /* Retry on the next edit. */ }
+    }
+    window.addEventListener('storage', checkRevision);
+    return () => window.removeEventListener('storage', checkRevision);
+  }, [draftGuard]);
+
+  useEffect(() => {
+    if (isFinishingRef.current || showReplaceDraft || draftConflict) return;
+    // Opening an unchanged draft in another unit must not round its original loads.
+    const keepSource = initialDraft?.weightUnit && initialDraft.weightUnit !== sessionUnit &&
+      exercises === initialWorkout.exercises;
+    const next = exercises.length ? serializeWorkoutDraft({
+      sessionId, gymId: activeGym.id, gymName: activeGym.name, startTime, adjustmentHandled,
+      weightUnit: keepSource ? initialDraft.weightUnit : sessionUnit,
+      workoutName: isFreestyle ? freestyleName : day?.name,
+      exercises: keepSource ? initialDraft.exercises : exercises,
+      pendingReviewIds,
+      routeKey: repeatSession || routeState?.seedExercises?.length ? location.key : initialDraft?.routeKey ?? location.key,
+    }) : null;
+    void draftGuard.save(next).then(() => {
       draftWarningShown.current = false;
-    } catch {
-      if (!draftWarningShown.current) {
+    }).catch(error => {
+      if (error instanceof DraftConflictError) setDraftConflict(true);
+      else if (!draftWarningShown.current) {
         toast.warning('Draft could not be saved. Keep this screen open until you finish.');
         draftWarningShown.current = true;
       }
-    }
-  }, [cacheKey, exercises, startTime, freestyleName, isFreestyle, day?.name, pendingReviewIds, location.key, showReplaceDraft, initialDraft, initialWorkout, sessionUnit, adjustmentHandled]);
+    });
+  }, [draftGuard, draftConflict, sessionId, activeGym, exercises, startTime, freestyleName, isFreestyle, day?.name,
+    pendingReviewIds, location.key, repeatSession, routeState, showReplaceDraft, initialDraft, initialWorkout, sessionUnit, adjustmentHandled]);
 
   return {
-    cacheKey, isFinishingRef, exercises, setExercises, freestyleName, setFreestyleName,
+    settings, activeGym, setSessionGymId, coachContextForExercise,
+    sessionId, draftGuard, draftConflict, setDraftConflict, isFinishingRef, exercises, setExercises, freestyleName, setFreestyleName,
     startTime, setStartTime, pendingReviewIds, setPendingReviewIds, showReplaceDraft,
     setShowReplaceDraft, newFreestyle, newProgramExercises,
     adjustmentHandled, setAdjustmentHandled,

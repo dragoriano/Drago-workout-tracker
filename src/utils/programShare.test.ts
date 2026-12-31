@@ -8,6 +8,7 @@ import {
   encodeProgramsShareCode,
   formatProgramPlainText,
   prepareImportedProgram,
+  stripProgramForShare,
 } from './programShare.ts';
 import { generateSmartProgram } from './smartProgram.ts';
 
@@ -138,6 +139,35 @@ describe('programShare encode/decode roundtrip', () => {
     await assert.rejects(() => decodeProgramSharePayload('   '), /Paste a Dragoriano/);
     await assert.rejects(() => decodeProgramSharePayload('DRG2:not-valid-base64!!!'), /decompress/);
     await assert.rejects(() => decodeProgramSharePayload('{"foo":"bar"}'), /Unrecognized/);
+    await assert.rejects(() => decodeProgramSharePayload('{"name":"Plan","days":[null]}'), /invalid workout day/);
+    await assert.rejects(() => decodeProgramSharePayload('{"name":"Plan","days":[{"exercises":[null]}]}'), /invalid exercise/);
+    await assert.rejects(() => decodeProgramSharePayload('{"name":"Plan","days":[{"exercises":[{"name":"Plank","sets":[null]}]}]}'), /invalid set/);
+  });
+
+  it('shares tempo and reusable cycle settings and starts the cycle at import', async () => {
+    const original = structuredClone(SAMPLE_PROGRAM);
+    original.mesocycle = {
+      name: 'Strength block', totalWeeks: 4, startDate: original.createdAt,
+      includeDeloadWeek: false, goalFocus: 'strength', completedAt: original.createdAt + 1000,
+    };
+    original.days[0].exercises[0].tempo = '3-1-1-0';
+    original.days[0].exercises[0].restTimerConfig = 0;
+    const expected = { name: 'Strength block', totalWeeks: 4, includeDeloadWeek: false, goalFocus: 'strength' };
+    const qr = await encodeProgramShareCode(original);
+    const codes = [qr.code, JSON.stringify(stripProgramForShare(original)), JSON.stringify(original)];
+    for (const code of codes) {
+      const { programs: [template] } = await decodeProgramSharePayload(code);
+      if (code !== codes[2]) assert.deepEqual(template.mesocycle, expected);
+      const copy = prepareImportedProgram(template);
+      const [exercise] = copy.days[0].exercises;
+      assert.deepEqual(copy.mesocycle, { ...expected, startDate: copy.createdAt });
+      assert.notEqual(copy.mesocycle?.startDate, original.mesocycle.startDate);
+      assert.equal(exercise.tempo, '3-1-1-0');
+      assert.equal(exercise.restTimerConfig, 0);
+      assert.deepEqual(exercise.history, []);
+      assert.equal(exercise.sets[0].completed, false);
+      assert.equal(exercise.sets[0].coachTarget, undefined);
+    }
   });
 });
 

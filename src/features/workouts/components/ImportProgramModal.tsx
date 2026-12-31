@@ -5,6 +5,7 @@ import type { WorkoutProgram } from '../../../types';
 import {
   decodeProgramSharePayload,
   prepareImportedProgram,
+  type ProgramShareTemplate,
 } from '../../../utils/programShare';
 
 const QRCodeScanner = React.lazy(() =>
@@ -23,7 +24,7 @@ export function ImportProgramModal({
   onImportPrograms,
 }: ImportProgramModalProps) {
   const [rawInput, setRawInput] = useState('');
-  const [previewPrograms, setPreviewPrograms] = useState<WorkoutProgram[] | null>(null);
+  const [previewPrograms, setPreviewPrograms] = useState<ProgramShareTemplate[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isScannerOpen, setIsScannerOpen] = useState(false);
   const [isImporting, setIsImporting] = useState(false);

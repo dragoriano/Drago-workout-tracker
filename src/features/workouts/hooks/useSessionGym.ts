@@ -9,6 +9,7 @@ import { getExerciseTrackingMode } from '../../../utils/exerciseModes';
 import { createDefaultGyms, findUnsnappedExercisesForGym, snapWeightToGym } from '../../../utils/gymInventory';
 import { EQUIPMENT_PROFILE_META } from '../../../utils/programBlueprints';
 import { isWarmupSet, type WeightUnit } from '../../../utils/strength';
+import { refreshGymCoachSets, type SmartCoachContext } from '../../../utils/workoutCoach';
 
 interface SessionGymOptions {
   exercises: Exercise[];
@@ -17,8 +18,10 @@ interface SessionGymOptions {
   customExercises: CustomExercise[];
   settings: AppSettings | null;
   activeGym: GymProfile;
+  setSessionGymId: (id: string) => void;
   sessionUnit: WeightUnit;
   isDeloadDay: boolean;
+  coachContextForExercise?: (exercise: Exercise) => SmartCoachContext;
 }
 
 export function useSessionGym({
@@ -28,8 +31,10 @@ export function useSessionGym({
   customExercises,
   settings,
   activeGym,
+  setSessionGymId,
   sessionUnit,
   isDeloadDay,
+  coachContextForExercise,
 }: SessionGymOptions) {
   const updateSettings = useAppStore((state) => state.updateSettings);
   const [isGymSwitcherOpen, setIsGymSwitcherOpen] = useState(false);
@@ -37,12 +42,13 @@ export function useSessionGym({
   const [editingGym, setEditingGym] = useState<GymProfile | null>(null);
   const [showSnapBanner, setShowSnapBanner] = useState(true);
 
+  const savedSettings = useAppStore((state) => state.settings);
   const savedGyms = useMemo(
     () =>
-      settings?.gyms && settings.gyms.length > 0
-        ? settings.gyms
-        : createDefaultGyms(sessionUnit, settings || undefined),
-    [settings, sessionUnit],
+      savedSettings?.gyms && savedSettings.gyms.length > 0
+        ? savedSettings.gyms
+        : createDefaultGyms(sessionUnit, savedSettings || undefined),
+    [savedSettings, sessionUnit],
   );
   const activeProfile = activeGym.equipmentPreset;
   const activeProfileMeta =
@@ -60,13 +66,35 @@ export function useSessionGym({
     [exercises, activeGym, sessionUnit],
   );
 
-  const handleSelectGym = (gym: GymProfile) => {
-    const changed = gym.id !== activeGym.id;
-    updateSettings({ activeGymId: gym.id });
+  const canSwitchTo = (gymId: string) => {
+    if (gymId !== activeGym.id && exercises.some(exercise => exercise.sets.some(set => set.completed))) {
+      toast.info('This workout stays at its original gym after you log a set.');
+      return false;
+    }
+    return true;
+  };
+
+  const switchSessionGym = (gymId: string, gyms: GymProfile[]) => {
+    if (gymId === activeGym.id) return;
+    const nextSettings = settings && { ...settings, gyms, activeGymId: gymId };
+    setExercises(current => current.map(exercise =>
+      refreshGymCoachSets(exercise, isDeloadDay, nextSettings, coachContextForExercise?.(exercise)),
+    ));
+    setSessionGymId(gymId);
+    setShowSnapBanner(true);
+  };
+
+  const handleSelectGym = async (gym: GymProfile) => {
+    if (!canSwitchTo(gym.id)) return;
     setIsGymSwitcherOpen(false);
-    if (changed) {
-      setShowSnapBanner(true);
+    if (gym.id === activeGym.id) return;
+    try {
+      // This profile is already available locally, so the draft can switch immediately.
+      switchSessionGym(gym.id, savedGyms);
+      await updateSettings({ activeGymId: gym.id });
       toast.success(`Switched gym: ${gym.name}`);
+    } catch {
+      toast.warning('Switched for this workout. The default gym could not be saved.');
     }
   };
 
@@ -83,10 +111,9 @@ export function useSessionGym({
     const updatedGyms = exists
       ? savedGyms.map((gym) => (gym.id === nextGym.id ? nextGym : gym))
       : [...savedGyms, nextGym];
-    await updateSettings({
-      gyms: updatedGyms,
-      activeGymId: nextGym.id,
-    });
+    const targetGymId = canSwitchTo(nextGym.id) ? nextGym.id : activeGym.id;
+    await updateSettings({ gyms: updatedGyms, activeGymId: targetGymId });
+    switchSessionGym(targetGymId, updatedGyms);
     setShowSnapBanner(true);
     toast.success(exists ? `Saved ${nextGym.name}` : `Added ${nextGym.name}`);
   };
@@ -95,7 +122,9 @@ export function useSessionGym({
     if (savedGyms.length <= 1) return;
     const remaining = savedGyms.filter((gym) => gym.id !== gymId);
     const nextActiveId = activeGym.id === gymId ? remaining[0].id : activeGym.id;
+    if (!canSwitchTo(nextActiveId)) return;
     await updateSettings({ gyms: remaining, activeGymId: nextActiveId });
+    switchSessionGym(nextActiveId, remaining);
     toast.success('Gym removed');
   };
 

@@ -43,6 +43,19 @@ test('feedback follows history but is never copied into a repeat prescription', 
   assert.ok(buildRepeatedSessionExercises(rated, [rated])[0].sets.every(s => !s.coachTarget));
 });
 
+test('editing a legacy workout preserves the rating when deleting the last set carrying it', () => {
+  const rated = rateExerciseTargets(session, 'ex', 'too_hard');
+  delete rated.coachRatings;
+  const edited = {
+    ...rated,
+    exercisesSnapshot: [{ ...exercise, sets: [] }],
+  };
+  const saved = reconcileEditedTargets(edited, rated);
+  assert.equal(saved.coachRatings?.ex.feedback, 'too_hard');
+  saved.exercisesSnapshot[0].sets = [{ ...set, id: 'replacement' }];
+  assert.equal(reconcileEditedTargets(saved).exercisesSnapshot[0].sets[0].coachTarget?.feedback, 'too_hard');
+});
+
 test('rejects stale exercises and excludes nonweighted modes and malformed targets', () => {
   assert.throws(() => rateExerciseTargets(session, 'missing', 'too_easy'));
   assert.equal(rateableTargets({ ...exercise, trackingMode: 'assisted_reps' }).length, 0);

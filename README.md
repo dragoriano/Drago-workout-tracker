@@ -1,4 +1,4 @@
-# Dragoriano Workout Tracker (`v3.3.1`)
+# Dragoriano Workout Tracker (`v3.3.2`)
 
 Offline-first gym workout tracker built with React 19, TypeScript, Vite 6, Tailwind CSS v4, Three.js, Framer Motion, Zustand, and IndexedDB v10 (`idb`), with optional Supabase cloud backup and installation as a PWA.
 

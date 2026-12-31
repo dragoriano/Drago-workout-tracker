@@ -1,5 +1,6 @@
 import type { Exercise, ExerciseHistory, WorkoutSession } from '../types';
 import { classifyExerciseLoadSource } from './gymInventory';
+import { getSetType, isWarmupSet } from './strength';
 
 export function usesGymSpecificLoads(exercise: Pick<Exercise, 'name' | 'equipment'>): boolean {
   const source = classifyExerciseLoadSource(exercise.name, exercise.equipment);
@@ -45,11 +46,13 @@ export function withExerciseHistory(
     if (before && (session.id === before.id || session.date >= before.date)) continue;
     if (seen.has(session.id)) continue;
 
-    const match = session.exercisesSnapshot?.find((entry) =>
+    const matches = session.exercisesSnapshot?.filter((entry) =>
       entry.name.trim().toLowerCase() === name &&
       (!entry.trackingMode || !exercise.trackingMode || entry.trackingMode === exercise.trackingMode) &&
       (!entry.equipment || !exercise.equipment || entry.equipment === exercise.equipment),
     );
+    const match = matches?.find((entry) => entry.sets?.some((set) => set.completed && getSetType(set) === 'working')) ??
+      matches?.find((entry) => entry.sets?.some((set) => set.completed && !isWarmupSet(set))) ?? matches?.[0];
     if (match) {
       history.push(exerciseHistoryEntry(session, match.sets || []));
       seen.add(session.id);

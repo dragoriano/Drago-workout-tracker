@@ -1,3 +1,4 @@
+import { restoreWorkoutRatings } from '../utils/coachFeedback';
 import { getEditTimestamp, stampLocalEdit } from '../utils/editTimestamp';
 import { countMergedBackupClips, type LocalBackupData } from '../utils/localBackup';
 import { makeTombstoneKey, type SyncStoreName } from '../utils/syncMerge';
@@ -68,6 +69,7 @@ export async function importRecords(data: Partial<LocalBackupData>, expectedProf
       store: { get(key: string): Promise<T | undefined>; put(record: T): Promise<string> },
       records: T[] = [],
       keyOf: (record: T) => string,
+      prepare: (record: T) => T = record => record,
     ) {
       for (const record of records) {
         const key = keyOf(record);
@@ -75,14 +77,13 @@ export async function importRecords(data: Partial<LocalBackupData>, expectedProf
         const deletedAt = tombstones?.[makeTombstoneKey(name, key)] ?? 0;
         // A confirmed restore can bring back a deleted workout. Keep unrelated deletion markers.
         const previous = Math.max(getEditTimestamp(existing), getEditTimestamp(record), deletedAt);
-        await store.put(stampLocalEdit(record, previous));
+        await store.put(prepare(stampLocalEdit(record, previous)));
       }
     }
     const id = (row: { id: string }) => row.id;
     await restore('programs', tx.objectStore('programs'), data.programs?.map(normalizeProgram), id);
-    // Explicit restore is a new version of the workout itself, even if the last edit was a rating.
     await restore('sessions', tx.objectStore('sessions'),
-      data.sessions?.map(({ workoutUpdatedAt, ...session }) => normalizeSession(session)), id);
+      data.sessions?.map(normalizeSession), id, restoreWorkoutRatings);
     await restore('goals', tx.objectStore('goals'), data.goals, id);
     await restore('measurements', tx.objectStore('measurements'), data.measurements, id);
     await restore('customExercises', tx.objectStore('customExercises'), data.customExercises, id);

@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [3.3.2] - 2026-12-31
+
+- A workout draft keeps one ID across tabs. A stale tab warns you before it can overwrite or finish a newer draft. A failed save keeps the workout available for retry.
+- Switching gyms before logging a set refreshes automatic machine loads, the coach target and the history preview. Manual inputs are preserved. Once you log a set, resuming the workout keeps its gym even if the default changes.
+- Finish requires a completed set. Empty historical workouts stay visible without advancing a program or counting toward weekly adherence. Home and the weekly card refresh at local midnight. Reminders ignore deleted day assignments.
+- Restoring a backup preserves the chosen ratings and clears across subsequent syncs. Ratings survive set edits and equal-time workout conflicts resolve consistently. Saving history without changing its time keeps the original seconds.
+- Working targets now use working sets even when a drop set comes first. A skipped exercise no longer hides a completed duplicate. Quick Workout uses the previous timed hold with suggestions off. Switching units preserves close comparisons between actual and target loads.
+- Editing a generated hold preserves its duration through rest changes. Explicit zero rest skips the automatic countdown. Equipment checks account for the bar needed for hanging leg raises.
+- Shared programs keep tempo and training block settings. Imports start a fresh block, omit workout history and reject malformed exercise lists.
+
 ## [3.3.1] - 2026-12-31
 
 - Sync preserves logged weights and reps when another device rates an older copy. Rating changes and clears follow the exercise through edits. Stale summaries refresh before you retry a rating.

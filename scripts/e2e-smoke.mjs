@@ -480,7 +480,7 @@ try {
   await clickWhenReady(button('Edit'), 'open history editor');
   await clickWhenReady(byLabel('Close session editor'), 'close history editor');
   await waitForUI(`!${byLabel('Close session editor')}`, 'dismiss history editor');
-  const otherDraft = JSON.stringify({ ...draft, workoutName: 'Unfinished workout' });
+  const otherDraft = JSON.stringify({ ...draft, gymId: 'gym-main', gymName: 'Main Gym', workoutName: 'Unfinished workout' });
   await client.eval(`localStorage.setItem(${JSON.stringify(draftKey)}, ${JSON.stringify(otherDraft)})`);
   await clickWhenReady(button('Repeat'), 'repeat from history');
   await waitForUI(`Boolean(${button('Replace')})`, 'draft replacement confirmation');
@@ -491,6 +491,7 @@ try {
   await waitForUI(`Boolean(${button('Unfinished workout')}) &&
     !document.querySelector('[role="alertdialog"]') && document.body.innerText.includes('1/2 sets')`,
     'resume in-progress sets instead of repeating history');
+  await waitForUI(`Boolean(${button('Gear: Main Gym')})`, 'resumed sets keep their original gym when the default differs');
 
   // 9. A unit switch keeps saved workouts and each gym's equipment inventory intact.
   const editMainGym = `document.querySelector('button[aria-label="Edit Main Gym"]')`;
@@ -1022,6 +1023,10 @@ try {
     const { feedback, feedbackAt, ...target } = row.exercisesSnapshot[0].sets[0].coachTarget;
     assertTrue(feedbackAt === row.updatedAt && row.workoutUpdatedAt === coached.updatedAt,
       'Rating changes have a timestamp independent of the logged workout');
+    const vote = row.coachRatings?.[row.exercisesSnapshot[0].id];
+    assertTrue(vote?.updatedAt === row.updatedAt && vote.feedback === feedback,
+      'The exercise keeps the latest vote even when it is cleared');
+    delete row.coachRatings;
     delete row.workoutUpdatedAt;
     const expected = structuredClone(coached);
     expected.updatedAt = row.updatedAt;
@@ -1481,6 +1486,63 @@ try {
   assertTrue(recovered?.exercisesSnapshot[0].sets[0].completed &&
     await client.eval(`localStorage.getItem('${freeKey}')`) === existingFree, 'Recovered logged set and separate freestyle draft survive');
 
+  // Use a separate program so the prior workflow checks retain their fixtures.
+  {
+    const tabsProgram = { ...adaptiveProgram, id: 'tabs-program', status: 'paused' };
+    await editBackupFixtures("tx.objectStore('programs').put(" + JSON.stringify(tabsProgram) + ");", ['programs']);
+    const key = 'dragoriano_session_tabs-program_adaptive-legs';
+    const path = '/workout/tabs-program/adaptive-legs';
+    const draftValue = `JSON.parse(localStorage.getItem('${key}'))`;
+    const savedWorkouts = async () => (await readStore('sessions')).filter(s => s.programId === tabsProgram.id);
+    await navigateAndWait(path);
+    await waitForUI(`(${button('Finish Workout')})?.disabled`, 'Finish disabled before logging a set');
+    await clickWhenReady(byLabel('Complete set 1'), 'log the first set');
+    await waitForUI(`${draftValue}?.exercises[0].sets[0].completed`, 'first set saved');
+    const expectedId = await client.eval(`${draftValue}.sessionId`);
+    assertTrue(Boolean(expectedId), 'An in-progress workout has a stable ID');
+
+    const original = client;
+    const { targetInfo } = await original.send('Target.getTargetInfo');
+    const { targetId } = await original.send('Target.createTarget', { url: 'about:blank' });
+    const pages = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json`)).json();
+    const second = new CDPClient(pages.find(page => page.id === targetId).webSocketDebuggerUrl);
+    try {
+      await second.connect();
+      client = second;
+      await second.send('Page.enable');
+      await second.send('Runtime.enable');
+      await second.send('Emulation.setEmulatedMedia', {
+        features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
+      });
+      await navigateAndWait(path);
+      await clickWhenReady(byLabel('Complete set 2'), 'log the second set in another tab');
+      const bothLogged = `${draftValue}?.exercises[0].sets.filter(s => s.completed).length === 2`;
+      await waitForUI(bothLogged, 'both sets saved in the second tab');
+
+      client = original;
+      await original.send('Target.activateTarget', { targetId: targetInfo.targetId });
+      await waitForUI("document.body.innerText.includes('changed in another tab')", 'stale tab warning');
+      assertTrue(await client.eval(bothLogged) && !(await savedWorkouts()).length,
+        'The stale tab preserves the newer draft');
+
+      client = second;
+      await second.send('Target.activateTarget', { targetId });
+      await clickWhenReady(button('Finish Workout'), 'open finish in the current tab');
+      await clickWhenReady(button('Finish'), 'finish the current draft');
+      await waitForUI("location.pathname.includes('/workout/summary/')", 'workout saved in the current tab');
+      const saved = await savedWorkouts();
+      assertTrue(saved.length === 1 && saved[0].id === expectedId &&
+        saved[0].exercisesSnapshot[0].sets.filter(set => set.completed).length === 2 &&
+        await client.eval(`localStorage.getItem('${key}') === null`),
+        'The current tab saves both sets exactly once under the original ID');
+      assertTrue(!second.events.some(e => e.method === 'Runtime.exceptionThrown'), 'No errors in the second tab');
+    } finally {
+      client = original;
+      second.close();
+      await original.send('Target.closeTarget', { targetId });
+    }
+  }
+
   const consoleErrors = client.events.filter(
     (e) => e.method === 'Runtime.consoleAPICalled' && e.params?.type === 'error',
   );
@@ -1497,6 +1559,7 @@ try {
         rmTabOk,
         sessionChecks,
         resumeOk,
+        concurrentDraftOk: true,
         settingsOk,
         recoveryAndRetryOk: true,
         gymInventoryAndUnitsOk: true,

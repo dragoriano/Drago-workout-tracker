@@ -87,6 +87,14 @@ describe('withExerciseHistory', () => {
     assert.deepEqual(result.history, [{ sessionId: 'earlier', date: 10, sets: press.sets, gymId: 'gym', weightUnit: 'lbs' }]);
   });
 
+  it('uses a logged duplicate when the first matching exercise was skipped', () => {
+    const skipped = { ...press, sets: [{ ...press.sets[0], completed: false }] };
+    const logged = { ...press, id: 'second', sets: [{ ...press.sets[0], weight: 90 }] };
+    const history = withExerciseHistory(press, [session('workout', 100, [skipped, logged])]).history;
+    assert.equal(history.length, 1);
+    assert.strictEqual(history[0].sets, logged.sets);
+  });
+
   it('estimates when a workout began from the logged finish time and duration', () => {
     const logged = session('logged', 1_767_225_600_000);
     assert.equal(withExerciseHistory(press, [logged]).history[0].startedAt, logged.date - 3_600_000);

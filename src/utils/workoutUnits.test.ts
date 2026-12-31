@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Exercise, ExerciseTrackingMode, Goal, Measurement, WorkoutProgram, WorkoutSession } from '../types';
 import { exerciseInUnit, goalInUnit, measurementInUnit, parseWeightUnit, programInUnit, sessionInUnit } from './workoutUnits';
+import { liftResponse } from './progressionProfile';
+import { exerciseHistoryEntry } from './workoutHistory';
 
 function makeExercise(trackingMode: ExerciseTrackingMode, weight = 20): Exercise {
   return {
@@ -56,6 +58,25 @@ test('session conversion scales all loads, volume, and weight-based PRs', () => 
   ]);
   assert.equal(sessionInUnit(converted, 'lbs'), converted);
   assert.deepEqual(session, original);
+});
+
+test('coach outcomes compare the original loads when display rounding crosses the threshold', () => {
+  const actual = makeExercise('weight_reps', 100.06);
+  actual.sets[0].coachTarget = { weight: 100.01, reps: actual.sets[0].reps };
+  const session: WorkoutSession = {
+    id: 'session', programId: 'p', dayId: 'd1', date: 9, duration: 2700,
+    weightUnit: 'lbs', totalVolume: 1200, exercisesSnapshot: [actual], PRs: [],
+  };
+  const outcome = (row: WorkoutSession) => liftResponse([exerciseHistoryEntry(row, row.exercisesSnapshot[0].sets)]).latestOutcome;
+  assert.equal(outcome(session), 'met');
+  const converted = structuredClone(sessionInUnit(session, 'kg'));
+  const [set] = converted.exercisesSnapshot[0].sets;
+  assert.equal(set.weight, 45.39);
+  assert.equal(set.coachTarget?.weight, 45.36);
+  assert.equal(outcome(converted), 'met');
+  assert.equal(outcome(sessionInUnit(converted, 'lbs')), 'met');
+  set.weight = 45.4;
+  assert.equal(outcome(converted), 'exceeded');
 });
 
 test('program conversion includes historical sets and preserves existing timestamps and source values', () => {

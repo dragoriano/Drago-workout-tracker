@@ -23,7 +23,7 @@ import { SwapModal } from '../../components/ui/SwapModal';
 import { AppDialog } from '../../components/ui/Dialog';
 import { GymProfileModal } from '../../components/ui/GymProfileModal';
 import { PlateCalculatorModal } from '../../components/ui/PlateCalculatorModal';
-import { formatGymSummary, resolveActiveGym } from '../../utils/gymInventory';
+import { formatGymSummary } from '../../utils/gymInventory';
 import { EXERCISE_DATABASE, getExerciseMuscleGroups } from '../../data/exercises';
 import { generateId } from '../../utils/uuid';
 import { withExerciseHistory } from '../../utils/workoutHistory';
@@ -115,13 +115,13 @@ export function WorkoutSessionPage() {
     : <ActiveWorkout key={workoutKey} program={program} day={day} />;
 }
 
-function UnavailableWorkout({ message }: { message: string }) {
+function UnavailableWorkout({ message, reload }: { message: string; reload?: boolean }) {
   const navigate = useNavigate();
   return (
     <div className="p-8 flex flex-col items-center justify-center h-[100dvh] bg-page text-content gap-4 text-center">
       <p className="text-lg font-bold text-red-500">{message}</p>
       <button
-        onClick={() => navigate('/')}
+        onClick={() => reload ? window.location.replace(import.meta.env.BASE_URL) : navigate('/')}
         className="rounded-xl bg-primary-500 px-6 py-2 font-bold text-white hover:bg-primary-400"
       >
         Go Back Home
@@ -167,18 +167,19 @@ function ActiveWorkout({ program, day, draftCacheKey }: {
   const sessions = useAppStore(s => s.sessions);
   const customExercises = useAppStore(s => s.customExercises);
   const readinessCheckins = useAppStore(s => s.readinessCheckins);
-  const settings = useAppStore(s => s.settings);
-  const sessionUnit: WeightUnit = settings?.weightUnit === 'lbs' ? 'lbs' : 'kg';
-  const activeGym = React.useMemo(() => resolveActiveGym(settings), [settings]);
-  const ui = getUiVisibility(settings);
+  const appSettings = useAppStore(s => s.settings);
+  const sessionUnit: WeightUnit = appSettings?.weightUnit === 'lbs' ? 'lbs' : 'kg';
   const {
-    cacheKey, isFinishingRef, exercises, setExercises, freestyleName, setFreestyleName,
+    settings, activeGym, setSessionGymId, coachContextForExercise,
+    sessionId, draftGuard, draftConflict, setDraftConflict,
+    isFinishingRef, exercises, setExercises, freestyleName, setFreestyleName,
     startTime, setStartTime, pendingReviewIds, setPendingReviewIds, showReplaceDraft,
     setShowReplaceDraft, newFreestyle, newProgramExercises,
     adjustmentHandled, setAdjustmentHandled,
   } = useWorkoutDraft({
-    program, day, draftCacheKey, sessions, customExercises, readinessCheckins, settings, targetMuscles, sessionUnit,
+    program, day, draftCacheKey, sessions, customExercises, readinessCheckins, settings: appSettings, targetMuscles, sessionUnit,
   });
+  const ui = getUiVisibility(settings);
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [isAddExerciseOpen, setIsAddExerciseOpen] = useState(false);
   const [saveAsProgram, setSaveAsProgram] = useState(false);
@@ -207,6 +208,7 @@ function ActiveWorkout({ program, day, draftCacheKey }: {
     handleSelectGym, handleOpenGymEditor, handleCloseGymEditor, handleSaveGymFromSession,
     handleDeleteGymFromSession, handleSnapLoadsToGym, handleAdaptAllToProfile,
   } = useSessionGym({
+    setSessionGymId, coachContextForExercise,
     exercises, setExercises, sessions, customExercises, settings, activeGym, sessionUnit, isDeloadDay,
   });
   const [techniqueExerciseId, setTechniqueExerciseId] = useState<string | null>(null);
@@ -223,7 +225,7 @@ function ActiveWorkout({ program, day, draftCacheKey }: {
     showOverloadWarning, overloadPercent, acknowledgeOverload,
   } = useWorkoutCompletion({
     program, day, settings, activeGym, exercises, pendingReviewIds, saveAsProgram,
-    cacheKey, startTime, freestyleName, isFinishingRef,
+    sessionId, draftGuard, setDraftConflict, startTime, freestyleName, isFinishingRef,
   });
   const [prNotification, setPrNotification] = useState<{
     exerciseName: string;
@@ -816,6 +818,10 @@ function ActiveWorkout({ program, day, draftCacheKey }: {
   );
   const progressPercent = totalSets > 0 ? Math.round((completedSets / totalSets) * 100) : 0;
 
+  if (draftConflict) {
+    return <UnavailableWorkout reload message="This workout changed in another tab. Go Home to resume the latest draft or view the saved workout." />;
+  }
+
   return (
     <div className="flex h-[100dvh] w-full justify-center bg-transparent font-sans text-content overflow-x-hidden">
       <div inert={isFinishing} aria-busy={isFinishing} className="relative flex h-full w-full max-w-[460px] flex-col bg-transparent sm:border-x sm:border-content/10 sm:shadow-2xl">
@@ -1265,7 +1271,8 @@ function ActiveWorkout({ program, day, draftCacheKey }: {
           </div>
           <Button
             size="lg"
-            disabled={isFinishing || exercises.length === 0}
+            disabled={isFinishing || completedSets === 0}
+            title={completedSets === 0 ? 'Log a set to finish this workout' : undefined}
             onClick={() => setShowFinishConfirm(true)}
             className="w-full font-extrabold"
           >
@@ -1425,7 +1432,7 @@ function ActiveWorkout({ program, day, draftCacheKey }: {
             Switch Gym
           </span>
         }
-        description="Coach, warm-ups & steppers auto-adjust to your active gym"
+        description={completedSets > 0 ? 'This workout stays at its gym after you log a set.' : 'Switch gyms before logging your first set to update suggested loads.'}
         layout="sheet"
         size="sm"
       >
@@ -1542,7 +1549,7 @@ function ActiveWorkout({ program, day, draftCacheKey }: {
                     type="button"
                     variant="primary"
                     size="lg"
-                    disabled={isFinishing}
+                    disabled={isFinishing || completedSets === 0}
                     onClick={handleFinishWorkout}
                     className="flex-1"
                   >

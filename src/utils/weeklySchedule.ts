@@ -73,6 +73,32 @@ export function resolveScheduledDayForDate(
   return program.days.find((day) => day.id === pinnedDayId) ?? null;
 }
 
+export function getValidWeekdaySchedule(
+  program: Pick<WorkoutProgram, 'days' | 'weekdaySchedule'> | null | undefined,
+): NonNullable<WorkoutProgram['weekdaySchedule']> {
+  const schedule: NonNullable<WorkoutProgram['weekdaySchedule']> = {};
+  if (!program?.weekdaySchedule || typeof program.weekdaySchedule !== 'object' ||
+      Array.isArray(program.weekdaySchedule)) return schedule;
+  const dayIds = new Set(program.days.map((day) => day.id));
+  for (const { index } of WEEKDAYS_MON_FIRST) {
+    const dayId = program.weekdaySchedule[index];
+    if (typeof dayId === 'string' && dayIds.has(dayId)) schedule[index] = dayId;
+  }
+  return schedule;
+}
+
+export function hasCompletedSet(session: Pick<WorkoutSession, 'exercisesSnapshot'>): boolean {
+  return session.exercisesSnapshot?.some((exercise) =>
+    exercise?.sets?.some((set) => set?.completed === true),
+  ) ?? false;
+}
+
+export function getNextLocalMidnight(now: number): number {
+  const midnight = new Date(now);
+  midnight.setHours(24, 0, 0, 0);
+  return midnight.getTime();
+}
+
 export function getMondayOfWeek(referenceDate: Date | number = new Date()): Date {
   const d = typeof referenceDate === 'number' ? new Date(referenceDate) : new Date(referenceDate.getTime());
   d.setHours(0, 0, 0, 0);
@@ -84,7 +110,7 @@ export function getMondayOfWeek(referenceDate: Date | number = new Date()): Date
 
 export function buildWeekScheduleOverview(
   program: WorkoutProgram | null | undefined,
-  sessions: Pick<WorkoutSession, 'date' | 'programId' | 'dayId'>[],
+  sessions: Pick<WorkoutSession, 'date' | 'programId' | 'dayId' | 'exercisesSnapshot'>[],
   cardioLogs: Pick<CardioLog, 'date'>[] = [],
   referenceDate: Date | number = new Date(),
 ): WeekScheduleOverview {
@@ -94,7 +120,7 @@ export function buildWeekScheduleOverview(
 
   const sessionDateKeys = new Set<string>();
   for (const s of sessions) {
-    if (s.date && Number.isFinite(s.date) && program && s.programId === program.id &&
+    if (s.date && Number.isFinite(s.date) && program && s.programId === program.id && hasCompletedSet(s) &&
         resolveScheduledDayForDate(program, s.date)?.id === s.dayId) {
       sessionDateKeys.add(toLocalDateKey(s.date));
     }
@@ -183,19 +209,15 @@ export function getNextReminderTimestamp(
   if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59) return null;
 
   const ref = typeof now === 'number' ? new Date(now) : new Date(now.getTime());
-  const pinnedDays = new Set<number>();
-  if (program?.weekdaySchedule) {
-    for (const [wd, dayId] of Object.entries(program.weekdaySchedule)) {
-      if (dayId) pinnedDays.add(Number(wd));
-    }
-  }
+  const schedule = getValidWeekdaySchedule(program);
+  const hasPins = Object.keys(schedule).length > 0;
 
   for (let offset = 0; offset <= 7; offset++) {
     const candidate = new Date(ref.getTime());
     candidate.setDate(ref.getDate() + offset);
     candidate.setHours(hours, minutes, 0, 0);
     if (candidate.getTime() <= ref.getTime()) continue;
-    if (pinnedDays.size === 0 || pinnedDays.has(candidate.getDay())) {
+    if (!hasPins || schedule[candidate.getDay() as WeekdayIndex]) {
       return candidate.getTime();
     }
   }

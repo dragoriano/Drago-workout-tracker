@@ -432,10 +432,11 @@ function roundDurationSeconds(value: number): number {
   return Math.max(5, Math.round(value / 5) * 5);
 }
 
-function coachHistory(exercise: Exercise, settings: AppSettings | null): Exercise['history'] {
-  const logged = getExerciseTrackingMode(exercise) === 'weight_reps'
+export function coachHistory(exercise: Exercise, settings: AppSettings | null): Exercise['history'] {
+  const mode = getExerciseTrackingMode(exercise);
+  const logged = mode === 'weight_reps' || mode === 'timed'
     ? exercise.history.filter((entry) => entry.sets.some(set =>
-      !isWarmupSet(set) && (set.completed || (set.rpe ?? 0) > 0),
+      !isWarmupSet(set) && (set.completed || (mode === 'weight_reps' && (set.rpe ?? 0) > 0)),
     ))
     : exercise.history;
   if (!usesGymSpecificLoads(exercise) || !logged.some(entry => entry.gymId)) return logged;
@@ -443,6 +444,14 @@ function coachHistory(exercise: Exercise, settings: AppSettings | null): Exercis
     ? resolveActiveGym(settings).id
     : settings?.activeGymId ?? logged.at(-1)?.gymId;
   return logged.filter((entry) => entry.gymId === gymId);
+}
+
+function hasOtherGymLoads(exercise: Exercise, history: Exercise['history']): boolean {
+  if (!usesGymSpecificLoads(exercise)) return false;
+  const currentGymId = history.at(-1)?.gymId;
+  return exercise.history.some((entry) =>
+    entry.gymId && entry.gymId !== currentGymId && entry.sets.some((set) => set.completed && set.weight > 0),
+  );
 }
 
 function prescribedHoldDuration(set: Set | undefined, exercise: Exercise, settings: AppSettings | null): number | undefined {
@@ -457,7 +466,9 @@ export function evaluateExerciseCoach(
   settings: AppSettings | null,
   context?: SmartCoachContext,
 ): CoachEvaluation {
-  return evaluateCoach({ ...ex, history: coachHistory(ex, settings) }, isDeload, settings, context);
+  const history = coachHistory(ex, settings);
+  const sets = !history.length && hasOtherGymLoads(ex, history) ? ex.sets.map((set) => ({ ...set, weight: 0 })) : ex.sets;
+  return evaluateCoach({ ...ex, sets, history }, isDeload, settings, context);
 }
 
 function evaluateCoach(
@@ -627,7 +638,7 @@ function evaluateBaseCoach(
     context?.previewGenerated && set.coachTarget && lastWorkingSets[i] ? lastWorkingSets[i] : set,
   );
   const fallbackSet = plannedWorkingSets[0] ?? ex.sets[0];
-  const refSet = lastWorkingSets[0] ?? fallbackSet;
+  const refSet = lastWorkingSets.find((set) => getSetType(set) === 'working') ?? lastWorkingSets[0] ?? fallbackSet;
   const targetWeight = refSet?.weight || 0;
   const suggestedReps = context?.previewGenerated
     ? ex.sets.find((set) => getSetType(set) === 'working')?.coachTarget?.reps
@@ -1093,10 +1104,11 @@ export function computeSmartSets(
   settings: AppSettings | null,
   context?: SmartCoachContext,
 ): Set[] {
-  let newSets = [...ex.sets];
   const history = coachHistory(ex, settings);
+  const hasCrossGymLoads = hasOtherGymLoads(ex, history);
+  let newSets = !history.length && hasCrossGymLoads ? ex.sets.map((set) => ({ ...set, weight: 0 })) : [...ex.sets];
   const lastSession = history[history.length - 1];
-  const evaluation = evaluateCoach({ ...ex, history }, isDeload, settings, context);
+  const evaluation = evaluateCoach({ ...ex, sets: newSets, history }, isDeload, settings, context);
   const mode = evaluation.trackingMode;
 
   if (evaluation.status === 'deload_day') {
@@ -1141,8 +1153,10 @@ export function computeSmartSets(
     const lastWorking = lastSession.sets.filter(isWorkingSet);
     const firstOrdinary = newSets.findIndex((set) => getSetType(set) === 'working');
     const priorOrdinary = lastWorking.find(hasCompletedWorkingLoad);
+    const ordinarySets = lastWorking.filter((set) => getSetType(set) === 'working');
     let warmupIdx = 0;
     let workingIdx = 0;
+    let ordinaryIdx = 0;
 
     newSets = newSets.map((s, i) => {
       if (isWarmupSet(s)) {
@@ -1151,7 +1165,7 @@ export function computeSmartSets(
         return {
           ...s,
           id: s.id || generateId(),
-          weight: prevWarmup?.weight ?? s.weight,
+          weight: prevWarmup?.weight ?? (hasCrossGymLoads ? 0 : s.weight),
           reps: s.reps,
           ...(mode === 'timed'
             ? { duration: prescribedHoldDuration(s, ex, settings) ?? prevWarmup?.duration ?? s.duration ?? 30 }
@@ -1162,11 +1176,14 @@ export function computeSmartSets(
         };
       }
 
-      const ls =
+      const ordinary = getSetType(s) === 'working' && ordinarySets.length
+        ? ordinarySets[ordinaryIdx++] ?? ordinarySets[ordinarySets.length - 1]
+        : undefined;
+      const ls = ordinary ?? (
         lastWorking[workingIdx] ||
         lastWorking[lastWorking.length - 1] ||
         lastSession.sets[i] ||
-        lastSession.sets[lastSession.sets.length - 1];
+        lastSession.sets[lastSession.sets.length - 1]);
       workingIdx++;
 
       if (mode === 'timed') {
@@ -1190,10 +1207,10 @@ export function computeSmartSets(
         };
       }
 
-      const newWeight = computeExerciseTargetLoad(ls.weight, ex, settings, evaluation);
       const firstWorking = i === firstOrdinary;
-      const repReference = firstWorking && evaluation.firstWorkingRepsModifier ? priorOrdinary : ls;
-      const nextReps = nextWorkingReps(evaluation, repReference, s.reps, firstWorking);
+      const reference = (firstWorking && evaluation.firstWorkingRepsModifier ? priorOrdinary : undefined) ?? ls;
+      const newWeight = computeExerciseTargetLoad(reference.weight, ex, settings, evaluation);
+      const nextReps = nextWorkingReps(evaluation, reference, s.reps, firstWorking);
 
       return {
         ...s,
@@ -1215,11 +1232,58 @@ export function computeSmartSets(
 
   const track = settings?.smartSuggestions && mode === 'weight_reps' &&
     ['overload', 'maintain', 'retry'].includes(evaluation.status);
-  return newSets.map(({ coachTarget: _old, ...set }) => {
-    if (!track || getSetType(set) !== 'working' || !(set.weight > 0 && set.reps > 0)) return set;
-    // Keep the suggestion separate from logged performance. Edits and draft recovery preserve it.
-    return { ...set, coachTarget: { weight: set.weight, reps: set.reps } };
+  const gymSpecific = usesGymSpecificLoads(ex) && (mode === 'weight_reps' || mode === 'assisted_reps');
+  return newSets.map(({ coachTarget: _old, gymAutofill: _previous, ...set }, index) => {
+    const target = { weight: set.weight, reps: set.reps };
+    return {
+      ...set,
+      ...(gymSpecific && { gymAutofill: { ...target, plannedWeight: ex.sets[index].weight, plannedReps: ex.sets[index].reps } }),
+      ...(track && getSetType(set) === 'working' && set.weight > 0 && set.reps > 0 && { coachTarget: target }),
+    };
   });
+}
+
+/** Refresh machine prescriptions while retaining inputs the user changed in the draft. */
+export function refreshGymCoachSets(
+  exercise: Exercise,
+  isDeload: boolean,
+  settings: AppSettings | null,
+  context?: SmartCoachContext,
+): Exercise {
+  if (!usesGymSpecificLoads(exercise) || exercise.sets.some((set) => set.completed)) return exercise;
+  const previousTargets = exercise.sets.map((set) => set.gymAutofill ?? set.coachTarget);
+  if (!previousTargets.some(Boolean)) return exercise;
+
+  const fresh = computeSmartSets({
+    ...exercise,
+    sets: exercise.sets.map((set) => ({
+      ...set,
+      weight: set.gymAutofill?.plannedWeight ?? set.weight,
+      reps: set.gymAutofill?.plannedReps ?? set.reps,
+    })),
+  }, isDeload, settings, context);
+
+  return {
+    ...exercise,
+    sets: exercise.sets.map((set, index) => {
+      const previous = previousTargets[index];
+      if (!previous) return set;
+      const next = fresh[index];
+      const keepWeight = set.weight !== previous.weight;
+      const keepReps = set.reps !== previous.reps;
+      return {
+        ...set,
+        weight: keepWeight ? set.weight : next.weight,
+        reps: keepReps ? set.reps : next.reps,
+        coachTarget: next.coachTarget,
+        gymAutofill: next.gymAutofill && {
+          ...next.gymAutofill,
+          weight: keepWeight ? previous.weight : next.weight,
+          reps: keepReps ? previous.reps : next.reps,
+        },
+      };
+    }),
+  };
 }
 
 /**
@@ -1477,7 +1541,7 @@ export function estimateWorkoutDurationMinutes(
       continue;
     }
 
-    const restSec = ex.restTimerConfig || 90;
+    const restSec = ex.restTimerConfig ?? 90;
     const totalRestSec = Math.max(setsCount - 1, 0) * restSec;
     minSec += setsCount * 35 + totalRestSec + 60;
     maxSec += setsCount * 50 + totalRestSec + 90;

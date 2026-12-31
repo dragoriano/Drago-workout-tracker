@@ -12,6 +12,46 @@ import {
   type StorageLike,
 } from './activeWorkoutDraft.ts';
 import { exerciseInUnit } from './workoutUnits';
+import { DraftConflictError, openDraftGuard } from './draftGuard';
+
+describe('draft revisions', () => {
+  it('refuses stale edits, deletion and duplicate finish with the same start time', async () => {
+    const storage = createMemoryStorage({ draft: '{"startTime":1,"sets":1}' });
+    const a = openDraftGuard(storage, 'draft', 'local');
+    const b = openDraftGuard(storage, 'draft', 'local');
+    const next = '{"startTime":1,"sets":2}';
+    await b.save(next);
+    assert.equal(a.current(), false);
+    await assert.rejects(a.save(null), DraftConflictError);
+    await assert.rejects(a.save(a.raw!), DraftConflictError);
+    let commits = 0;
+    const commit = async () => { commits++; };
+    await assert.rejects(a.finish(commit), DraftConflictError);
+    assert.equal(storage.getItem('draft'), next);
+    const c = openDraftGuard(storage, 'draft', 'local');
+    await b.finish(commit);
+    await assert.rejects(c.finish(commit), DraftConflictError);
+    assert.equal(commits, 1);
+    assert.equal(storage.getItem('draft'), null);
+  });
+
+  it('keeps a failed save retryable and preserves a newer draft during cleanup', async () => {
+    const storage = createMemoryStorage({ draft: 'unchanged' });
+    const guard = openDraftGuard(storage, 'draft', 'local');
+    await assert.rejects(guard.finish(async () => { throw new Error('abort'); }), /abort/);
+    assert.equal(guard.current(), true);
+    await guard.finish(async () => storage.setItem('draft', 'another draft'));
+    assert.equal(storage.getItem('draft'), 'another draft');
+  });
+
+  it('lets an in-memory workout finish when draft storage is unavailable', async () => {
+    const guard = openDraftGuard(undefined, 'draft', 'local');
+    await assert.rejects(guard.save('test'), /unavailable/);
+    let finished = false;
+    await guard.finish(async () => { finished = true; });
+    assert.equal(finished, true);
+  });
+});
 
 function createMemoryStorage(initial: Record<string, string> = {}): StorageLike {
   const map = new Map<string, string>(Object.entries(initial));
