@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { FastForward, Maximize2, Minimize2, Pause, Play, Volume2, VolumeX } from 'lucide-react';
+import { FastForward, Maximize2, Minimize2, Pause, PictureInPicture2, Play, Volume2, VolumeX } from 'lucide-react';
 import { Button } from '../../../components/ui/Button';
 import { Progress } from '../../../components/ui/Progress';
 import { cn } from '../../../utils/cn';
@@ -17,6 +17,8 @@ interface RestTimerOverlayProps {
   onAdd15: () => void;
   onSelectPreset: (seconds: number) => void;
   onSkip: () => void;
+  /** Missing when the browser cannot float a window. */
+  onFloat?: () => void;
 }
 
 const OVERLAY_PRESETS = [60, 90, 120, 180] as const;
@@ -33,6 +35,7 @@ export function RestTimerOverlay({
   onAdd15,
   onSelectPreset,
   onSkip,
+  onFloat,
 }: RestTimerOverlayProps) {
   const [isMinimized, setIsMinimized] = useState(false);
   const isVisible = restTimer !== null && (restTimer > 0 || isPaused);
@@ -301,6 +304,13 @@ export function RestTimerOverlay({
               </Button>
             </div>
           </div>
+
+          {onFloat && (
+            <Button type="button" variant="secondary" size="xs" onClick={onFloat} className="mt-2.5 h-9 w-full">
+              <PictureInPicture2 size={14} />
+              <span>Float timer over other apps</span>
+            </Button>
+          )}
 
           <Progress value={pct} className="mt-2.5 h-1.5" />
         </motion.div>
