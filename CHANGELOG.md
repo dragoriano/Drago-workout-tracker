@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [2.11.2] - 2026-12-31
+
+- Settings → Background Rest Alerts has a test button that shows why an alert failed. It also says whether the phone paused the app during the last background rest.
+- The hosting rules ask browsers and CDNs to recheck the app's update files, so uploads reach devices sooner.
+
 ## [2.11.1] - 2026-12-31
 
 - Rest alerts and workout reminders now use the service worker, which phones require. Tapping one returns to the app.

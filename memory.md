@@ -4,7 +4,7 @@ Last reviewed on 2026-12-31. Read [AGENTS.md](AGENTS.md) for working conventions
 
 ## Where to resume
 
-**The 2.11.0 website release is finished:** merged, live and tested with the owner's account. Version 2.11.1 with the phone alert fix is on `fix/phone-alerts`. It is not live yet.
+**The 2.11.0 website release is finished:** merged, live and tested with the owner's account. Version 2.11.1 has been live since 2026-12-31. The owner still gets no rest alert on their phone, using the installed PWA from Chrome with permission granted. Version 2.11.2 on `fix/alert-diagnostics` adds a test to find out why.
 
 **PWA only since 2026-12-31:** the owner dropped the Android app. Do not propose Android work. [Pull request 3](https://github.com/dragoriano/Drago-workout-tracker/pull/3) removed the Android project, Capacitor packages and APK workflow. The code remains in Git history up to `eb0acc4`.
 
@@ -15,16 +15,15 @@ State on 2026-12-31. Check `git status -sb`, `git branch -a` and the pull reques
 | `main` | v2.11.0, offline sign-in fix, dependency updates (`57add7d`), then notes only | [Pull request 1](https://github.com/dragoriano/Drago-workout-tracker/pull/1) and [pull request 2](https://github.com/dragoriano/Drago-workout-tracker/pull/2) merged on 2026-12-31 |
 | `release/v2.11.0`, `docs/release-notes-2.11.0`, `chore/security-updates` | Merged into `main` | Finished. Do not add commits |
 | `chore/pwa-only` | Android removal | Merged into `main` as `7ea5b85` |
-| `fix/phone-alerts` | 2.11.1, alerts and reminders on phones | Pull request open until merged |
+| `fix/phone-alerts` | 2.11.1, alerts and reminders on phones | Merged into `main` as `d740027` |
+| `fix/alert-diagnostics` | 2.11.2, alert test and cache rule | Pull request open until merged |
 | `feat/android-google-sign-in` | Google sign-in for Android (`2b05ec0`) | Abandoned. Do not merge |
 
 The local `main` branch is still at v2.9.0 (`f6a3e92`). Run `git fetch` and start new work from `origin/main`.
 
-The live website has run the `57add7d` build since 2026-12-31. An earlier 2.11.0 build was live from 2026-12-24, so the version number alone does not identify a build. Give every upload its own version.
+The live website runs the 2.11.1 build from `d740027`, kept in `tmp/website-v2.11.1`. Give every upload its own version.
 
-**Next steps:** merge 2.11.1, build it, have the owner upload it and clear the CDN cache, then have the owner test a rest alert on a phone.
-
-The live website still runs the build in `tmp/website-v2.11.0`, from before the Android removal. The 2.11.1 upload will include that removal.
+**Next steps:** release 2.11.2, then have the owner use Send test alert and time one rest in the background. If the phone pauses the app, dependable alerts need a push service, for example in Supabase. If the test alert is accepted but not visible, the phone hides it.
 
 The ignored `android/` folder on this PC holds only old build output.
 
@@ -52,7 +51,7 @@ The app uses React 19, TypeScript, Vite, Zustand and IndexedDB. Workout logging 
 
 ## Hosting and GitHub
 
-- The website is lbw-motion.com/dragotracker/. It changes only when the owner uploads the built files. After an upload, the owner must also clear the host's CDN cache, or it can serve an old `sw.js` for up to a week. The host recompresses the two PNG icons, so those never match byte for byte.
+- The website is lbw-motion.com/dragotracker/. It changes only when the owner uploads the built files. After an upload, the owner must also clear the host's CDN cache, or it can serve an old `sw.js` for up to a week. It can be stale for some browsers only, so check each `Accept-Encoding`. The `.htaccess` rule in 2.11.2 should prevent this, but it is unproven until uploaded. The host recompresses the two PNG icons, so those never match byte for byte.
 - GitHub Pages is not enabled, so the "Deploy Live PWA" workflow fails on every push to `main`. Merging does not update a website.
 - `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` are repository secrets since 2026-12-31. Use only the anon key, because it ships inside the app.
 - Row-level security is on for the Supabase `user_backups` table, confirmed on 2026-12-31. Its insert, update and select policies all require `auth.uid() = user_id`. There is no delete policy, so the app cannot delete a cloud backup. The repository has no SQL for this setup.
