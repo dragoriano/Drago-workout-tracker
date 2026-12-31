@@ -163,6 +163,31 @@ describe('calculateBarbellPlates', () => {
     assert.equal(res.isExact, true);
     assert.deepEqual(res.platesPerSide, [{ weight: 20, count: 2 }]);
   });
+
+  it('finds attainable loads that cannot be built by taking the heaviest plate first', () => {
+    const exact = calculateBarbellPlates(55, 15, [15, 10]);
+    assert.equal(exact.isExact, true);
+    assert.deepEqual(exact.platesPerSide, [{ weight: 10, count: 2 }]);
+
+    const machine = calculateBarbellPlates(41, 0, [15, 10]);
+    assert.equal(machine.isExact, false);
+    assert.equal(machine.achievableWeight, 40);
+    assert.equal(machine.remainderPerSide, 0.5);
+    assert.deepEqual(machine.platesPerSide, [{ weight: 10, count: 2 }]);
+  });
+
+  it('never rounds a target up to a plate pair in the calculator', () => {
+    const load = calculateBarbellPlates(24.999, 15, [5]);
+    assert.equal(load.isExact, false);
+    assert.equal(load.achievableWeight, 15);
+  });
+
+  it('keeps a fractional custom bar offset when combining plate pairs', () => {
+    const load = calculateBarbellPlates(25.0004, 15.0004, [5]);
+    assert.equal(load.achievableWeight, 25.0004);
+    assert.equal(load.isExact, true);
+    assert.deepEqual(load.platesPerSide, [{ weight: 5, count: 1 }]);
+  });
 });
 
 describe('1RM & training percentage helpers', () => {

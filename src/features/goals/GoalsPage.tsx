@@ -204,11 +204,11 @@ export function GoalsPage() {
   const previewMetric = useMemo(() => {
     if (form.trackingType === 'manual') return null;
     return computeGoalMetricValue(
-      { trackingType: form.trackingType, linkedExerciseName: form.linkedExerciseName },
+      { trackingType: form.trackingType, linkedExerciseName: form.linkedExerciseName, unit: form.unit },
       sessions,
       measurements,
     );
-  }, [form.trackingType, form.linkedExerciseName, sessions, measurements]);
+  }, [form.trackingType, form.linkedExerciseName, form.unit, sessions, measurements]);
 
   const needsExercise = form.trackingType === 'exercise_e1rm' || form.trackingType === 'exercise_weight';
   const canSave =
@@ -248,8 +248,8 @@ export function GoalsPage() {
     if (form.trackingType !== 'manual') {
       const liveVal = computeGoalMetricValue(baseGoal, sessions, measurements);
       if (liveVal !== null && Number.isFinite(liveVal)) {
-        baseGoal.currentValue = Math.round(liveVal * 10) / 10;
-        baseGoal.completed = editingGoal?.completed || isGoalAchieved(baseGoal, baseGoal.currentValue);
+        baseGoal.currentValue = Math.round(liveVal * 100) / 100;
+        baseGoal.completed = editingGoal?.completed || isGoalAchieved(baseGoal, liveVal);
       }
     }
 
@@ -696,7 +696,7 @@ export function GoalsPage() {
                 <RefreshCw size={13} /> Current Synced Value
               </span>
               <span className="font-mono text-sm font-black text-content tabular-nums">
-                {previewMetric !== null ? `${Math.round(previewMetric * 10) / 10} ${form.unit}` : 'No data yet'}
+                {previewMetric !== null ? `${Math.round(previewMetric * 100) / 100} ${form.unit}` : 'No data yet'}
               </span>
             </div>
           )}

@@ -47,6 +47,7 @@ export async function decompressFromBase64Url(b64: string): Promise<string> {
 export function stripProgramForShare(program: WorkoutProgram): WorkoutProgram {
   return {
     id: program.id,
+    weightUnit: program.weightUnit,
     name: program.name,
     goal: program.goal,
     theme: program.theme || 'from-primary-500 to-primary-700',
@@ -60,6 +61,7 @@ export function stripProgramForShare(program: WorkoutProgram): WorkoutProgram {
       ...(d.isDeloadDay ? { isDeloadDay: true } : {}),
       exercises: (d.exercises || []).map((e) => ({
         id: e.id,
+        equipment: e.equipment,
         name: e.name,
         ...(e.muscleGroup && e.muscleGroup.length > 0 ? { muscleGroup: e.muscleGroup } : {}),
         ...(e.primaryMuscle ? { primaryMuscle: e.primaryMuscle } : {}),
@@ -222,6 +224,7 @@ export function prepareImportedProgram(
   return {
     id: createId(),
     name: program.name.trim(),
+    weightUnit: program.weightUnit,
     goal: program.goal || 'Custom',
     theme: program.theme || 'from-primary-500 to-primary-700',
     status: options.status ?? 'paused',

@@ -2,10 +2,12 @@ import { spawn, execSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { loadEnv } from 'vite';
 
 const PORT = Number(process.env.E2E_PORT || 4210);
 const CDP_PORT = Number(process.env.E2E_CDP_PORT || 9240);
-const RAW_BASE = (process.env.VITE_BASE_PATH || '/').replace(/\/+$/, '');
+const { VITE_BASE_PATH } = loadEnv('production', process.cwd(), 'VITE_BASE_PATH');
+const RAW_BASE = (VITE_BASE_PATH || '/').replace(/\/+$/, '');
 const BASE_URL = `http://127.0.0.1:${PORT}${RAW_BASE}`;
 
 const shotsArgIdx = process.argv.indexOf('--shots');
@@ -201,7 +203,7 @@ try {
       return true;
     })()`, label);
   };
-  const button = (label) => `[...document.querySelectorAll('button')].find(b => b.textContent?.trim() === ${JSON.stringify(label)})`;
+  const button = (label, root = 'document') => `[...(${root}?.querySelectorAll('button') ?? [])].find(b => b.textContent?.trim() === ${JSON.stringify(label)})`;
   const card = (label) => `[...document.querySelectorAll('h3')].find(h => h.textContent?.trim() === ${JSON.stringify(label)})?.closest('.liquid-glass')`;
   if (hasOnboarding) {
     await clickWhenReady(button('Get Started'), 'onboarding start');
@@ -257,8 +259,16 @@ try {
   await new Promise((r) => setTimeout(r, 900));
   await waitForUI(`[...document.querySelectorAll('button')].some(b => b.innerText.includes('Tempo Cue'))`, 'tempo control');
   await assertNoOverflow('session');
+  const byLabel = label => `document.querySelector('[aria-label="${label}"]')`;
+  await clickWhenReady(byLabel('Start Rest Timer'), 'start rest timer');
+  await clickWhenReady(byLabel('Pause rest timer'), 'pause rest timer');
+  await clickWhenReady(button('+15s'), 'extend paused rest timer');
+  await clickWhenReady(button('-15s'), 'shorten paused rest timer');
+  await clickWhenReady(byLabel('Resume rest timer'), 'resume rest timer');
+  await clickWhenReady(byLabel('Skip rest timer'), 'skip rest timer');
+  await waitForUI(`!${byLabel('Skip rest timer')}`, 'dismiss rest timer');
 
-  // Toggle Tempo Cue + switch Gear to Dumbbells + Adapt All
+  // Toggle Tempo Cue + switch Gym to Hotel / Travel + Adapt All
   await client.eval(`(() => {
     const tempoBtn = Array.from(document.querySelectorAll('button')).find(b => b.innerText.includes('Tempo Cue'));
     if (tempoBtn) tempoBtn.click();
@@ -274,6 +284,11 @@ try {
     if (gearBtn) gearBtn.click();
   })()`);
   await new Promise((r) => setTimeout(r, 350));
+  await client.eval(`(() => {
+    const hotelBtn = Array.from(document.querySelectorAll('button')).find(b => b.innerText.includes('Hotel / Travel'));
+    if (hotelBtn) hotelBtn.click();
+  })()`);
+  await new Promise((r) => setTimeout(r, 400));
   const sessionChecks = await client.eval(`(() => {
     const t = document.body.innerText;
     const tl = t.toLowerCase();
@@ -315,6 +330,8 @@ try {
     const t = document.body.innerText;
     return (
       t.includes('Gym Equipment Profile') &&
+      t.includes('Main Gym') &&
+      t.includes('Home Gym') &&
       t.includes('Joint & Soreness Guard') &&
       t.includes('Import Strong / Hevy CSV') &&
       t.includes('Monthly Progress Report')
@@ -322,6 +339,466 @@ try {
   })()`);
   assertTrue(settingsOk, 'Settings renders Gym Profile, Joint Guard, CSV Import, and Report');
   await client.capture('04_settings_gear_joint_light');
+
+  // 6. Open a saved freestyle draft directly while IndexedDB hydration is pending.
+  await clickWhenReady(
+    `[...document.querySelectorAll('button[aria-pressed]')].find(b => b.textContent.includes('Beginner UI'))`,
+    'switch to Beginner UI',
+  );
+  const dbName = 'dragoriano-workout-tracker';
+  const draftKey = 'dragoriano_session_freestyle';
+  const draftTitle = 'Smoke Test Recovery Workout';
+  const startTime = Date.now() - 60_000;
+  const draftSets = [
+    { id: 'recovery-set-1', weight: 30, reps: 8, completed: true, setType: 'working' },
+    { id: 'recovery-set-2', weight: 32.5, reps: 6, completed: false, setType: 'working' },
+  ];
+  const draft = {
+    workoutName: draftTitle,
+    startTime,
+    exercises: [{
+      id: 'recovery-exercise-1',
+      name: 'Dumbbell Bench Press',
+      trackingMode: 'weight_reps',
+      notes: '',
+      sets: draftSets,
+      history: [],
+      restTimerConfig: 90,
+      lastUpdated: startTime,
+    }],
+  };
+  const readStore = (name, transform = '(rows) => rows') => client.eval(`new Promise((resolve, reject) => {
+    const open = indexedDB.open(${JSON.stringify(dbName)});
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const store = ${JSON.stringify(name)};
+      const get = db.transaction(store).objectStore(store).getAll();
+      db.close();
+      get.onsuccess = () => resolve((${transform})(get.result));
+      get.onerror = () => reject(get.error);
+    };
+  })`);
+  const initialSessions = await readStore('sessions');
+  const initialPrograms = await readStore('programs');
+  await client.eval(`localStorage.setItem(${JSON.stringify(draftKey)}, JSON.stringify(${JSON.stringify(draft)}))`);
+  const { identifier: initScript } = await client.send('Page.addScriptToEvaluateOnNewDocument', {
+    source: `(() => {
+      Object.defineProperty(navigator, 'onLine', { value: false });
+      const open = IDBFactory.prototype.open;
+      IDBFactory.prototype.open = function (name, ...args) {
+        const request = open.call(this, name, ...args);
+        if (name === ${JSON.stringify(dbName)}) {
+          IDBFactory.prototype.open = open;
+          // Hold the existing database's success notification until the loading state renders.
+          request.addEventListener('success', (event) => {
+            event.stopImmediatePropagation();
+            window.releaseWorkoutDatabase = () => request.dispatchEvent(new Event('success'));
+          }, { capture: true, once: true });
+        }
+        return request;
+      };
+    })()`,
+  });
+  const quickWorkoutPath = RAW_BASE + '/quick-workout';
+  await client.send('Page.navigate', { url: `${BASE_URL}/quick-workout` });
+  await waitForUI(
+    `location.pathname === ${JSON.stringify(quickWorkoutPath)} &&
+      typeof window.releaseWorkoutDatabase === 'function' && document.body?.innerText.includes('Loading...')`,
+    'quick workout before hydration',
+  );
+  await client.eval('window.releaseWorkoutDatabase()');
+  await client.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: initScript });
+
+  const recoveredWorkoutVisible = `Boolean(${button(draftTitle)}) && document.body.innerText.includes('1/2 sets')`;
+  await waitForUI(recoveredWorkoutVisible, 'restored freestyle title and set progress');
+  await assertNoOverflow('recovered beginner workout');
+
+  // 7. Abort after both writes succeed but before commit. Neither row should survive.
+  await client.eval(`(() => {
+    const put = IDBObjectStore.prototype.put;
+    window.sessionWriteAttempts = 0;
+    IDBObjectStore.prototype.put = function (...args) {
+      const request = put.apply(this, args);
+      if (this.name === 'sessions') window.sessionWriteAttempts++;
+      if (this.name === 'programs' && window.sessionWriteAttempts === 1) {
+        request.addEventListener('success', () => this.transaction.abort(), { once: true });
+      }
+      return request;
+    };
+  })()`);
+  await clickWhenReady(button('Finish Workout'), 'open finish workout confirmation');
+  await clickWhenReady(
+    `[...document.querySelectorAll('label')].find(l => l.textContent.includes('reusable program'))?.querySelector('input')`,
+    'save workout as a program',
+  );
+  await clickWhenReady(button('Finish'), 'attempt to finish workout');
+  await waitForUI(`document.body.innerText.includes('Could not save workout')`, 'save failure feedback');
+  const failedDraft = await client.eval(`JSON.parse(localStorage.getItem(${JSON.stringify(draftKey)}))`);
+  assertTrue(
+    await client.eval(`location.pathname === ${JSON.stringify(quickWorkoutPath)} && ${recoveredWorkoutVisible}`),
+    'Failed save leaves the recovered workout open',
+  );
+  assertTrue(
+    failedDraft?.workoutName === draftTitle && JSON.stringify(failedDraft.exercises?.[0]?.sets) === JSON.stringify(draftSets),
+    'Failed save preserves draft title and sets',
+  );
+  assertTrue((await readStore('sessions')).length === initialSessions.length, 'Aborted transaction leaves no saved session');
+  assertTrue((await readStore('programs')).length === initialPrograms.length, 'Aborted transaction leaves no saved program');
+
+  await clickWhenReady(button('Finish Workout'), 'reopen finish workout confirmation');
+  await clickWhenReady(button('Finish'), 'retry finishing workout');
+  await waitForUI(
+    `[...document.querySelectorAll('h1')].some(h => h.textContent === 'Workout Complete') &&
+      [...document.querySelectorAll('h2')].some(h => h.textContent === ${JSON.stringify(draftTitle)})`,
+    'summary for recovered workout',
+  );
+  const savedSessions = await readStore('sessions');
+  const savedPrograms = await readStore('programs');
+  assertTrue(savedPrograms.length === initialPrograms.length + 1 && savedPrograms.some(p => p.name === draftTitle),
+    'Retry persists exactly one reusable program');
+  const savedWorkout = savedSessions.find((session) => session.workoutName === draftTitle);
+  assertTrue(savedSessions.length === initialSessions.length + 1 && savedWorkout, 'Retry persists exactly one recovered workout');
+  const savedSets = savedWorkout.exercisesSnapshot[0].sets;
+  assertTrue(
+    savedSets.length === draftSets.length && draftSets.every((set, index) =>
+      Object.entries(set).every(([key, value]) => savedSets[index][key] === value)),
+    'Saved workout preserves the recovered sets',
+  );
+  const summaryPath = `${RAW_BASE}/workout/summary/${savedWorkout.id}`;
+  assertTrue(
+    await client.eval(`location.pathname === ${JSON.stringify(summaryPath)} &&
+      localStorage.getItem(${JSON.stringify(draftKey)}) === null && window.sessionWriteAttempts === 2`),
+    'Successful retry clears the draft and opens the persisted session summary',
+  );
+
+  // 8. Repeating history must not silently replace another freestyle workout.
+  await navigateAndWait('/history');
+  await clickWhenReady(button('Edit'), 'open history editor');
+  await clickWhenReady(byLabel('Close session editor'), 'close history editor');
+  await waitForUI(`!${byLabel('Close session editor')}`, 'dismiss history editor');
+  const otherDraft = JSON.stringify({ ...draft, workoutName: 'Unfinished workout' });
+  await client.eval(`localStorage.setItem(${JSON.stringify(draftKey)}, ${JSON.stringify(otherDraft)})`);
+  await clickWhenReady(button('Repeat'), 'repeat from history');
+  await waitForUI(`Boolean(${button('Replace')})`, 'draft replacement confirmation');
+  assertTrue(await client.eval(`localStorage.getItem(${JSON.stringify(draftKey)})`) === otherDraft,
+    'Waiting for a choice leaves the original draft unchanged');
+  await assertNoOverflow('draft replacement confirmation');
+  await clickWhenReady(button('Resume'), 'keep existing workout');
+  await waitForUI(`Boolean(${button('Unfinished workout')}) &&
+    !document.querySelector('[role="alertdialog"]') && document.body.innerText.includes('1/2 sets')`,
+    'resume in-progress sets instead of repeating history');
+
+  // 9. A unit switch keeps saved workouts and each gym's equipment inventory intact.
+  const editMainGym = `document.querySelector('button[aria-label="Edit Main Gym"]')`;
+  const gymDialog = `document.querySelector('[role="dialog"]')`;
+  const mainGymRow = `${editMainGym}?.parentElement`;
+  const proMode = `[...document.querySelectorAll('button[aria-pressed]')].find(b => b.textContent.includes('Pro UI'))`;
+  const darkMode = `[...document.querySelectorAll('[role="switch"]')].find(b => b.parentElement.innerText.includes('Dark Mode'))`;
+  const switchUnit = async (unit) => {
+    const toggle = button(unit);
+    await clickWhenReady(toggle, `switch to ${unit}`);
+    await waitForUI(`${toggle}?.getAttribute('aria-pressed') === 'true' && !${toggle}?.disabled`, `${unit} preference saved`);
+  };
+  const setTheme = async (theme) => {
+    const isDark = theme === 'dark';
+    await waitForUI(`Boolean(${darkMode})`, 'dark mode control');
+    if (await client.eval(`${darkMode}.getAttribute('aria-checked') !== '${isDark}'`)) {
+      await clickWhenReady(darkMode, `switch to ${theme} theme`);
+    }
+    await waitForUI(`document.documentElement.classList.contains('dark') === ${isDark}`, `${theme} theme applied`);
+  };
+  const openMainGym = async (barLabel, layout) => {
+    await clickWhenReady(editMainGym, 'edit Main Gym');
+    await waitForUI(`${gymDialog}?.innerText.includes(${JSON.stringify(barLabel)})`, `Main Gym editor showing ${barLabel}`);
+    await assertNoOverflow(`gym editor ${layout}`);
+    assertTrue(await client.eval(`(() => {
+      const dialog = ${gymDialog};
+      return dialog.scrollWidth <= dialog.clientWidth + 1;
+    })()`), `Gym editor has no internal horizontal overflow in ${layout}`);
+  };
+  const saveMainGym = async (bar, unit) => {
+    await clickWhenReady(button(`${bar} ${unit}`, gymDialog), `select ${bar} ${unit} bar`);
+    await clickWhenReady(button('Save Gym', gymDialog), 'save Main Gym inventory');
+    await waitForUI(`!${gymDialog} && ${mainGymRow}?.innerText.includes('Bar ${bar}${unit}')`, `Main Gym saved at ${bar} ${unit}`);
+  };
+  const closeGymEditor = async () => {
+    await clickWhenReady(`${gymDialog}?.querySelector('button[aria-label="Close"]')`, 'close Main Gym editor');
+    await waitForUI(`!${gymDialog}`, 'gym editor closed');
+  };
+  const draftWeightsVisible = (completed, pending) => `(() => {
+    const values = [...document.querySelectorAll('main input[type="number"]')].map(input => Number(input.value));
+    return values.includes(${completed}) && values.includes(${pending}) && document.body.innerText.includes('1/2 sets');
+  })()`;
+
+  await navigateAndWait('/settings');
+  await setTheme('light');
+  await openMainGym('Bar 20 kg', 'Beginner light');
+  await saveMainGym(15, 'kg');
+  await clickWhenReady(`${mainGymRow}?.querySelector('button[aria-pressed]')`, 'activate Main Gym');
+  await switchUnit('lbs');
+  await setTheme('dark');
+  await openMainGym('Bar 45 lbs', 'Beginner dark');
+  await saveMainGym(35, 'lbs');
+
+  await clickWhenReady(proMode, 'switch to Pro UI');
+  await waitForUI(`${proMode}?.getAttribute('aria-pressed') === 'true'`, 'Pro UI selected');
+  await openMainGym('Bar 35 lbs', 'Pro dark');
+  await closeGymEditor();
+  await navigateAndWait(`/workout/summary/${savedWorkout.id}`);
+  await waitForUI(`document.body.innerText.includes('66.14lbs × 8')`, 'saved workout displayed in pounds');
+  assertTrue(savedWorkout.weightUnit === 'kg' && JSON.stringify(await readStore('sessions')) === JSON.stringify(savedSessions),
+    'Switching units preserves the original kilogram session records');
+  assertTrue(JSON.stringify(await readStore('programs')) === JSON.stringify(savedPrograms),
+    'Switching units preserves original saved programs');
+
+  await navigateAndWait('/quick-workout');
+  await waitForUI(draftWeightsVisible(66.14, 71.65), 'completed and pending draft loads displayed in pounds');
+  const sourceDraft = await client.eval(`JSON.parse(localStorage.getItem(${JSON.stringify(draftKey)}))`);
+  assertTrue(sourceDraft.weightUnit === 'kg' && sourceDraft.exercises[0].sets[0].weight === 30,
+    'Viewing the draft in pounds keeps its original kilogram values until edited');
+  await assertNoOverflow('Pro dark workout in pounds');
+
+  await navigateAndWait('/settings');
+  await switchUnit('kg');
+  await setTheme('light');
+  await openMainGym('Bar 15 kg', 'Pro light');
+  await closeGymEditor();
+  await navigateAndWait('/quick-workout');
+  await waitForUI(draftWeightsVisible(30, 32.5), 'draft loads restored in kilograms');
+  await waitForUI(`Boolean(${button('Gear: Main Gym')})`, 'active gym carried through the unit switch');
+  await clickWhenReady(button('Snap Loads'), 'snap draft loads to Main Gym weights');
+  await waitForUI(draftWeightsVisible(30, 32), 'pending dumbbell load snapped to the gym rack');
+  const expectedSnappedSets = [draftSets[0], { ...draftSets[1], weight: 32 }];
+  await waitForUI(`(() => {
+    const draft = JSON.parse(localStorage.getItem(${JSON.stringify(draftKey)}));
+    const sets = draft?.exercises?.[0]?.sets;
+    const expected = ${JSON.stringify(expectedSnappedSets)};
+    return draft?.weightUnit === 'kg' && sets?.length === expected.length &&
+      expected.every((set, index) => Object.entries(set).every(([key, value]) => sets[index][key] === value));
+  })()`, 'snapped draft preserves the completed set and changes only the pending load');
+  await assertNoOverflow('Pro light workout in kilograms');
+
+  // 10. Export and restore a local backup, including media, with guarded atomic import.
+  const checkin = {
+    id: 'smoke-backup-checkin', date: startTime, sleep: 4, energy: 3, soreness: 4,
+    stress: 4, score: 75, note: 'Exported check-in',
+  };
+  const photo = {
+    id: 'smoke-backup-photo', date: startTime, pose: 'front', note: 'Exported photo',
+    dataUrl: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7',
+  };
+  const recordedBytes = [26, 69, 223, 163];
+  const review = {
+    id: 'smoke-backup-review', sessionId: savedWorkout.id, exerciseId: draft.exercises[0].id,
+    exerciseName: draft.exercises[0].name, profileId: 'bench', date: startTime,
+    durationMs: 2000, repCount: 1, overallScore: 80, avgRomPct: 92, avgEccentricSec: 1,
+    avgConcentricSec: 1, velocityDropPct: 0, estimatedRpe: null, topCues: ['Control the descent'],
+    reps: [], faults: [], frames: [], videoMimeType: 'video/webm', videoSizeBytes: recordedBytes.length,
+  };
+  const mediaStores = ['readinessCheckins', 'progressPhotos', 'formReviews'];
+  const editBackupFixtures = (edits) => client.eval(`new Promise((resolve, reject) => {
+    const open = indexedDB.open(${JSON.stringify(dbName)});
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction(${JSON.stringify(mediaStores)}, 'readwrite');
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+      ${edits}
+      db.close();
+    };
+  })`);
+  await editBackupFixtures(`
+    tx.objectStore('readinessCheckins').put(${JSON.stringify(checkin)});
+    tx.objectStore('progressPhotos').put(${JSON.stringify(photo)});
+    tx.objectStore('formReviews').put({ ...${JSON.stringify(review)},
+      videoBlob: new Blob([Uint8Array.from(${JSON.stringify(recordedBytes)})], { type: 'video/webm' }) });
+  `);
+
+  await navigateAndWait('/settings');
+  const settingsAction = (label) => `[...document.querySelectorAll('main button h3')]
+    .find(heading => heading.textContent?.trim() === ${JSON.stringify(label)})?.closest('button')`;
+  await client.send('Browser.setDownloadBehavior', { behavior: 'deny' });
+  await client.eval(`(() => {
+    const create = URL.createObjectURL;
+    URL.createObjectURL = function (blob) {
+      if (blob.type === 'application/json') {
+        window.exportedBackup = blob.text();
+        URL.createObjectURL = create;
+      }
+      return create.call(this, blob);
+    };
+  })()`);
+  await clickWhenReady(settingsAction('Export Data'), 'export backup');
+  await waitForUI('Boolean(window.exportedBackup)', 'JSON backup download');
+  const exportedText = await client.eval('window.exportedBackup');
+  const exportedBackup = JSON.parse(exportedText);
+  assertTrue(exportedBackup.formatVersion === 1, 'JSON backup identifies format version 1');
+  const assertRecordFields = (actual, expected, label) => {
+    for (const [key, value] of Object.entries(expected)) {
+      assertTrue(JSON.stringify(actual?.[key]) === JSON.stringify(value), `${label} preserves ${key}`);
+    }
+  };
+  for (const [store, fixture] of Object.entries({
+    readinessCheckins: checkin, progressPhotos: photo, formReviews: review,
+  })) {
+    assertTrue(Array.isArray(exportedBackup[store]), `JSON backup includes the ${store} array`);
+    assertRecordFields(exportedBackup[store].find(row => row.id === fixture.id), fixture, `Exported ${store}`);
+  }
+
+  // Give the import an existing row to overwrite and missing rows to restore.
+  await editBackupFixtures(`
+    tx.objectStore('readinessCheckins').put(${JSON.stringify({ ...checkin, note: 'Local edit after export' })});
+    tx.objectStore('progressPhotos').delete(${JSON.stringify(photo.id)});
+    tx.objectStore('formReviews').delete(${JSON.stringify(review.id)});
+  `);
+  const backupStores = [
+    'programs', 'sessions', ...mediaStores, 'goals', 'measurements', 'customExercises',
+    'dailyFuelLogs', 'cardioLogs', 'analytics', 'settings', 'syncMetadata',
+  ];
+  const readBackupStores = () => Promise.all(backupStores.map(name => readStore(name)));
+  const beforeImport = JSON.stringify(await readBackupStores());
+  const draftBeforeImport = await client.eval(`localStorage.getItem(${JSON.stringify(draftKey)})`);
+  const assertBackupUnchanged = async label => {
+    assertTrue(JSON.stringify(await readBackupStores()) === beforeImport, `${label} leaves IndexedDB unchanged`);
+    assertTrue(await client.eval(`localStorage.getItem(${JSON.stringify(draftKey)})`) === draftBeforeImport,
+      `${label} preserves the active draft`);
+  };
+
+  const backupDialog = title => `[...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')]
+    .find(dialog => document.getElementById(dialog.getAttribute('aria-labelledby'))?.textContent?.trim() === ${JSON.stringify(title)})`;
+  const selectBackupFile = async content => {
+    const input = `${backupDialog('Data Transfer')}?.querySelector('input[type="file"][accept=".json"]')`;
+    await clickWhenReady(settingsAction('Data Transfer'), 'open Data Transfer');
+    await waitForUI(`Boolean(${input})`, 'JSON backup file input');
+    await client.eval(`(() => {
+      const input = ${input};
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([${JSON.stringify(content)}], 'smoke-backup.json', { type: 'application/json' }));
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await waitForUI(`!${backupDialog('Data Transfer')}`, 'close Data Transfer after file selection');
+  };
+  const dismissBackupAlert = async title => {
+    const dialog = backupDialog(title);
+    await waitForUI(`Boolean(${dialog})`, title);
+    await clickWhenReady(button('OK', dialog), `dismiss ${title}`);
+    await waitForUI(`!${dialog}`, `close ${title}`);
+  };
+
+  await selectBackupFile('{ invalid JSON');
+  await dismissBackupAlert('Invalid backup');
+  await assertBackupUnchanged('Invalid JSON');
+  await selectBackupFile(JSON.stringify({ ...exportedBackup, sessions: [...exportedBackup.sessions, null] }));
+  await dismissBackupAlert('Invalid backup');
+  await assertBackupUnchanged('Malformed session in backup');
+
+  const previewDialog = backupDialog('Import backup?');
+  const confirmImport = button('Import backup', previewDialog);
+  await selectBackupFile(exportedText);
+  await waitForUI(`Boolean(${confirmImport})`, 'backup import preview');
+  const previewText = await client.eval(`${previewDialog}?.textContent`);
+  for (const [store, label] of Object.entries({
+    programs: 'programs', sessions: 'workouts', readinessCheckins: 'check-ins',
+    progressPhotos: 'photos', formReviews: 'form reviews',
+  })) {
+    assertTrue(previewText.includes(`${exportedBackup[store].length} ${label}`), `Preview counts ${label}`);
+  }
+  await assertBackupUnchanged('Previewing the backup');
+  await assertNoOverflow('backup import preview');
+  await clickWhenReady(button('Cancel', previewDialog), 'cancel backup import');
+  await waitForUI(`!${previewDialog}`, 'close canceled preview');
+  await assertBackupUnchanged('Canceling import');
+
+  await selectBackupFile(exportedText);
+  await client.eval(`(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      const request = put.apply(this, args);
+      if (this.name === 'formReviews' && args[0].id === ${JSON.stringify(review.id)}) {
+        IDBObjectStore.prototype.put = put;
+        request.addEventListener('success', () => {
+          window.backupReviewWriteAborted = true;
+          this.transaction.abort();
+        }, { once: true });
+      }
+      return request;
+    };
+  })()`);
+  await clickWhenReady(confirmImport, 'attempt to import backup');
+  await dismissBackupAlert('Import failed');
+  assertTrue(await client.eval('window.backupReviewWriteAborted === true'), 'Import was aborted after writing the form review');
+  await assertBackupUnchanged('Aborted backup transaction');
+
+  // Simulate an older backup that carried redundant per-exercise history.
+  const exportedSession = exportedBackup.sessions.find(row => row.id === savedWorkout.id);
+  assertTrue(exportedSession?.exercisesSnapshot?.[0], 'JSON backup includes the saved workout snapshot');
+  exportedSession.exercisesSnapshot[0].history = [{ sessionId: savedWorkout.id, date: savedWorkout.date, sets: savedSets }];
+  await selectBackupFile(JSON.stringify(exportedBackup));
+  await clickWhenReady(confirmImport, 'retry backup import');
+  await dismissBackupAlert('Backup imported');
+  const [afterPrograms, afterSessions, afterCheckins, afterPhotos] = await readBackupStores();
+  assertTrue(afterPrograms.length === savedPrograms.length && afterSessions.length === savedSessions.length,
+    'Import merges existing workout and program IDs');
+  assertRecordFields(afterCheckins.find(row => row.id === checkin.id), checkin, 'Restored check-in');
+  assertRecordFields(afterPhotos.find(row => row.id === photo.id), photo, 'Restored photo');
+  const restoredReviews = await readStore('formReviews', `async rows => Promise.all(rows.map(async row => ({
+    ...row, videoBlob: row.videoBlob instanceof Blob ? {
+      bytes: Array.from(new Uint8Array(await row.videoBlob.arrayBuffer())), type: row.videoBlob.type,
+    } : null,
+  })))`);
+  const restoredReview = restoredReviews.find(row => row.id === review.id);
+  assertRecordFields(restoredReview, review, 'Restored form review');
+  assertRecordFields(restoredReview?.videoBlob, { bytes: recordedBytes, type: 'video/webm' }, 'Restored review clip');
+  const restoredSession = afterSessions.find(row => row.id === savedWorkout.id);
+  assertRecordFields(restoredSession, { workoutName: draftTitle, weightUnit: 'kg' }, 'Restored session');
+  assertRecordFields(restoredSession?.exercisesSnapshot?.[0], { sets: savedSets, history: [] }, 'Restored workout snapshot');
+  assertTrue(await client.eval(`localStorage.getItem(${JSON.stringify(draftKey)})`) === draftBeforeImport,
+    'Successful import preserves the active draft');
+
+  // 11. Observe real IndexedDB reads on cold launches with restored media.
+  const mediaProbe = await client.send('Page.addScriptToEvaluateOnNewDocument', {
+    source: `
+      window.mediaReads = [];
+      for (const proto of [IDBObjectStore.prototype, IDBIndex.prototype]) {
+        for (const method of ['get', 'getAll', 'openCursor']) {
+          const original = proto[method];
+          proto[method] = function (...args) {
+            const store = this.objectStore?.name ?? this.name;
+            if (['progressPhotos', 'formReviews'].includes(store)) {
+              window.mediaReads.push([store, this.name, method]);
+            }
+            return original.apply(this, args);
+          };
+        }
+      }`,
+  });
+  for (const route of ['/', '/quick-workout']) {
+    await navigateAndWait(route);
+    assertTrue(await client.eval('window.mediaReads.length === 0'), `No startup media reads at ${route}`);
+  }
+  await navigateAndWait(`/workout/summary/${savedWorkout.id}`);
+  await waitForUI("document.body.textContent.includes('Video + Skeleton')", 'restored session review');
+  assertTrue(await client.eval(`window.mediaReads.some(([, name]) => name === 'by-session') &&
+    window.mediaReads.every(([store, name, method]) => store === 'formReviews' && (name === 'by-session' || method === 'get'))`),
+    'Summary reads only reviews linked to the session');
+  await navigateAndWait('/settings');
+  await waitForUI("document.body.textContent.includes('1 / 15 local clips')", 'restored clip count');
+  assertTrue(await client.eval(`window.mediaReads.length > 0 &&
+    window.mediaReads.every(([store, , method]) => store === 'formReviews' && method === 'openCursor')`),
+    'Settings computes clip statistics without loading the media library');
+  await client.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: mediaProbe.identifier });
+  await clickWhenReady(button('Clear Clips'), 'clear the synthetic backup clip');
+  await waitForUI("document.body.textContent.includes('0 / 15 local clips')", 'updated clip count');
+  await navigateAndWait(`/workout/summary/${savedWorkout.id}`);
+  await waitForUI(`Boolean(${byLabel('Form Check Reviews')})`, 'review retained after clearing clips');
+  assertTrue(await client.eval("!document.body.textContent.includes('Video + Skeleton')"),
+    'The review no longer offers the deleted clip');
+  await navigateAndWait('/stats');
+  await waitForUI("document.body.textContent.includes('Progress Photos (1)')", 'restored Analytics photo');
+  await assertNoOverflow('Analytics with restored media');
 
   const consoleErrors = client.events.filter(
     (e) => e.method === 'Runtime.consoleAPICalled' && e.params?.type === 'error',
@@ -339,6 +816,11 @@ try {
         sessionChecks,
         resumeOk,
         settingsOk,
+        recoveryAndRetryOk: true,
+        gymInventoryAndUnitsOk: true,
+        backupIntegrityOk: true,
+        restTimerAndHistoryEditorOk: true,
+        scopedMediaReadsOk: true,
         consoleErrorCount: consoleErrors.length,
         pageErrorCount: pageErrors.length,
         shotDir: SHOT_DIR,

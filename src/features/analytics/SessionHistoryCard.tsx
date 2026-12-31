@@ -39,7 +39,7 @@ export function SessionHistoryCard({
       transition={{ delay: Math.min(index * 0.05, 0.3) }}
     >
       <Card className="p-5">
-        <div className="mb-4 flex items-center justify-between gap-2 border-b border-content/5 pb-4">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-content/5 pb-4">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <h3 className="font-bold text-lg">{format(session.date, 'EEEE, MMM d')}</h3>
@@ -49,9 +49,11 @@ export function SessionHistoryCard({
                 </span>
               )}
             </div>
-            <p className="text-sm text-muted">{format(session.date, 'h:mm a')}</p>
+            <p className="text-sm text-muted break-words">
+              {format(session.date, 'h:mm a')}{session.gymName && ` · ${session.gymName}`}
+            </p>
           </div>
-          <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+          <div className="flex items-center gap-1.5 flex-wrap justify-end">
             {onRepeat && session.exercisesSnapshot && session.exercisesSnapshot.length > 0 && (
               <button
                 type="button"

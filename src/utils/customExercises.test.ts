@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildExerciseSwap,
   buildFreestyleExercise,
   buildProgramFromFreestyle,
   mergeExerciseCatalog,
@@ -20,6 +21,22 @@ const BASE_SETTINGS: AppSettings = {
   weightUnit: 'kg',
   effortScale: 'rpe',
 };
+
+it('keeps logged sets and starts a substitute with its own equipment and tracking mode', () => {
+  const muscles = { primaryMuscle: 'Chest', muscleGroups: ['Chest'], secondaryMuscles: [] };
+  const original = buildFreestyleExercise({ ...muscles, name: 'Barbell Bench Press' }, [], BASE_SETTINGS);
+  original.sets[0].weight = 100;
+  original.supersetId = 'pair';
+  const alternative = { ...muscles, name: 'Custom Press', equipment: 'Bodyweight' as const };
+  const swap = buildExerciseSwap(original, alternative, [], BASE_SETTINGS, false);
+  assert.equal(swap.id, original.id);
+  assert.equal(swap.supersetId, 'pair');
+  assert.equal(swap.equipment, 'Bodyweight');
+  assert.equal(swap.trackingMode, 'bodyweight_reps');
+  assert.equal(swap.sets[0].weight, 0);
+  original.sets[0].completed = true;
+  assert.equal(buildExerciseSwap(original, alternative, [], BASE_SETTINGS, false), original);
+});
 
 describe('normalizeCustomExerciseInput', () => {
   it('trims names, deduplicates secondary muscles excluding primary, and clamps rest timer', () => {

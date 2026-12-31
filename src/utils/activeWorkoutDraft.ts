@@ -15,12 +15,71 @@ export interface ActiveWorkoutDraftSummary {
 const SESSION_PREFIX = 'dragoriano_session_';
 const MAX_DRAFT_AGE_MS = 16 * 60 * 60 * 1000;
 
+export interface WorkoutDraft {
+  weightUnit?: 'kg' | 'lbs';
+  startTime: number;
+  workoutName?: string;
+  exercises: Omit<Exercise, 'history'>[];
+  pendingReviewIds?: string[];
+  routeKey?: string;
+}
+
+/** Home and the session screen must agree on which drafts are safe to resume. */
+export function parseWorkoutDraft(raw: string | null, nowMs = Date.now()): WorkoutDraft | null {
+  if (!raw) return null;
+  try {
+    const draft = JSON.parse(raw) as WorkoutDraft;
+    if (!Number.isFinite(draft?.startTime) || draft.startTime <= 0) return null;
+    const age = nowMs - draft.startTime;
+    if (age < -60_000 || age > MAX_DRAFT_AGE_MS) return null;
+    if (!Array.isArray(draft.exercises) || !draft.exercises.length) return null;
+    if (!draft.exercises.every((ex) =>
+      typeof ex?.name === 'string' && Array.isArray(ex.sets) &&
+      ex.sets.every((set) => set && typeof set === 'object')
+    )) return null;
+    return {
+      weightUnit: draft.weightUnit === 'lbs' || draft.weightUnit === 'kg' ? draft.weightUnit : undefined,
+      startTime: draft.startTime,
+      workoutName: typeof draft.workoutName === 'string' ? draft.workoutName : undefined,
+      exercises: draft.exercises,
+      pendingReviewIds: Array.isArray(draft.pendingReviewIds)
+        ? draft.pendingReviewIds.filter((id) => typeof id === 'string')
+        : [],
+      routeKey: typeof draft.routeKey === 'string' ? draft.routeKey : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function serializeWorkoutDraft(draft: Omit<WorkoutDraft, 'exercises'> & {
+  exercises: (Omit<Exercise, 'history'> & Partial<Pick<Exercise, 'history'>>)[];
+}): string {
+  // History is rebuilt from IndexedDB on resume. Avoid copying it into localStorage on every edit.
+  return JSON.stringify({
+    ...draft,
+    exercises: draft.exercises.map(({ history, ...exercise }) => exercise),
+  });
+}
+
 export interface StorageLike {
   length: number;
   key(index: number): string | null;
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
   removeItem(key: string): void;
+}
+
+export function tagLegacyDraftUnits(storage: StorageLike, weightUnit: 'kg' | 'lbs') {
+  for (let i = 0; i < storage.length; i++) {
+    const key = storage.key(i);
+    if (!key?.startsWith(SESSION_PREFIX)) continue;
+    const raw = storage.getItem(key);
+    const draft = parseWorkoutDraft(raw);
+    if (raw && draft && !draft.weightUnit) {
+      storage.setItem(key, JSON.stringify({ ...JSON.parse(raw), weightUnit }));
+    }
+  }
 }
 
 /**
@@ -39,20 +98,11 @@ export function findActiveWorkoutDraft(
     const key = storage.key(i);
     if (!key || !key.startsWith(SESSION_PREFIX)) continue;
 
-    const raw = storage.getItem(key);
-    if (!raw) continue;
-
     try {
-      const parsed = JSON.parse(raw) as {
-        startTime?: number;
-        workoutName?: string;
-        exercises?: Exercise[];
-      };
-      if (!Array.isArray(parsed.exercises) || parsed.exercises.length === 0) continue;
-
-      const startTime = typeof parsed.startTime === 'number' ? parsed.startTime : 0;
+      const parsed = parseWorkoutDraft(storage.getItem(key), nowMs);
+      if (!parsed) continue;
+      const { startTime } = parsed;
       const ageMs = nowMs - startTime;
-      if (startTime <= 0 || ageMs < -60_000 || ageMs > MAX_DRAFT_AGE_MS) continue;
 
       const isFreestyle = key === `${SESSION_PREFIX}freestyle`;
       let route = '/quick-workout';

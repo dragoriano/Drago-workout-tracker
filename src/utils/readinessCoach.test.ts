@@ -8,6 +8,8 @@ import {
   scaleExerciseSetsForReadiness,
 } from './readinessCoach.ts';
 import type { Exercise, ReadinessCheckin } from '../types/index.ts';
+import { createDefaultGyms } from './gymInventory.ts';
+import { DEFAULT_SETTINGS } from '../store/useAppStore.ts';
 
 const NOW = Date.now();
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -44,6 +46,15 @@ describe('computeReadinessScore & evaluateReadinessPrescription', () => {
 });
 
 describe('scaleExerciseSetsForReadiness', () => {
+  it('respects a custom dumbbell exercise and the active gym ceiling', () => {
+    const [scaled] = scaleExerciseSetsForReadiness([{
+      id: 'custom', name: 'Barbell alternative', equipment: 'Dumbbell',
+      notes: '', history: [], restTimerConfig: 90, lastUpdated: NOW,
+      sets: [{ id: 'one', weight: 40, reps: 8, completed: false }],
+    }], -10, 0, { ...DEFAULT_SETTINGS, gyms: createDefaultGyms('kg'), activeGymId: 'gym-hotel' });
+    assert.equal(scaled.sets[0].weight, 24);
+  });
+
   it('scales uncompleted working sets to nearest 0.5 while preserving warmups and completed sets', () => {
     const exercises: Exercise[] = [
       {

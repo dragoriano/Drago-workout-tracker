@@ -266,7 +266,7 @@ export function formatSessionsToCSV(
           idx + 1,
           setType,
           weight,
-          unit,
+          session.weightUnit ?? unit,
           reps,
           rpe,
           completed,

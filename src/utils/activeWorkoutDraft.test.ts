@@ -4,6 +4,9 @@ import type { WorkoutProgram } from '../types/index.ts';
 import {
   discardWorkoutDraft,
   findActiveWorkoutDraft,
+  parseWorkoutDraft,
+  serializeWorkoutDraft,
+  tagLegacyDraftUnits,
   type StorageLike,
 } from './activeWorkoutDraft.ts';
 
@@ -29,6 +32,60 @@ function createMemoryStorage(initial: Record<string, string> = {}): StorageLike 
 }
 
 describe('activeWorkoutDraft', () => {
+  it('records the original unit of untagged drafts only once', () => {
+    const draft = { startTime: Date.now(), exercises: [{ name: 'Row', sets: [] }] };
+    const key = 'dragoriano_session_freestyle';
+    const storage = createMemoryStorage({ [key]: JSON.stringify(draft) });
+    tagLegacyDraftUnits(storage, 'lbs');
+    tagLegacyDraftUnits(storage, 'kg');
+    assert.equal(parseWorkoutDraft(storage.getItem(key))?.weightUnit, 'lbs');
+  });
+
+  it('keeps logged sets, title, start time and pending reviews without duplicating history', () => {
+    const startTime = 1_700_000_000_000;
+    const sets = [{ id: 's1', weight: 38, reps: 8, completed: true, rpe: 8 }];
+    const raw = serializeWorkoutDraft({
+      startTime,
+      workoutName: 'Morning workout',
+      routeKey: 'route1',
+      pendingReviewIds: ['clip1'],
+      exercises: [{
+        id: 'e1', name: 'Press', sets, restTimerConfig: 90, lastUpdated: startTime,
+        notes: 'Pause', history: [{ sessionId: 'old', date: startTime - 1, sets }],
+      }],
+    });
+    assert.equal('history' in JSON.parse(raw).exercises[0], false);
+    const restored = parseWorkoutDraft(raw, startTime + 30_000);
+    assert.equal(restored?.startTime, startTime);
+    assert.equal(restored?.workoutName, 'Morning workout');
+    assert.equal(restored?.routeKey, 'route1');
+    assert.deepEqual(restored?.pendingReviewIds, ['clip1']);
+    assert.deepEqual(restored?.exercises[0].sets, sets);
+    assert.equal(restored?.exercises[0].notes, 'Pause');
+  });
+
+  it('supports legacy drafts and applies the same expiration rules on Home and resume', () => {
+    const now = 1_700_000_000_000;
+    const legacy = JSON.stringify({
+      startTime: now, exercises: [{ id: 'e1', name: 'Bench Press', sets: [], history: [] }],
+    });
+    const storage = createMemoryStorage({ dragoriano_session_freestyle: legacy });
+    const expiry = now + 16 * 60 * 60 * 1000;
+    assert.deepEqual(parseWorkoutDraft(legacy, expiry)?.pendingReviewIds, []);
+    assert.equal(findActiveWorkoutDraft(storage, [], expiry)?.route, '/quick-workout');
+    assert.equal(parseWorkoutDraft(legacy, expiry + 1), null);
+    assert.equal(findActiveWorkoutDraft(storage, [], expiry + 1), null);
+    assert.equal(parseWorkoutDraft(legacy, now - 61_000), null);
+  });
+
+  it('ignores malformed drafts before rendering exercise cards', () => {
+    const now = Date.now();
+    for (const raw of [null, '{', 'null', JSON.stringify({ startTime: now, exercises: [null] }),
+      JSON.stringify({ startTime: now, exercises: [{ name: 'Squat', sets: [null] }] })]) {
+      assert.equal(parseWorkoutDraft(raw, now), null);
+    }
+  });
+
   it('detects the most recent non-stale draft and resolves program day routes', () => {
     const now = 1_700_000_000_000;
     const programs: WorkoutProgram[] = [

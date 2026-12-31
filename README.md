@@ -1,11 +1,22 @@
-# Dragoriano Workout Tracker (`v2.9.0`)
+# Dragoriano Workout Tracker (`v2.11.0`)
 
-Offline-first gym workout tracker built with React 19, TypeScript, Vite 6, Tailwind CSS v4, Three.js, Framer Motion, Zustand, and IndexedDB v7 (`idb`), with optional Supabase cloud backup, GitHub Pages PWA deployment, and Capacitor 8 Android packaging.
+Offline-first gym workout tracker built with React 19, TypeScript, Vite 6, Tailwind CSS v4, Three.js, Framer Motion, Zustand, and IndexedDB v10 (`idb`), with optional Supabase cloud backup, GitHub Pages PWA deployment, and Capacitor 8 Android packaging.
 
 ## Features
 
+- **Workout performance (`v2.11.0`)** — Home and active workouts start without loading the photo and video libraries. Summaries fetch reviews for the selected session. The rest timer updates independently of the workout form.
+
+- **Local backups (`v2.10.1`)** — Settings → Export Data saves a JSON file with saved workouts, programs, goals, settings, check-ins, logs, photos and form reviews including video. Keep this file private. Active drafts stay on the device. Settings → Data Transfer → Import Backup validates the file before asking to overwrite matching records. The whole import succeeds or rolls back together. Cloud sync excludes photos and form reviews.
+
+- **Gym equipment and weight units (`v2.10.0`)** — Set up bars, paired plate sizes, dumbbell racks and cable or machine stacks in Settings. Each gym remembers separate kg and lb setups. During a workout, use **Gear** to switch gyms and **Snap Loads** to adjust pending working sets. **Adapt All** swaps unstarted exercises that need unavailable equipment. Both actions support undo.
+- **Workout history** — Changing the weight unit converts the display while preserving saved loads. Older sessions, programs and drafts without a unit use the profile preference at upgrade time, or kg if none was set. Check older entries if you previously logged in both units.
+
+- **Account profiles and cloud sync (`v2.9.2`)** — On first sign-in, choose whether to link existing offline data to that account or keep it separate. Each profile has its own workouts, drafts, and sync status. Sync uses edit timestamps, retries concurrent updates, and retains deletion records so an older device can catch up.
+
+- **Workout recovery and safe saving (`v2.9.1`)** — Active workouts restore saved sets before autosave starts. Finishing saves the session, program changes, and linked form reviews together on the device. If saving fails, you can retry with your sets intact.
+
 - **In-Session Ergonomics, 1RM Calculator & Undo Safety (`v2.8.0`)**: Automatic **Resume Active Workout** banner on Home with set/elapsed progress & undoable draft discard, 1-tap **Gear Profile Adapter** mid-workout (`Full Gym`, `Dumbbells`, `Home Gym`, `Bodyweight`), integrated **1RM & Training %** (`95%–65%`) calculator tab inside Plate Calculator & Exercise Library, and 5-second **Undo** toasts for deleted sets and cardio entries.
-- **Timestamped Cloud Sync Merge & Session Performance (`v2.8.0`)**: Bidirectional entity-level timestamp merge with 30-day deletion tombstones in [supabaseSync.ts](src/storage/supabaseSync.ts) + isolated 1-second workout clock and memoized exercise cards to prevent full-page timer re-renders.
+- **Session performance (`v2.8.0`)** — An isolated one-second workout clock and memoized exercise cards prevent full-page timer re-renders.
 - **Tempo Prescriptions, Form Coach Coverage & CI E2E (`v2.8.0`)**: In-card **Tempo** selector (`3-1-1-0`, `3-2-1-0`, `2-1-1-0`, `2-0-X-0`) with live Web Audio metronome beats, expanded MediaPipe pose classification for `v2.7.0` staples, `aria-pressed` & `:focus-visible` accessibility polish, and permanent `npm run test:e2e` headless Chrome checks in CI.
 
 - **Exercise Library, Suggestions & 560-Exercise Catalog (`v2.7.0`)**: Searchable `/exercises` encyclopedia expanded with **65 new weight-training & bodyweight exercises** (Trap Bar Deadlift, Zercher/Safety Bar/Shrimp/Skater Squats, Meadows & Helms Rows, Kettlebell flows, Skin the Cat, Front/Back Lever, Copenhagen Plank, Ab Wheel Rollout, etc.), personalized **"Suggested For You"** recommendations matched to muscle recovery, equipment profile & joint safety, anatomical previews, personal e1RM badges, and 1-tap YouTube form tutorials across all exercise pickers and warm-up drills.
@@ -37,7 +48,7 @@ Offline-first gym workout tracker built with React 19, TypeScript, Vite 6, Tailw
 - **Live In-Session PR Celebrations & History Peek**: Instant mid-session Weight, Est. 1RM, and Duration PR detection with animated celebration banners, confetti bursts, sound/haptics, and a collapsible **Last-3-Sessions History Peek** inside every exercise card.
 - **Pro Rest Timer & Web Audio / Haptic Engine**: Timestamp-accurate background countdown with Web Audio `3-2-1` chimes and PR fanfares, haptic feedback, optional speech countdown, `-15s / +15s / +30s` and preset adjustments, pause/resume, and a docked mini-pill mode.
 - **Strength Standards, Training Balance & Milestones Trophy Case**: Big 5 bodyweight-relative classifications (`Untrained → Novice → Intermediate → Advanced → Elite`) with automatic `kg`/`lbs` unit normalization, **SBD Total**, inline bodyweight quick-logging, 30-day **Push vs Pull** and **Upper vs Lower** symmetry ratios, and 12 local-first Consistency, Volume, and Strength achievement badges in Goals.
-- **Offline-first IndexedDB v4 storage**: Programs, sessions, PRs, custom exercises, goals, and body measurements persisted locally with JSON backup import/export, RFC-4180 CSV history export, gzipped QR/share-code program sharing, and optional Supabase cloud sync.
+- **Offline-first IndexedDB v10 storage**: Programs, sessions, PRs, custom exercises, goals, and body measurements persisted locally with JSON backup import/export, RFC-4180 CSV history export, gzipped QR/share-code program sharing, and optional Supabase cloud sync.
 - **Supersets & Giant Sets (`A1` / `A2` / `A3`)**: Link 2+ exercises into contiguous Superset or Giant Set blocks with round progress counters, automatic advance across exercises without prematurely starting rest, and a shared round rest timer (`45s–180s`).
 - **Timed, Bodyweight & Assisted Set Modes**: Track Timed Holds (`45s` targets with an in-card stopwatch + `-5s/+5s` steppers and duration PRs), Bodyweight reps (with optional `+added` weight and `+1 rep` progression), and Assisted machine/band lifts (less assistance = overload), alongside standard Weighted exercises.
 - **Smart Coach v2 (Autoregulated Double Progression & Debrief)**: Equipment-aware double progression (`+5kg/+10lbs` lower compounds, `+2.5kg/+5lbs` upper compounds, rep-climbing `+1/+2kg` dumbbell/isolation), live set-by-set autoregulation nudges (`-5%`/`+5%` on high/low RPE), detraining layoff ramps (`21–42+` days away), fatigued-muscle & mesocycle guards, easy-RPE fast-tracking, transparent 1-line rationales inside active exercise banners, scheduled deloads (`60%`), volume-spike warnings (`>20%`), and a **Post-Workout Smart Coach Debrief** card projecting next-session targets.
@@ -76,8 +87,8 @@ Offline-first gym workout tracker built with React 19, TypeScript, Vite 6, Tailw
 | Command | Purpose |
 | :--- | :--- |
 | `npm run dev` | Start Vite dev server on port `3000` |
-| `npm run lint` | Run TypeScript type check (`tsc --noEmit`) |
-| `npm test` | Run unit tests via `tsx --test` (221 tests across 93 suites) |
+| `npm run lint` | Check TypeScript and the React Rules of Hooks |
+| `npm test` | Run unit tests via `tsx --test` |
 | `npm run test:e2e` | Run mobile Chrome CDP E2E smoke test suite against built `dist/` |
 | `npm run build` | Build production web PWA bundle into `dist/` |
 | `npm run build:android` | Build Android web assets (`--mode android`) and run `npx cap sync` |

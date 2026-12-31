@@ -74,8 +74,10 @@ export function SessionEditorModal({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   useEffect(() => {
+    setShowDeleteConfirm(false);
     if (!isOpen || !session) return;
     const cloned = cloneSessionForEdit(session);
     setDraft(cloned);
@@ -216,8 +218,6 @@ export function SessionEditorModal({
       setIsSaving(false);
     }
   };
-
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   const confirmDelete = async () => {
     setShowDeleteConfirm(false);

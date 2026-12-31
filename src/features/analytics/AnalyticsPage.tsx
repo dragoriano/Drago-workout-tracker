@@ -19,6 +19,8 @@ import { StrengthStandardsCard } from '../../components/ui/StrengthStandardsCard
 import { getExerciseMuscleGroups } from '../../data/exercises';
 import { PullToRefresh } from '../../components/ui/PullToRefresh';
 import { useAppStore } from '../../store/useAppStore';
+import { useLocalMedia } from '../../store/useLocalMedia';
+import { db } from '../../storage/db';
 import { computeEffortSummary, computeStreaks, computeTopEstimated1RMs, flattenPRs } from '../../utils/analytics';
 import { computeMeasurementTrend } from '../../utils/bodyTrends';
 import {
@@ -51,7 +53,7 @@ import { CARDIO_ACTIVITY_META, computeWeeklyCardioSummary } from '../../utils/co
 import { computeFuelStreaks } from '../../utils/fuelTracker';
 import { getUiVisibility } from '../../utils/uiMode';
 import { generateId } from '../../utils/uuid';
-import type { FormReview, WorkoutSession } from '../../types';
+import type { FormReview, ProgressPhoto, WorkoutSession } from '../../types';
 import { SessionCompareModal } from './SessionCompareModal';
 import { SessionEditorModal } from './SessionEditorModal';
 import { SessionHistoryCard } from './SessionHistoryCard';
@@ -74,6 +76,9 @@ const VideoUploadFormModal = React.lazy(() =>
 
 export { computeStreaks, flattenPRs };
 
+const EMPTY_PHOTOS: ProgressPhoto[] = [];
+const EMPTY_REVIEWS: FormReview[] = [];
+
 export function AnalyticsPage() {
   // ── Zustand store ────────────────────────────────────────────────
   const sessions = useAppStore((s) => s.sessions);
@@ -81,8 +86,6 @@ export function AnalyticsPage() {
   const measurements = useAppStore((s) => s.measurements);
   const customExercises = useAppStore((s) => s.customExercises);
   const goals = useAppStore((s) => s.goals);
-  const progressPhotos = useAppStore((s) => s.progressPhotos);
-  const formReviews = useAppStore((s) => s.formReviews);
   const cardioLogs = useAppStore((s) => s.cardioLogs);
   const dailyFuelLogs = useAppStore((s) => s.dailyFuelLogs);
   const deleteCardioLog = useAppStore((s) => s.deleteCardioLog);
@@ -116,7 +119,7 @@ export function AnalyticsPage() {
   }>({ isOpen: false, session: null, baseline: null });
   const [editingSession, setEditingSession] = useState<WorkoutSession | null>(null);
   const [isWeeklyDigestOpen, setIsWeeklyDigestOpen] = useState(false);
-  const [activeFormReview, setActiveFormReview] = useState<FormReview | null>(null);
+  const [activeFormReviewId, setActiveFormReviewId] = useState<string | null>(null);
   const [isFormCompareOpen, setIsFormCompareOpen] = useState(false);
   const [isVideoUploadOpen, setIsVideoUploadOpen] = useState(false);
   const [isCardioModalOpen, setIsCardioModalOpen] = useState(false);
@@ -152,6 +155,16 @@ export function AnalyticsPage() {
   const sortedSessionsDesc = [...sessions].sort((a, b) => b.date - a.date);
   const unit = settings?.weightUnit || 'kg';
   const ui = getUiVisibility(settings);
+  const showOverview = isHydrated && activeTab === 'overview';
+  const progressPhotos = useLocalMedia(
+    'progressPhotosRevision',
+    showOverview && ui.showBodyCompositionCard ? db.getProgressPhotos : null,
+  ) ?? EMPTY_PHOTOS;
+  const formReviews = useLocalMedia(
+    'formReviewsRevision',
+    showOverview || isFormCompareOpen || activeFormReviewId ? db.getFormReviews : null,
+  ) ?? EMPTY_REVIEWS;
+  const activeFormReview = formReviews.find((review) => review.id === activeFormReviewId) ?? null;
   const effortScale = settings?.effortScale || 'rpe';
   const effortSummary = computeEffortSummary(sessions, 7);
   const measurementTrend = computeMeasurementTrend(measurements, selectedType);
@@ -446,7 +459,7 @@ export function AnalyticsPage() {
             <div className="mb-8">
               <FormTrendsCard
                 reviews={formReviews}
-                onOpenReview={(rev) => setActiveFormReview(rev)}
+                onOpenReview={(rev) => setActiveFormReviewId(rev.id)}
                 onOpenCompare={() => setIsFormCompareOpen(true)}
                 onOpenUploadVideo={() => setIsVideoUploadOpen(true)}
               />
@@ -1077,29 +1090,35 @@ export function AnalyticsPage() {
       )}
 
       <React.Suspense fallback={null}>
-        <FormReviewModal
-          isOpen={Boolean(activeFormReview)}
-          review={activeFormReview}
-          onClose={() => setActiveFormReview(null)}
-          onDeleteReview={async (id) => {
-            await deleteFormReview(id);
-            setActiveFormReview(null);
-            toast.success('Form review deleted');
-          }}
-        />
-        <FormCompareModal
-          isOpen={isFormCompareOpen}
-          reviews={formReviews}
-          onClose={() => setIsFormCompareOpen(false)}
-        />
-        <VideoUploadFormModal
-          isOpen={isVideoUploadOpen}
-          onClose={() => setIsVideoUploadOpen(false)}
-          onComplete={(rev) => {
-            setIsVideoUploadOpen(false);
-            setActiveFormReview(rev);
-          }}
-        />
+        {activeFormReview && (
+          <FormReviewModal
+            isOpen
+            review={activeFormReview}
+            onClose={() => setActiveFormReviewId(null)}
+            onDeleteReview={async (id) => {
+              await deleteFormReview(id);
+              setActiveFormReviewId(null);
+              toast.success('Form review deleted');
+            }}
+          />
+        )}
+        {isFormCompareOpen && (
+          <FormCompareModal
+            isOpen
+            reviews={formReviews}
+            onClose={() => setIsFormCompareOpen(false)}
+          />
+        )}
+        {isVideoUploadOpen && (
+          <VideoUploadFormModal
+            isOpen
+            onClose={() => setIsVideoUploadOpen(false)}
+            onComplete={(rev) => {
+              setIsVideoUploadOpen(false);
+              setActiveFormReviewId(rev.id);
+            }}
+          />
+        )}
       </React.Suspense>
       <CardioLogModal
         isOpen={isCardioModalOpen}

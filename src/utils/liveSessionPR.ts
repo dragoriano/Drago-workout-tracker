@@ -147,13 +147,14 @@ export function evaluateLiveSetPR(
   exercise: Exercise,
   targetSet: Set,
   unit: WeightUnit,
+  historicalBenchmarks?: ExerciseBenchmarks,
 ): LivePRHit | null {
   if (!targetSet.completed || isWarmupSet(targetSet)) return null;
 
   const mode = getExerciseTrackingMode(exercise);
   if (mode === 'assisted_reps') return null;
 
-  const benchmarks = computeExerciseHistoricalBenchmarks(exercise);
+  const benchmarks = historicalBenchmarks ?? computeExerciseHistoricalBenchmarks(exercise);
   if (!benchmarks.hasHistory) return null;
 
   let prevWeight = benchmarks.bestWeight;
@@ -267,11 +268,13 @@ export function evaluateLiveSetPR(
 export function getExerciseLivePRSetMap(
   exercise: Exercise,
   unit: WeightUnit,
+  benchmarks?: ExerciseBenchmarks,
 ): Map<string, LivePRHit> {
   const result = new Map<string, LivePRHit>();
   for (const s of exercise.sets || []) {
     if (!s.completed || isWarmupSet(s)) continue;
-    const hit = evaluateLiveSetPR(exercise, s, unit);
+    benchmarks ??= computeExerciseHistoricalBenchmarks(exercise);
+    const hit = evaluateLiveSetPR(exercise, s, unit, benchmarks);
     if (hit) {
       result.set(s.id, hit);
     }

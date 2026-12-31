@@ -1,7 +1,7 @@
 {
   "name": "dragoriano-workout-tracker",
   "private": true,
-  "version": "2.9.0",
+  "version": "2.11.0",
   "type": "module",
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
@@ -11,7 +11,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist",
     "cap:sync": "npx cap sync",
-    "lint": "tsc --noEmit",
+    "lint": "tsc --noEmit && eslint src",
     "test": "tsx --test \"src/**/*.test.ts\"",
     "test:e2e": "node scripts/e2e-smoke.mjs"
   },
@@ -51,6 +51,9 @@
     "@types/canvas-confetti": "^1.9.0",
     "@types/node": "^22.14.0",
     "@types/three": "^0.187.0",
+    "@typescript-eslint/parser": "^8.77.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "tailwindcss": "^4.1.14",
     "tsx": "^4.21.0",
     "typescript": "~5.8.2",

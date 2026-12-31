@@ -1,5 +1,43 @@
 # Changelog
 
+## [Unreleased]
+
+- Opening the app offline with an expired sign-in now opens that account's local profile immediately. Previously startup waited for Supabase and then showed the empty guest profile. A failed token refresh no longer counts as a sign-out.
+
+## [2.11.0] - 2026-12-24
+
+- Home and active workouts no longer load the photo or form review libraries at startup. Workout summaries fetch linked reviews, Analytics reads media on demand, and Settings retains only clip totals.
+- The rest timer updates independently of the workout form. Exercise cards reuse calculations for coaching, equipment and history.
+- Split workout draft recovery and autosave, completion, gym selection and coaching into dedicated hooks. Extracted set rows, coaching prompts and history previews from exercise cards.
+- Added React hook order checks to lint and fixed a conditional hook in the history editor.
+
+## [2.10.1] - 2026-12-24
+
+- JSON exports now include readiness check-ins, progress photos and form reviews with recorded video. These files contain private media. Cloud sync still excludes photos and form reviews.
+- Validate a backup before writing, review its contents and confirm the import. Matching records and included settings are restored as local edits. Unrelated records and active drafts remain in place. Older JSON backups are supported.
+- JSON, CSV and multi-program QR imports use a single transaction per import. An import that would exceed the 15-clip limit stops without deleting any clips.
+- IndexedDB v10 removes duplicate exercise history from session snapshots. Coach summaries rebuild prior history from the original workouts.
+
+## [2.10.0] - 2026-12-24
+
+- Save separate kg and lb equipment for each gym. The plate calculator, weight controls, warm-ups and coach use the active gym's bar, plates, dumbbells and stacks.
+- Switch gyms mid-workout. Snap Loads adjusts pending working sets and Adapt All suggests compatible exercises for unstarted lifts. Both actions support undo. Workout history shows the gym used.
+- Switching units converts saved workouts, programs, drafts, personal records, weight measurements and goals for display. Shared programs carry their original unit and exercise equipment.
+- IndexedDB v9 tags older workouts and programs with the profile's saved unit, defaulting to kg. Legacy backups use their own saved preference when available. Mixed units in older untagged records cannot be inferred individually.
+
+## [2.9.2] - 2026-12-21
+
+- Cloud backups carry edit timestamps and durable deletion records. Concurrent updates retry against the newest backup.
+- Each account has separate local data, drafts and sync status. On first sign-in, choose whether the existing offline profile belongs to that account.
+- Reset removes only the active local profile. Synced data can be restored from the cloud.
+
+## [2.9.1] - 2026-12-21
+
+### Fixed
+- Opening a workout directly now waits for local data before restoring and autosaving a draft. This prevents a startup crash and loss of in-progress sets.
+- Starting a repeat or a workout from the exercise library asks before replacing an existing freestyle draft.
+- Finishing a workout saves the session, program changes, and form review links in one IndexedDB transaction. If saving fails, the draft remains available for retry.
+
 ## [1.8.0] - 2026-11-24
 
 ### Added

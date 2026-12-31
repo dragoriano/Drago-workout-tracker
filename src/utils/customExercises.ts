@@ -8,7 +8,8 @@ import type {
   WorkoutSession,
 } from '../types';
 import { inferTrackingModeFromName } from './exerciseModes';
-import { computeSmartSets } from './workoutCoach';
+import { computeSmartSets, type SmartCoachContext } from './workoutCoach';
+import { isWarmupSet } from './strength';
 import { generateId } from './uuid';
 
 export const FREESTYLE_PROGRAM_ID = 'freestyle';
@@ -127,6 +128,7 @@ export function buildFreestyleExercise(
     defaultDuration?: number;
     trackingMode?: ExerciseTrackingMode;
     isDeload?: boolean;
+    context?: SmartCoachContext;
   } = {},
 ): Exercise {
   const setsCount = Math.max(1, Math.min(12, Math.round(options.setsCount ?? 3)));
@@ -169,6 +171,7 @@ export function buildFreestyleExercise(
   const baseEx: Exercise = {
     id: generateId(),
     name: meta.name.trim(),
+    equipment: meta.equipment,
     muscleGroup:
       meta.muscleGroups.length > 0
         ? meta.muscleGroups
@@ -185,7 +188,33 @@ export function buildFreestyleExercise(
 
   return {
     ...baseEx,
-    sets: computeSmartSets(baseEx, !!options.isDeload, settings),
+    sets: computeSmartSets(baseEx, !!options.isDeload, settings, options.context),
+  };
+}
+
+/** Keep the workout slot and use the substitute's own gear, history and tracking mode. */
+export function buildExerciseSwap(
+  current: Exercise,
+  replacement: CatalogExerciseItem,
+  sessions: WorkoutSession[],
+  settings: AppSettings | null,
+  isDeload: boolean,
+  context?: SmartCoachContext,
+): Exercise {
+  if (current.sets.some(set => set.completed)) return current;
+  const working = current.sets.filter(set => !isWarmupSet(set));
+  const fresh = buildFreestyleExercise(replacement, sessions, settings, {
+    setsCount: working.length,
+    defaultReps: working[0]?.reps,
+    isDeload,
+    context,
+  });
+  return {
+    ...fresh,
+    id: current.id,
+    supersetId: current.supersetId,
+    supersetOrder: current.supersetOrder,
+    restTimerConfig: current.restTimerConfig,
   };
 }
 

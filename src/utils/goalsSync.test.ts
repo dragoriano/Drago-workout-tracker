@@ -26,6 +26,24 @@ function makeGoal(overrides: Partial<Goal>): Goal {
 }
 
 describe('computeGoalMetricValue', () => {
+  it('evaluates mixed units against the original target before rounding progress', () => {
+    const goal = makeGoal({ trackingType: 'body_weight', direction: 'decrease', targetValue: 80 });
+    const measurement: Measurement = { id: 'w', date: NOW, type: 'weight', unit: 'lb', value: 176.4 };
+    const result = reconcileAutoGoals([goal], [], [measurement], NOW);
+    assert.equal(result.updatedGoals[0].currentValue, 80.01);
+    assert.equal(result.updatedGoals[0].completed, false);
+    assert.equal(reconcileAutoGoals([goal], [], [{ ...measurement, value: 176 }], NOW).newlyCompleted.length, 1);
+  });
+
+  it('compares lifts and adds weekly volume in the goal unit across gyms', () => {
+    const kg = { ...sessions[1], weightUnit: 'kg' as const, date: NOW, totalVolume: 100 };
+    const lbs = { ...kg, id: 'imperial', weightUnit: 'lbs' as const, totalVolume: 100 };
+    const volume = makeGoal({ trackingType: 'weekly_volume', targetValue: 146 });
+    const lift = makeGoal({ trackingType: 'exercise_weight', linkedExerciseName: 'Bench Press', unit: 'lbs', targetValue: 225 });
+    const result = reconcileAutoGoals([volume, lift], [kg, lbs], [], NOW);
+    assert.deepEqual(result.updatedGoals.map(g => g.currentValue), [145.36, 220.46]);
+    assert.equal(result.newlyCompleted.length, 0);
+  });
   const sessions: WorkoutSession[] = [
     {
       id: 's-prev-month',

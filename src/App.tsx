@@ -3,6 +3,8 @@ import { Toaster } from 'sonner';
 import { AppRouter } from './app/router';
 import { applyThemeColor, applyThemeMode } from './utils/theme';
 import { useAppStore } from './store/useAppStore';
+import { getAccountId, profileStorage } from './storage/accountScope';
+import { pushToSupabase } from './storage/supabaseSync';
 
 const ThreeSplashScreen = lazy(() =>
   import('./components/ui/ThreeSplashScreen').then((m) => ({ default: m.ThreeSplashScreen })),
@@ -12,7 +14,7 @@ const THEME_CACHE_KEY = 'dragoriano_theme_cache';
 
 function readCachedTheme(): { themeColor: string; theme: 'dark' | 'light' | 'system' } {
   try {
-    const raw = localStorage.getItem(THEME_CACHE_KEY);
+    const raw = profileStorage().getItem(THEME_CACHE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
       return {
@@ -41,69 +43,22 @@ export default function App() {
   const effectiveMode = settings?.theme ?? cachedTheme.theme;
 
   useEffect(() => {
-    console.log('App Initialized. Base URL:', import.meta.env.BASE_URL);
-    hydrate().then(async () => {
-      console.log('[App] Hydration finished in App.tsx');
-
-      // Auto-sync on startup if online and authenticated
-      if (navigator.onLine) {
-        try {
-          const { supabase } = await import('./supabase/supabaseClient');
-          if (supabase) {
-            const { data } = await supabase.auth.getSession();
-            if (data.session?.user) {
-              // Check if we have local data in the Zustand store
-              const store = useAppStore.getState();
-              const hasLocalData = store.programs.length > 0 || store.sessions.length > 0;
-
-              if (!hasLocalData) {
-                console.log('[App] Local database is empty. Attempting recovery pull from Supabase...');
-                const { pullFromSupabase } = await import('./storage/supabaseSync');
-                await pullFromSupabase(data.session.user.id);
-                // Re-hydrate the store with the newly restored data
-                await hydrate();
-                console.log('[App] Recovery pull and hydration complete.');
-              } else {
-                console.log('[App] Local database contains data. Syncing backup to Supabase...');
-                const { pushToSupabase } = await import('./storage/supabaseSync');
-                await pushToSupabase(data.session.user.id);
-                console.log('[App] Auto-sync backup push complete.');
-              }
-            }
-          }
-        } catch (err) {
-          console.error('[App] Auto-sync failed on startup:', err);
-        }
-      }
-    });
-  }, [hydrate]);
-
-  // Listen for online events to trigger auto-sync
-  useEffect(() => {
-    const handleOnline = async () => {
-      console.log('[App] Device went online. Triggering auto-sync...');
-      try {
-        const { supabase } = await import('./supabase/supabaseClient');
-        if (!supabase) return;
-        const { data } = await supabase.auth.getSession();
-        if (data.session?.user) {
-          // Only push online updates if we actually have local data to backup
-          const store = useAppStore.getState();
-          const hasLocalData = store.programs.length > 0 || store.sessions.length > 0;
-          if (hasLocalData) {
-            const { pushToSupabase } = await import('./storage/supabaseSync');
-            await pushToSupabase(data.session.user.id);
-            console.log('[App] Auto-sync complete on online event.');
-          }
-        }
-      } catch (err) {
-        console.error('[App] Auto-sync failed on online event:', err);
-      }
+    let mounted = true;
+    const refresh = () => { void hydrate(); };
+    const sync = () => {
+      const uid = getAccountId();
+      if (!mounted || !uid || !navigator.onLine) return;
+      void pushToSupabase(uid).catch(error => console.warn('Auto-sync failed', error));
     };
-
-    window.addEventListener('online', handleOnline);
-    return () => window.removeEventListener('online', handleOnline);
-  }, []);
+    window.addEventListener('workout-profile-merged', refresh);
+    window.addEventListener('online', sync);
+    void hydrate().then(sync);
+    return () => {
+      mounted = false;
+      window.removeEventListener('workout-profile-merged', refresh);
+      window.removeEventListener('online', sync);
+    };
+  }, [hydrate]);
 
   // Reactively apply theme settings and cache for instant splash sync on next launch
   useEffect(() => {
@@ -112,7 +67,7 @@ export default function App() {
 
     if (settings) {
       try {
-        localStorage.setItem(
+        profileStorage().setItem(
           THEME_CACHE_KEY,
           JSON.stringify({ themeColor: settings.themeColor, theme: settings.theme }),
         );

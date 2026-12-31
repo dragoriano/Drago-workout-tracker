@@ -34,6 +34,7 @@ export interface SyncBackupPayload {
   cardioLogs?: CardioLog[];
   settings?: AppSettings;
   analytics?: Analytics;
+  tombstones?: SyncTombstoneMap;
   lastSync?: string;
 }
 
@@ -50,16 +51,49 @@ export function pruneSyncTombstones(
   const cutoff = nowMs - TOMBSTONE_TTL_MS;
   const next: SyncTombstoneMap = {};
   for (const [key, deletedAt] of Object.entries(tombstones)) {
-    if (typeof deletedAt === 'number' && deletedAt >= cutoff) {
+    if (Number.isFinite(deletedAt) && deletedAt >= cutoff) {
       next[key] = deletedAt;
     }
   }
   return next;
 }
 
+function editTimestamp(updatedAt?: number, legacyTimestamp?: number): number {
+  if (typeof updatedAt === 'number' && Number.isFinite(updatedAt)) return updatedAt;
+  if (typeof legacyTimestamp === 'number' && Number.isFinite(legacyTimestamp)) return legacyTimestamp;
+  return 0;
+}
+
+function combineTombstones(...maps: (SyncTombstoneMap | undefined)[]): SyncTombstoneMap {
+  const combined = new Map<string, number>();
+  for (const map of maps) {
+    for (const [key, deletedAt] of Object.entries(map ?? {})) {
+      if (Number.isFinite(deletedAt) && deletedAt > (combined.get(key) ?? 0)) {
+        combined.set(key, deletedAt);
+      }
+    }
+  }
+  return Object.fromEntries(combined);
+}
+
+function canonicalJson(value: unknown): string {
+  return JSON.stringify(value, (_key, property) => {
+    if (property === null || typeof property !== 'object' || Array.isArray(property)) return property;
+    const record = property as Record<string, unknown>;
+    return Object.fromEntries(Object.keys(record).sort().map((key) => [key, record[key]]));
+  }) ?? '';
+}
+
+function isNewer<T>(candidate: T, current: T, candidateTime: number, currentTime: number): boolean {
+  if (candidateTime !== currentTime) return candidateTime > currentTime;
+
+  // Equal timestamps need a device-independent order, including after a JSON round trip.
+  return candidate !== current && canonicalJson(candidate) > canonicalJson(current);
+}
+
 /**
  * Merges two entity collections by unique key, resolving conflicts by newest timestamp
- * and suppressing items deleted more recently in `tombstones`.
+ * and suppressing items deleted at or after that timestamp.
  */
 export function mergeCollectionsByKey<T>(
   local: readonly T[],
@@ -69,31 +103,26 @@ export function mergeCollectionsByKey<T>(
   storeName: SyncStoreName,
   tombstones: SyncTombstoneMap = {},
 ): T[] {
-  const byKey = new Map<string, T>();
+  const byKey = new Map<string, { item: T; updatedAt: number }>();
 
   const consider = (item: T) => {
     const key = getKey(item);
     if (!key) return;
-    const updatedAt = getUpdatedAt(item) || 0;
+    const updatedAt = editTimestamp(getUpdatedAt(item));
     const deletedAt = tombstones[makeTombstoneKey(storeName, key)] ?? 0;
     if (deletedAt > 0 && deletedAt >= updatedAt) {
       return;
     }
     const existing = byKey.get(key);
-    if (!existing) {
-      byKey.set(key, item);
-      return;
-    }
-    const existingTs = getUpdatedAt(existing) || 0;
-    if (updatedAt >= existingTs) {
-      byKey.set(key, item);
+    if (!existing || isNewer(item, existing.item, updatedAt, existing.updatedAt)) {
+      byKey.set(key, { item, updatedAt });
     }
   };
 
-  for (const r of remote) consider(r);
   for (const l of local) consider(l);
+  for (const r of remote) consider(r);
 
-  return Array.from(byKey.values());
+  return Array.from(byKey.values(), ({ item }) => item);
 }
 
 /**
@@ -104,74 +133,86 @@ export function mergeBackupPayloads(
   remote: SyncBackupPayload | null | undefined,
   tombstones: SyncTombstoneMap = {},
 ): SyncBackupPayload {
-  const safeRemote = remote || {};
+  const safeRemote = remote ?? {};
+  const mergedTombstones = combineTombstones(local.tombstones, safeRemote.tombstones, tombstones);
+  let settings = local.settings ?? safeRemote.settings;
+  if (local.settings && safeRemote.settings && isNewer(
+    safeRemote.settings,
+    local.settings,
+    editTimestamp(safeRemote.settings.updatedAt),
+    editTimestamp(local.settings.updatedAt),
+  )) {
+    settings = safeRemote.settings;
+  }
+
   return {
     programs: mergeCollectionsByKey(
       local.programs || [],
       safeRemote.programs || [],
       (p) => p.id,
-      (p) => p.updatedAt || p.createdAt || 0,
+      (p) => editTimestamp(p.updatedAt, p.createdAt),
       'programs',
-      tombstones,
+      mergedTombstones,
     ),
     sessions: mergeCollectionsByKey(
       local.sessions || [],
       safeRemote.sessions || [],
       (s) => s.id,
-      (s) => s.date || 0,
+      (s) => editTimestamp(s.updatedAt, s.date),
       'sessions',
-      tombstones,
+      mergedTombstones,
     ),
     goals: mergeCollectionsByKey(
       local.goals || [],
       safeRemote.goals || [],
       (g) => g.id,
-      (g) => g.createdAt || 0,
+      (g) => editTimestamp(g.updatedAt, g.createdAt),
       'goals',
-      tombstones,
+      mergedTombstones,
     ),
     measurements: mergeCollectionsByKey(
       local.measurements || [],
       safeRemote.measurements || [],
       (m) => m.id,
-      (m) => m.date || 0,
+      (m) => editTimestamp(m.updatedAt, m.date),
       'measurements',
-      tombstones,
+      mergedTombstones,
     ),
     customExercises: mergeCollectionsByKey(
       local.customExercises || [],
       safeRemote.customExercises || [],
       (c) => c.id,
-      (c) => c.createdAt || 0,
+      (c) => editTimestamp(c.updatedAt, c.createdAt),
       'customExercises',
-      tombstones,
+      mergedTombstones,
     ),
     readinessCheckins: mergeCollectionsByKey(
       local.readinessCheckins || [],
       safeRemote.readinessCheckins || [],
       (r) => r.id,
-      (r) => r.date || 0,
+      (r) => editTimestamp(r.updatedAt, r.date),
       'readinessCheckins',
-      tombstones,
+      mergedTombstones,
     ),
     dailyFuelLogs: mergeCollectionsByKey(
       local.dailyFuelLogs || [],
       safeRemote.dailyFuelLogs || [],
       (f) => f.dateKey,
-      (f) => f.updatedAt || f.date || 0,
+      (f) => editTimestamp(f.updatedAt, f.date),
       'dailyFuelLogs',
-      tombstones,
+      mergedTombstones,
     ),
     cardioLogs: mergeCollectionsByKey(
       local.cardioLogs || [],
       safeRemote.cardioLogs || [],
       (c) => c.id,
-      (c) => c.date || 0,
+      (c) => editTimestamp(c.updatedAt, c.date),
       'cardioLogs',
-      tombstones,
+      mergedTombstones,
     ),
-    settings: local.settings || safeRemote.settings,
+    settings,
     analytics: local.analytics || safeRemote.analytics,
+    tombstones: mergedTombstones,
     lastSync: new Date().toISOString(),
   };
 }
