@@ -26,6 +26,8 @@ export default defineConfig(({mode}) => {
           cacheId: `dragotracker-v${appVersion}`,
           cleanupOutdatedCaches: true,
           clientsClaim: true,
+          importScripts: ['notification-click.js'],
+          globIgnores: ['notification-click.js'],
           skipWaiting: true,
           runtimeCaching: [
             {

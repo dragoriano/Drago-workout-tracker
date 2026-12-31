@@ -1,6 +1,6 @@
 import { memo, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { useAppStore } from '../../../store/useAppStore';
-import { cancelBackgroundRestAlert, scheduleBackgroundRestAlert } from '../../../utils/nativeHardware';
+import { cancelBackgroundRestAlert, finishBackgroundRestAlert, scheduleBackgroundRestAlert } from '../../../utils/nativeHardware';
 import { playCountdownTick, playRestFinishChime, triggerHaptic } from '../../../utils/workoutAudio';
 import { RestTimerOverlay } from './RestTimerOverlay';
 
@@ -90,6 +90,7 @@ export const SessionRestTimer = memo(function SessionRestTimer({ ref }: { ref: R
         clearInterval(interval);
         playRestFinishChime(Boolean(currentSettings?.soundEnabled));
         triggerHaptic('rest_done', Boolean(currentSettings?.vibrateOnComplete));
+        void finishBackgroundRestAlert();
         lastSpokenSecondRef.current = null;
         lastTickedSecondRef.current = null;
         setRestEndTime(null);

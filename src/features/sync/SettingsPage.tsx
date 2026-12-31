@@ -4,12 +4,7 @@ import {
   TrendingDown, Download, RefreshCw, Trash2, ChevronRight, X, QrCode, Upload, Camera, ScanLine, Volume2, ShieldAlert, Activity,
   CloudUpload, CloudDownload, Mic, Calculator, Gauge, FileSpreadsheet, Smartphone, Video, SlidersHorizontal, CheckCircle2, Pencil, Plus, Check
 } from 'lucide-react';
-import {
-  cancelWorkoutReminder,
-  requestRestNotificationPermission,
-  scheduleWorkoutReminder,
-} from '../../utils/nativeHardware';
-import { getNextReminderTimestamp } from '../../utils/weeklySchedule';
+import { requestRestNotificationPermission } from '../../utils/nativeHardware';
 import { PremiumIcon, FilledIcon } from '../../components/ui/PremiumIcon';
 import { QRCodeSVG } from 'qrcode.react';
 import { useNavigate } from 'react-router-dom';
@@ -737,14 +732,12 @@ export function SettingsPage() {
                     <PremiumIcon icon={BellRing} color="emerald" variant="soft" size="sm" />
                     <div>
                       <h3 className="font-bold text-content">Workout Reminders</h3>
-                      <p className="text-xs text-muted">Notify on scheduled training days</p>
+                      <p className="text-xs text-muted">Notify on training days while the app is open or in the background</p>
                     </div>
                   </div>
                   <Switch
                     checked={!!settings.workoutReminderEnabled}
                     onChange={async (c) => {
-                      const activeProg =
-                        programs.find((p) => p.status === 'active') || programs[0] || null;
                       if (c) {
                         const granted = await requestRestNotificationPermission();
                         if (!granted) {
@@ -752,22 +745,7 @@ export function SettingsPage() {
                           await updateSetting('workoutReminderEnabled', false);
                           return;
                         }
-                        const ts = getNextReminderTimestamp(
-                          settings.workoutReminderTime || '18:00',
-                          activeProg,
-                        );
-                        if (ts) {
-                          await scheduleWorkoutReminder(
-                            ts,
-                            'Time to Train',
-                            activeProg
-                              ? `${activeProg.name} session is ready.`
-                              : 'Keep your training streak alive!',
-                          );
-                        }
                         toast.success(`Workout reminders set for ${settings.workoutReminderTime || '18:00'}`);
-                      } else {
-                        await cancelWorkoutReminder();
                       }
                       await updateSetting('workoutReminderEnabled', c);
                     }}
@@ -783,18 +761,6 @@ export function SettingsPage() {
                       onChange={async (e) => {
                         const nextTime = e.target.value || '18:00';
                         await updateSetting('workoutReminderTime', nextTime);
-                        const activeProg =
-                          programs.find((p) => p.status === 'active') || programs[0] || null;
-                        const ts = getNextReminderTimestamp(nextTime, activeProg);
-                        if (ts) {
-                          await scheduleWorkoutReminder(
-                            ts,
-                            'Time to Train',
-                            activeProg
-                              ? `${activeProg.name} session is ready.`
-                              : 'Keep your training streak alive!',
-                          );
-                        }
                       }}
                       className="rounded-lg border border-content/15 bg-card px-2.5 py-1 font-mono text-xs font-bold text-content outline-none"
                     />

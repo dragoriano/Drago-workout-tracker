@@ -1,6 +1,7 @@
 import { useState, useEffect, lazy, Suspense } from 'react';
 import { Toaster } from 'sonner';
 import { AppRouter } from './app/router';
+import { WorkoutReminder } from './features/workouts/components/WorkoutReminder';
 import { applyThemeColor, applyThemeMode } from './utils/theme';
 import { useAppStore } from './store/useAppStore';
 import { getAccountId, profileStorage } from './storage/accountScope';
@@ -102,6 +103,7 @@ export default function App() {
 
   return (
     <div className="fixed inset-0 overflow-hidden bg-page">
+      <WorkoutReminder />
       {/* Blurred Atmospheric Liquid Mesh Backdrop */}
       <div
         aria-hidden="true"

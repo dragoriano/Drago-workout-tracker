@@ -1,4 +1,4 @@
-# Dragoriano Workout Tracker (`v2.11.0`)
+# Dragoriano Workout Tracker (`v2.11.1`)
 
 Offline-first gym workout tracker built with React 19, TypeScript, Vite 6, Tailwind CSS v4, Three.js, Framer Motion, Zustand, and IndexedDB v10 (`idb`), with optional Supabase cloud backup and installation as a PWA.
 
@@ -36,7 +36,7 @@ Offline-first gym workout tracker built with React 19, TypeScript, Vite 6, Tailw
 
 - **Real-Time Camera Form Coach & Post-Exercise Review (`v2.3.0`)**: On-device **MediaPipe Pose Landmarker** (`@mediapipe/tasks-vision`, lazy-loaded & cached offline via Workbox) analyzing **Weighted Dips, Squat, Bench/Push-Up, Deadlift/RDL, OHP, Pull-Up/Row, Curl/Extension, Lateral Raise**, plus a generic rep/tempo tracker. Features live color-coded skeleton & bar-path overlays, hands-free voice cues, compressed local video + skeleton slow-motion replay (`0.25× / 0.5× / 1×`, auto-pruned to the latest 15 local clips), tap-to-seek rep timelines, velocity-loss RPE estimation, and post-workout review strips.
 
-- **Device Features**: Active-workout Screen Wake Lock (**Keep Screen Awake**), rest timer **Web Notifications**, vibration, and Web Audio cues where the browser supports them.
+- **Device Features**: Active-workout Screen Wake Lock (**Keep Screen Awake**), rest timer and workout reminder **notifications** while the app is open or in the background, vibration, and Web Audio cues where the browser supports them.
 - **Daily Readiness Check-In & Auto-Regulated Coaching**: 5-second Home readiness check-in (Sleep, Energy, Freshness, Calmness → `0–100` score + 7-day average) paired with 1-tap **Auto-Tune Sets** inside active sessions to scale working loads (`+2.5%` on peak days, `-5%/-10%` & set trimming on fatigue days).
 - **Body Composition, Progress Photos & Daily Fuel Targets**: U.S. Navy tape **Body Fat %**, **Lean Mass**, and normalized **FFMI** calculator, client-compressed Front/Side/Back **Progress Photo Timeline** with an interactive **Before/After slider** in IndexedDB, and Home **Daily Fuel Targets** (kcal, protein, carbs, fats) synced to body weight & active Mesocycle focus.
 - **Plateau Detector, Strength ETAs & GitHub Pages PWA**: Automatic **Plateau Watch** flagging stalled lifts (`3+` flat sessions with rep-range/deload/swap fixes), linear-regression **Strength Goal & Tier ETAs**, plus automated live PWA deployment via GitHub Pages.
