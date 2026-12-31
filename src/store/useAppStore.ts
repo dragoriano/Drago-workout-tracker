@@ -14,7 +14,7 @@ import {
   WorkoutSession,
 } from '../types';
 import { applyThemeColor, applyThemeMode } from '../utils/theme';
-import { stampLocalEdit } from '../utils/editTimestamp';
+import { getEditTimestamp, stampLocalEdit } from '../utils/editTimestamp';
 import { reconcileAutoGoals } from '../utils/goalsSync';
 import { createDefaultGyms, syncSettingsWithGyms } from '../utils/gymInventory';
 import { DEFAULT_PLATES, type WeightUnit } from '../utils/strength';
@@ -224,7 +224,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   saveProgram: async (program) => {
     const previous = get().programs.find((p) => p.id === program.id);
     const tagged = { ...program, weightUnit: program.weightUnit ?? displayUnit(get()) };
-    const saved = await db.saveProgram(stampLocalEdit(tagged, previous?.updatedAt));
+    const saved = await db.saveProgram(stampLocalEdit(tagged, getEditTimestamp(previous)));
     set((s) => ({ programs: upsertProgram(s.programs, programInUnit(saved, displayUnit(s))) }));
   },
   deleteProgram: async (id) => {
@@ -240,7 +240,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   saveSession: async (session) => {
     const previous = get().sessions.find((s) => s.id === session.id);
     const tagged = { ...session, weightUnit: session.weightUnit ?? displayUnit(get()) };
-    const saved = await db.saveSession(stampLocalEdit(tagged, previous?.updatedAt));
+    const saved = await db.saveSession(stampLocalEdit(tagged, getEditTimestamp(previous)));
     set((s) => ({ sessions: upsertSession(s.sessions, sessionInUnit(saved, displayUnit(s))) }));
     await get().syncAutoGoals();
   },
@@ -250,8 +250,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     const previousProgram = program && current.programs.find((p) => p.id === program.id);
     const unit = displayUnit(current);
     const saved = await db.finishWorkout(
-      stampLocalEdit({ ...session, weightUnit: unit }, previousSession?.updatedAt),
-      program ? stampLocalEdit({ ...program, weightUnit: unit }, previousProgram?.updatedAt) : undefined,
+      stampLocalEdit({ ...session, weightUnit: unit }, getEditTimestamp(previousSession)),
+      program ? stampLocalEdit({ ...program, weightUnit: unit }, getEditTimestamp(previousProgram)) : undefined,
       reviewIds,
     );
     set((s) => ({
@@ -304,7 +304,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
   saveGoal: async (goal) => {
     const previous = get().goals.find((g) => g.id === goal.id);
-    const record = stampLocalEdit(goal, previous?.updatedAt);
+    const record = stampLocalEdit(goal, getEditTimestamp(previous));
     await db.saveGoal(record);
     set((s) => {
       const saved = goalInUnit(record, displayUnit(s));
@@ -354,7 +354,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
   saveMeasurement: async (measurement) => {
     const previous = get().measurements.find((m) => m.id === measurement.id);
-    const record = stampLocalEdit(measurement, previous?.updatedAt);
+    const record = stampLocalEdit(measurement, getEditTimestamp(previous));
     await db.saveMeasurement(record);
     set((s) => {
       const saved = measurementInUnit(record, displayUnit(s));
@@ -376,7 +376,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
   saveCustomExercise: async (exercise) => {
     const previous = get().customExercises.find((c) => c.id === exercise.id);
-    const saved = stampLocalEdit(exercise, previous?.updatedAt);
+    const saved = stampLocalEdit(exercise, getEditTimestamp(previous));
     await db.saveCustomExercise(saved);
     set((s) => ({
       customExercises: s.customExercises.some((c) => c.id === saved.id)
@@ -392,7 +392,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   // ── Readiness & Progress Photos ──────────────────────────────────
   saveReadinessCheckin: async (checkin) => {
     const previous = get().readinessCheckins.find((r) => r.id === checkin.id);
-    const saved = stampLocalEdit(checkin, previous?.updatedAt);
+    const saved = stampLocalEdit(checkin, getEditTimestamp(previous));
     await db.saveReadinessCheckin(saved);
     set((s) => ({
       readinessCheckins: s.readinessCheckins.some((r) => r.id === saved.id)
@@ -438,14 +438,17 @@ export const useAppStore = create<AppState>((set, get) => ({
   // ── Fuel & Cardio ────────────────────────────────────────────────
   saveDailyFuelLog: async (log) => {
     const previous = get().dailyFuelLogs.find((f) => f.dateKey === log.dateKey);
-    const updated = stampLocalEdit(log, previous?.updatedAt);
+    const updated = stampLocalEdit(log, getEditTimestamp(previous));
     set((s) => ({
       dailyFuelLogs: s.dailyFuelLogs.some((f) => f.dateKey === updated.dateKey)
         ? s.dailyFuelLogs.map((f) => (f.dateKey === updated.dateKey ? updated : f))
         : [updated, ...s.dailyFuelLogs].sort((a, b) => b.date - a.date),
     }));
     try {
-      await db.saveDailyFuelLog(updated);
+      const saved = await db.saveDailyFuelLog(updated);
+      if (saved !== updated) {
+        set((state) => ({ dailyFuelLogs: state.dailyFuelLogs.map((log) => log === updated ? saved : log) }));
+      }
     } catch (error) {
       const persistedLogs = await db.getDailyFuelLogs().catch(() => undefined);
       const persisted = persistedLogs ? persistedLogs.find((f) => f.dateKey === updated.dateKey) : previous;
@@ -461,7 +464,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
   saveCardioLog: async (log) => {
     const previous = get().cardioLogs.find((c) => c.id === log.id);
-    const saved = stampLocalEdit(log, previous?.updatedAt);
+    const saved = stampLocalEdit(log, getEditTimestamp(previous));
     await db.saveCardioLog(saved);
     set((s) => ({
       cardioLogs: s.cardioLogs.some((c) => c.id === saved.id)

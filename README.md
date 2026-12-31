@@ -1,8 +1,10 @@
-# Dragoriano Workout Tracker (`v2.12.0`)
+# Dragoriano Workout Tracker (`v2.12.1`)
 
 Offline-first gym workout tracker built with React 19, TypeScript, Vite 6, Tailwind CSS v4, Three.js, Framer Motion, Zustand, and IndexedDB v10 (`idb`), with optional Supabase cloud backup and installation as a PWA.
 
 ## Features
+
+- **Floating rest timer (`v2.12.1`)** — During a rest, tap **Float timer over other apps** in a browser with video picture-in-picture. The window shows the countdown and next set, and stays available between rests. Use **Close floating timer** to dismiss it.
 
 - **Workout performance (`v2.11.0`)** — Home and active workouts start without loading the photo and video libraries. Summaries fetch reviews for the selected session. The rest timer updates independently of the workout form.
 

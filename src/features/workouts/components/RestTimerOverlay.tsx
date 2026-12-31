@@ -4,11 +4,13 @@ import { FastForward, Maximize2, Minimize2, Pause, PictureInPicture2, Play, Volu
 import { Button } from '../../../components/ui/Button';
 import { Progress } from '../../../components/ui/Progress';
 import { cn } from '../../../utils/cn';
+import type { FloatingTimerStatus } from '../../../utils/floatingTimer';
 
 interface RestTimerOverlayProps {
   restTimer: number | null;
   initialRestTimer: number | null;
   subtitle?: string;
+  nextUp?: string;
   isPaused: boolean;
   soundEnabled: boolean;
   onTogglePause: () => void;
@@ -19,6 +21,7 @@ interface RestTimerOverlayProps {
   onSkip: () => void;
   /** Missing when the browser cannot float a window. */
   onFloat?: () => void;
+  floatStatus: FloatingTimerStatus;
 }
 
 const OVERLAY_PRESETS = [60, 90, 120, 180] as const;
@@ -27,6 +30,7 @@ export function RestTimerOverlay({
   restTimer,
   initialRestTimer,
   subtitle,
+  nextUp,
   isPaused,
   soundEnabled,
   onTogglePause,
@@ -36,6 +40,7 @@ export function RestTimerOverlay({
   onSelectPreset,
   onSkip,
   onFloat,
+  floatStatus,
 }: RestTimerOverlayProps) {
   const [isMinimized, setIsMinimized] = useState(false);
   const isVisible = restTimer !== null && (restTimer > 0 || isPaused);
@@ -64,6 +69,9 @@ export function RestTimerOverlay({
 
   const minutes = Math.floor(remaining / 60);
   const seconds = (remaining % 60).toString().padStart(2, '0');
+  const floatLabel = floatStatus === 'open' ? 'Close floating timer'
+    : floatStatus === 'opening' ? 'Opening floating timer…'
+      : 'Float timer over other apps';
 
   return (
     <AnimatePresence>
@@ -90,10 +98,10 @@ export function RestTimerOverlay({
                 className={cn(
                   'shrink-0 rounded-full px-2.5 py-1 font-mono text-xs font-black tabular-nums',
                   isPaused
-                    ? 'bg-sky-500/20 text-sky-400'
+                    ? 'bg-sky-500/20 text-sky-700 dark:text-sky-300'
                     : isFinalTen
-                      ? 'bg-amber-500/20 text-amber-400'
-                      : 'bg-primary-500/20 text-primary-400',
+                      ? 'bg-amber-500/20 text-amber-800 dark:text-amber-300'
+                      : 'bg-primary-500/20 text-primary-700 dark:text-primary-400',
                 )}
               >
                 {minutes}:{seconds}
@@ -184,10 +192,10 @@ export function RestTimerOverlay({
                   className={cn(
                     'absolute font-mono text-xs font-extrabold tabular-nums',
                     isPaused
-                      ? 'text-sky-400'
+                      ? 'text-sky-700 dark:text-sky-300'
                       : isFinalTen
-                        ? 'text-amber-400'
-                        : 'text-primary-400',
+                        ? 'text-amber-800 dark:text-amber-300'
+                        : 'text-primary-700 dark:text-primary-400',
                   )}
                 >
                   {minutes}:{seconds}
@@ -200,11 +208,11 @@ export function RestTimerOverlay({
                     Rest Timer
                   </p>
                   {isPaused ? (
-                    <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-sky-400">
+                    <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-sky-700 dark:text-sky-300">
                       Paused
                     </span>
                   ) : remaining <= 5 ? (
-                    <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-amber-400">
+                    <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-amber-800 dark:text-amber-300">
                       Final Countdown
                     </span>
                   ) : null}
@@ -235,7 +243,7 @@ export function RestTimerOverlay({
                 title={isPaused ? 'Resume' : 'Pause'}
                 className={cn(
                   'liquid-btn-glass flex h-10 w-10 items-center justify-center rounded-xl transition-colors cursor-pointer',
-                  isPaused ? 'border-sky-500/40 bg-sky-500/15 text-sky-400' : 'text-content',
+                  isPaused ? 'border-sky-500/40 bg-sky-500/15 text-sky-700 dark:text-sky-300' : 'text-content',
                 )}
               >
                 {isPaused ? <Play size={17} /> : <Pause size={17} />}
@@ -251,6 +259,8 @@ export function RestTimerOverlay({
               </button>
             </div>
           </div>
+
+          {nextUp && <p className="mt-2 line-clamp-2 break-words text-xs font-medium text-content">{nextUp}</p>}
 
           {/* Controls + Quick Presets */}
           <div className="mt-2.5 flex items-center justify-between gap-2 flex-wrap">
@@ -306,9 +316,9 @@ export function RestTimerOverlay({
           </div>
 
           {onFloat && (
-            <Button type="button" variant="secondary" size="xs" onClick={onFloat} className="mt-2.5 h-9 w-full">
+            <Button type="button" variant="secondary" size="xs" onClick={onFloat} disabled={floatStatus === 'opening'} className="mt-2.5 h-9 w-full">
               <PictureInPicture2 size={14} />
-              <span>Float timer over other apps</span>
+              <span>{floatLabel}</span>
             </Button>
           )}
 

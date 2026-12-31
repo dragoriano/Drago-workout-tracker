@@ -1,4 +1,4 @@
-import { stampLocalEdit } from '../utils/editTimestamp';
+import { getEditTimestamp, stampLocalEdit } from '../utils/editTimestamp';
 import type { LocalBackupData } from '../utils/localBackup';
 import { makeTombstoneKey, type SyncStoreName } from '../utils/syncMerge';
 import {
@@ -57,7 +57,8 @@ export async function importRecords(data: Partial<LocalBackupData>): Promise<voi
         const existing = await store.get(key);
         const deletedAt = tombstones?.[makeTombstoneKey(name, key)] ?? 0;
         // A confirmed restore can bring back a deleted workout. Keep unrelated deletion markers.
-        await store.put(stampLocalEdit(record, Math.max(existing?.updatedAt ?? 0, deletedAt)));
+        const previous = Math.max(getEditTimestamp(existing), getEditTimestamp(record), deletedAt);
+        await store.put(stampLocalEdit(record, previous));
       }
     }
     const id = (row: { id: string }) => row.id;

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { loadEnv } from 'vite';
+import { verifyDeviceSync } from './device-sync.mjs';
 
 const PORT = Number(process.env.E2E_PORT || 4210);
 const CDP_PORT = Number(process.env.E2E_CDP_PORT || 9240);
@@ -800,12 +801,137 @@ try {
   await waitForUI("document.body.textContent.includes('Progress Photos (1)')", 'restored Analytics photo');
   await assertNoOverflow('Analytics with restored media');
 
+  // 12. Exercise the floating timer on fresh mobile workouts in both themes and UI modes.
+  const beginnerMode = `[...document.querySelectorAll('button[aria-pressed]')].find(b => b.textContent.includes('Beginner UI'))`;
+  const timerExercise = {
+    ...draft.exercises[0],
+    name: 'Bench Press',
+    sets: [draftSets[0], draftSets[1], { ...draftSets[1], id: 'timer-set-3' }],
+  };
+  const timerDraft = JSON.stringify({ ...draft, workoutName: 'Floating Timer Smoke Test', exercises: [timerExercise] });
+  const floatControl = button('Float timer over other apps');
+  const closeFloatControl = button('Close floating timer');
+  const timerProbe = `(() => {
+    const test = window.floatingTimerTest = { now: Date.now(), video: null };
+    Date.now = () => test.now;
+    const frames = new WeakMap();
+    const canvases = new WeakMap();
+    const fillRect = CanvasRenderingContext2D.prototype.fillRect;
+    const fillText = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillRect = function (...args) {
+      const [x, y, width, height] = args;
+      if (x === 0 && y === 0 && width === this.canvas.width && height === this.canvas.height) {
+        frames.set(this.canvas, []);
+      }
+      return fillRect.apply(this, args);
+    };
+    CanvasRenderingContext2D.prototype.fillText = function (value, ...args) {
+      frames.get(this.canvas)?.push(value);
+      return fillText.call(this, value, ...args);
+    };
+    const captureStream = HTMLCanvasElement.prototype.captureStream;
+    HTMLCanvasElement.prototype.captureStream = function (...args) {
+      const stream = captureStream.apply(this, args);
+      canvases.set(stream, this);
+      return stream;
+    };
+    Object.defineProperty(test, 'frame', { get: () => frames.get(canvases.get(test.video?.srcObject)) });
+    // Headless Chrome may not expose the system PiP window. Keep native canvas capture and video playback.
+    Object.defineProperties(document, {
+      pictureInPictureEnabled: { value: true },
+      pictureInPictureElement: { get: () => test.video },
+    });
+    HTMLVideoElement.prototype.requestPictureInPicture = async function () {
+      if (!canvases.has(this.srcObject) || this.paused) throw new Error('PiP requires a playing canvas video');
+      test.video = this;
+      test.track = this.srcObject.getVideoTracks()[0];
+      this.dispatchEvent(new Event('enterpictureinpicture'));
+      return new EventTarget();
+    };
+    document.exitPictureInPicture = async () => {
+      const video = test.video;
+      test.video = null;
+      video?.dispatchEvent(new Event('leavepictureinpicture'));
+    };
+  })()`;
+
+  for (const [theme, mode, modeControl] of [
+    ['light', 'Beginner', beginnerMode], ['dark', 'Beginner', beginnerMode],
+    ['light', 'Pro', proMode], ['dark', 'Pro', proMode],
+  ]) {
+    const layout = `${mode} ${theme}`;
+    await navigateAndWait('/settings');
+    await setTheme(theme);
+    if (await client.eval(`${modeControl}?.getAttribute('aria-pressed') !== 'true'`)) {
+      await clickWhenReady(modeControl, `switch to ${mode} UI`);
+      await waitForUI(`${modeControl}?.getAttribute('aria-pressed') === 'true'`, `${mode} UI selected`);
+    }
+    await client.eval(`localStorage.setItem(${JSON.stringify(draftKey)}, ${JSON.stringify(timerDraft)})`);
+    await navigateAndWait('/quick-workout');
+    await waitForUI(`Boolean(${button('Floating Timer Smoke Test')}) && document.body.innerText.includes('1/3 sets')`,
+      `floating timer draft in ${layout}`);
+    assertTrue(await client.eval(`document.documentElement.classList.contains('dark') === ${theme === 'dark'}`),
+      `Workout preserves the ${theme} theme`);
+    await client.eval(timerProbe);
+
+    const test = 'window.floatingTimerTest';
+    const frameMatches = (heading, time, set) => `(() => {
+      const frame = ${test}.frame;
+      return frame?.[0] === ${JSON.stringify(heading)} && frame[1] === ${JSON.stringify(time)} &&
+        frame[2] === 'Next: Bench Press' && frame[3] === 'Set ${set} of 3';
+    })()`;
+    const waitForFrame = (heading, time, set) => waitForUI(frameMatches(heading, time, set),
+      `floating timer ${heading} ${time} for set ${set} in ${layout}`);
+    const advanceTimer = ms => client.eval(`${test}.now += ${ms}`);
+    await clickWhenReady(byLabel('Start Rest Timer'), `start a rest in ${layout}`);
+    await clickWhenReady(floatControl, `float the rest timer in ${layout}`);
+    await waitForFrame('REST', '1:30', 2);
+    await waitForUI(`Boolean(${closeFloatControl})`, `floating window close control in ${layout}`);
+    await assertNoOverflow(`floating timer ${layout}`);
+    await client.capture(`05_floating_timer_${mode.toLowerCase()}_${theme}`);
+    await clickWhenReady(byLabel('Pause rest timer'), `pause floating timer in ${layout}`);
+    await waitForFrame('PAUSED', '1:30', 2);
+    await advanceTimer(2_000);
+    assertTrue(await client.eval(`new Promise(resolve => setTimeout(() => resolve(${frameMatches('PAUSED', '1:30', 2)}), 400))`),
+      `Advancing the clock leaves the floating countdown paused in ${layout}`);
+    await clickWhenReady(button('+15s'), `extend paused floating timer in ${layout}`);
+    await waitForFrame('PAUSED', '1:45', 2);
+    await clickWhenReady(button('-15s'), `shorten paused floating timer in ${layout}`);
+    await waitForFrame('PAUSED', '1:30', 2);
+    await clickWhenReady(byLabel('Resume rest timer'), `resume floating timer in ${layout}`);
+    await waitForFrame('REST', '1:30', 2);
+
+    // A second Chrome tab gives the workout a real hidden visibility state. The controlled clock
+    // crosses the deadline without relying on Chrome's background timer cadence for exact values.
+    const { targetId: backgroundTab } = await client.send('Target.createTarget', { url: 'about:blank' });
+    try {
+      await client.send('Target.activateTarget', { targetId: backgroundTab });
+      await waitForUI('document.hidden', `workout tab backgrounded in ${layout}`);
+      await advanceTimer(88_000);
+      await waitForFrame('REST', '0:02', 2);
+      await advanceTimer(2_000);
+      await waitForFrame('REST COMPLETE', 'GO', 2);
+      assertTrue(await client.eval('document.hidden'), `Floating timer completed while hidden in ${layout}`);
+    } finally {
+      await client.send('Target.closeTarget', { targetId: backgroundTab });
+      await client.send('Page.bringToFront');
+    }
+    await waitForUI(`!document.hidden && !${byLabel('Skip rest timer')}`, `return after background rest in ${layout}`);
+
+    await clickWhenReady(byLabel('Complete set 2'), `complete set two in ${layout}`);
+    await waitForFrame('REST', '1:30', 3);
+    await clickWhenReady(closeFloatControl, `close floating window in ${layout}`);
+    await waitForUI(`${test}.video === null && ${test}.track.readyState === 'ended' && Boolean(${floatControl})`,
+      `floating timer released the stream in ${layout}`);
+  }
+
   const consoleErrors = client.events.filter(
     (e) => e.method === 'Runtime.consoleAPICalled' && e.params?.type === 'error',
   );
   const pageErrors = client.events.filter((e) => e.method === 'Runtime.exceptionThrown');
   assertTrue(consoleErrors.length === 0, `Console errors detected: ${JSON.stringify(consoleErrors.map((e) => e.params?.args?.map((a) => a.value ?? a.description)))}`);
   assertTrue(pageErrors.length === 0, `Uncaught page errors detected: ${pageErrors.length}`);
+  await verifyDeviceSync(client);
 
   console.log(
     JSON.stringify(
@@ -820,6 +946,8 @@ try {
         gymInventoryAndUnitsOk: true,
         backupIntegrityOk: true,
         restTimerAndHistoryEditorOk: true,
+        floatingTimerOk: true,
+        deviceSyncOk: true,
         scopedMediaReadsOk: true,
         consoleErrorCount: consoleErrors.length,
         pageErrorCount: pageErrors.length,

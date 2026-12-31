@@ -2,7 +2,7 @@ import { memo, useEffect, useImperativeHandle, useRef, useState, type Ref } from
 import { toast } from 'sonner';
 import { useAppStore } from '../../../store/useAppStore';
 import { cancelBackgroundRestAlert, finishBackgroundRestAlert, scheduleBackgroundRestAlert } from '../../../utils/nativeHardware';
-import { canFloatTimer, closeFloatingTimer, openFloatingTimer, updateFloatingTimer } from '../../../utils/floatingTimer';
+import { canFloatTimer, closeFloatingTimer, openFloatingTimer, remainingRestSeconds, updateFloatingTimer, type FloatingTimerStatus } from '../../../utils/floatingTimer';
 import { playCountdownTick, playRestFinishChime, triggerHaptic } from '../../../utils/workoutAudio';
 import { RestTimerOverlay } from './RestTimerOverlay';
 
@@ -17,8 +17,9 @@ export const SessionRestTimer = memo(function SessionRestTimer({ ref }: { ref: R
   const [restSubtitle, setRestSubtitle] = useState<string>('Recovery');
   const [nextUp, setNextUp] = useState<string | undefined>();
   const [restEndTime, setRestEndTime] = useState<number | null>(null);
-  const [isRestPaused, setIsRestPaused] = useState(false);
-  const [pausedRestRemaining, setPausedRestRemaining] = useState<number | null>(null);
+  const [pausedRestRemainingMs, setPausedRestRemainingMs] = useState<number | null>(null);
+  const [floatStatus, setFloatStatus] = useState<FloatingTimerStatus>('closed');
+  const isRestPaused = pausedRestRemainingMs !== null;
   const lastSpokenSecondRef = useRef<number | null>(null);
   const lastTickedSecondRef = useRef<number | null>(null);
 
@@ -40,48 +41,66 @@ export const SessionRestTimer = memo(function SessionRestTimer({ ref }: { ref: R
 
   // The window stays open between rests, so one tap covers the whole workout.
   useEffect(() => {
-    updateFloatingTimer({ endTimeMs: restEndTime, pausedSeconds: isRestPaused ? pausedRestRemaining : null, nextUp });
-  }, [restEndTime, isRestPaused, pausedRestRemaining, nextUp]);
+    updateFloatingTimer({
+      endTimeMs: restEndTime,
+      pausedSeconds: pausedRestRemainingMs === null ? null : remainingRestSeconds(pausedRestRemainingMs),
+      nextUp,
+    });
+  }, [restEndTime, pausedRestRemainingMs, nextUp]);
   useEffect(() => closeFloatingTimer, []);
 
   const handleFloat = () => {
-    openFloatingTimer().catch((error: unknown) => {
+    if (floatStatus === 'open') {
+      closeFloatingTimer();
+      return;
+    }
+    openFloatingTimer(setFloatStatus).catch((error: unknown) => {
       toast.error(`The floating timer could not open: ${error instanceof Error ? error.message : String(error)}`);
     });
   };
 
   const startRestTimer = (seconds: number, label = 'Recovery', next?: string) => {
-    if (seconds <= 0) return;
+    if (!Number.isFinite(seconds) || seconds <= 0) return;
     const end = Date.now() + seconds * 1000;
     lastSpokenSecondRef.current = null;
     lastTickedSecondRef.current = null;
-    setIsRestPaused(false);
-    setPausedRestRemaining(null);
+    setPausedRestRemainingMs(null);
     setRestSubtitle(label);
     setNextUp(next);
     setInitialRestTimer(seconds);
     setRestEndTime(end);
-    setRestTimer(seconds);
+    setRestTimer(remainingRestSeconds(seconds * 1000));
   };
 
   const handleToggleRestPause = () => {
-    if (isRestPaused) {
-      const resumeSec = Math.max(1, pausedRestRemaining ?? restTimer ?? 1);
-      lastSpokenSecondRef.current = null;
-      lastTickedSecondRef.current = null;
-      setRestEndTime(Date.now() + resumeSec * 1000);
-      setPausedRestRemaining(null);
-      setIsRestPaused(false);
-    } else {
-      const remaining =
-        restEndTime !== null
-          ? Math.max(1, Math.ceil((restEndTime - Date.now()) / 1000))
-          : Math.max(1, restTimer ?? 1);
-      setRestEndTime(null);
-      setPausedRestRemaining(remaining);
-      setRestTimer(remaining);
-      setIsRestPaused(true);
+    const now = Date.now();
+    if (pausedRestRemainingMs !== null) {
+      setRestEndTime(now + pausedRestRemainingMs);
+      setPausedRestRemainingMs(null);
+      return;
     }
+    if (restEndTime === null || restEndTime <= now) return;
+    const remainingMs = restEndTime - now;
+    setRestEndTime(null);
+    setPausedRestRemainingMs(remainingMs);
+    setRestTimer(remainingRestSeconds(remainingMs));
+  };
+
+  const adjustRest = (seconds: -15 | 15) => {
+    const now = Date.now();
+    const remainingMs = pausedRestRemainingMs ?? (restEndTime === null ? 0 : restEndTime - now);
+    if (remainingMs <= 0) return;
+    const nextRemainingMs = Math.max(Math.min(remainingMs, 1000), remainingMs + seconds * 1000);
+    if (nextRemainingMs === remainingMs) return;
+    lastSpokenSecondRef.current = null;
+    lastTickedSecondRef.current = null;
+    if (isRestPaused) {
+      setPausedRestRemainingMs(nextRemainingMs);
+    } else {
+      setRestEndTime(now + nextRemainingMs);
+    }
+    setRestTimer(remainingRestSeconds(nextRemainingMs));
+    if (seconds > 0) setInitialRestTimer((prev) => (prev ?? 0) + seconds);
   };
 
   const handleToggleRestSound = () => {
@@ -98,7 +117,7 @@ export const SessionRestTimer = memo(function SessionRestTimer({ ref }: { ref: R
     let completed = false;
     const tick = () => {
       if (completed) return;
-      const remaining = Math.max(0, Math.ceil((restEndTime - Date.now()) / 1000));
+      const remaining = remainingRestSeconds(restEndTime - Date.now());
       const currentSettings = useAppStore.getState().settings;
 
       if (remaining <= 0) {
@@ -112,8 +131,7 @@ export const SessionRestTimer = memo(function SessionRestTimer({ ref }: { ref: R
         setRestEndTime(null);
         setRestTimer(null);
         setInitialRestTimer(null);
-        setIsRestPaused(false);
-        setPausedRestRemaining(null);
+        setPausedRestRemainingMs(null);
         return;
       }
 
@@ -154,43 +172,15 @@ export const SessionRestTimer = memo(function SessionRestTimer({ ref }: { ref: R
       restTimer={restTimer}
       initialRestTimer={initialRestTimer}
       subtitle={restSubtitle}
+      nextUp={nextUp}
       isPaused={isRestPaused}
       soundEnabled={soundEnabled}
       onTogglePause={handleToggleRestPause}
       onToggleSound={handleToggleRestSound}
-      onFloat={canFloatTimer() ? handleFloat : undefined}
-      onSubtract15={() => {
-        if (isRestPaused) {
-          const nextRem = Math.max(1, (pausedRestRemaining ?? restTimer ?? 15) - 15);
-          setPausedRestRemaining(nextRem);
-          setRestTimer(nextRem);
-          return;
-        }
-        if (restEndTime === null) return;
-        const nextEnd = Math.max(Date.now() + 1000, restEndTime - 15000);
-        const nextRemaining = Math.max(1, Math.ceil((nextEnd - Date.now()) / 1000));
-        lastSpokenSecondRef.current = null;
-        lastTickedSecondRef.current = null;
-        setRestEndTime(nextEnd);
-        setRestTimer(nextRemaining);
-      }}
-      onAdd15={() => {
-        if (isRestPaused) {
-          const nextRem = (pausedRestRemaining ?? restTimer ?? 0) + 15;
-          setPausedRestRemaining(nextRem);
-          setRestTimer(nextRem);
-          setInitialRestTimer((prev) => (prev || 0) + 15);
-          return;
-        }
-        const baseEnd = restEndTime ?? Date.now();
-        const nextEnd = baseEnd + 15000;
-        const nextRemaining = Math.max(1, Math.ceil((nextEnd - Date.now()) / 1000));
-        lastSpokenSecondRef.current = null;
-        lastTickedSecondRef.current = null;
-        setRestEndTime(nextEnd);
-        setRestTimer(nextRemaining);
-        setInitialRestTimer((prev) => (prev || 0) + 15);
-      }}
+      floatStatus={floatStatus}
+      onFloat={floatStatus !== 'closed' || canFloatTimer() ? handleFloat : undefined}
+      onSubtract15={() => adjustRest(-15)}
+      onAdd15={() => adjustRest(15)}
       onSelectPreset={(seconds) => startRestTimer(seconds, restSubtitle, nextUp)}
       onSkip={() => {
         lastSpokenSecondRef.current = null;
@@ -198,8 +188,7 @@ export const SessionRestTimer = memo(function SessionRestTimer({ ref }: { ref: R
         setRestEndTime(null);
         setRestTimer(null);
         setInitialRestTimer(null);
-        setIsRestPaused(false);
-        setPausedRestRemaining(null);
+        setPausedRestRemainingMs(null);
       }}
     />
   );

@@ -6,6 +6,7 @@ import {
   mergeCollectionsByKey,
   pruneSyncTombstones,
 } from './syncMerge.ts';
+import { getEditTimestamp, stampLocalEdit } from './editTimestamp';
 import type { AppSettings, Goal, WorkoutProgram, WorkoutSession } from '../types/index.ts';
 
 describe('syncMerge', () => {
@@ -114,6 +115,24 @@ describe('syncMerge', () => {
     const edited = { sessions: [backdatedEdit] };
     assert.deepEqual(mergeBackupPayloads(legacy, edited).sessions, [backdatedEdit]);
     assert.deepEqual(mergeBackupPayloads(edited, legacy).sessions, [backdatedEdit]);
+  });
+
+  it('keeps an edit to a legacy workout when its event date is ahead of the editing device clock', (t) => {
+    t.mock.method(Date, 'now', () => 1_800_000_000_000);
+    const legacy: WorkoutSession = {
+      id: 'legacy-session',
+      programId: 'program',
+      dayId: 'day',
+      date: 1_900_000_000_000,
+      totalVolume: 0,
+      PRs: [],
+      duration: 0,
+      exercisesSnapshot: [],
+    };
+    const edited = stampLocalEdit({ ...legacy, date: Date.now() }, getEditTimestamp(legacy));
+    assert.ok(edited.updatedAt! > legacy.date);
+    assert.deepEqual(mergeBackupPayloads({ sessions: [edited] }, { sessions: [legacy] }).sessions, [edited]);
+    assert.deepEqual(mergeBackupPayloads({ sessions: [legacy] }, { sessions: [edited] }).sessions, [edited]);
   });
 
   it('propagates durable deletions between devices and restores only strictly newer edits', () => {

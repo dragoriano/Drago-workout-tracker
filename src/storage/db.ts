@@ -13,7 +13,7 @@ import {
   WorkoutProgram,
   WorkoutSession,
 } from '../types';
-import { nextEditTimestamp } from '../utils/editTimestamp';
+import { getEditTimestamp, nextEditTimestamp } from '../utils/editTimestamp';
 import {
   makeTombstoneKey,
   mergeBackupPayloads,
@@ -592,8 +592,23 @@ export const db = {
     return list.sort((a, b) => b.date - a.date);
   },
   async saveDailyFuelLog(log: DailyFuelLog) {
-    const db = await initDB();
-    await db.put('dailyFuelLogs', log);
+    const database = await initDB();
+    const tx = database.transaction(['dailyFuelLogs', 'syncMetadata'], 'readwrite');
+    return commitTransaction(tx, async () => {
+      const fuel = tx.objectStore('dailyFuelLogs');
+      const [current, tombstones] = await Promise.all([
+        fuel.get(log.dateKey),
+        tx.objectStore('syncMetadata').get(TOMBSTONES_KEY),
+      ]);
+      // Logging the same date after a deletion must advance even a timestamp received from another device.
+      const deletedAt = tombstones?.[makeTombstoneKey('dailyFuelLogs', log.dateKey)] ?? 0;
+      const previous = Math.max(getEditTimestamp(current), deletedAt);
+      const saved = previous > 0 && getEditTimestamp(log) <= previous
+        ? { ...log, updatedAt: nextEditTimestamp(previous) }
+        : log;
+      await fuel.put(saved);
+      return saved;
+    });
   },
   async deleteDailyFuelLog(dateKey: string) {
     await deleteSyncRecord('dailyFuelLogs', dateKey);
@@ -635,8 +650,7 @@ async function deleteSyncRecord(storeName: SyncStoreName, key: string): Promise<
     const [storedTombstones, record] = await Promise.all([metadata.get(TOMBSTONES_KEY), store.get(key)]);
     const tombstones = storedTombstones ?? {};
     const tombstoneKey = makeTombstoneKey(storeName, key);
-    const legacyTimestamp = record && ('date' in record ? record.date : record.createdAt);
-    const previousTimestamp = Math.max(tombstones[tombstoneKey] ?? 0, record?.updatedAt ?? legacyTimestamp ?? 0);
+    const previousTimestamp = Math.max(tombstones[tombstoneKey] ?? 0, getEditTimestamp(record));
     tombstones[tombstoneKey] = previousTimestamp > requestedAt ? nextEditTimestamp(previousTimestamp) : requestedAt;
     await metadata.put(tombstones, TOMBSTONES_KEY);
     await store.delete(key);

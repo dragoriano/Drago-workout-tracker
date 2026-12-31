@@ -86,3 +86,17 @@ it('never uploads during restore or reports an absent backup as restored', async
   client.read = async () => ({ data: {}, updated_at: null });
   assert.equal(await syncProfile('A', 'A', false, client), true);
 });
+
+it('rejects a restore when the account changes during lookup or local merge', async () => {
+  let account: string | null = 'A';
+  const client = transport();
+  client.account = async () => account;
+  client.read = async () => { account = null; return null; };
+  client.merge = async () => assert.fail('must not merge after sign-out');
+  await assert.rejects(syncProfile('A', 'A', false, client), /account changed/);
+
+  account = 'A';
+  client.read = async () => ({ data: {}, updated_at: null });
+  client.merge = async () => { account = 'B'; return {}; };
+  await assert.rejects(syncProfile('A', 'A', false, client), /account changed/);
+});

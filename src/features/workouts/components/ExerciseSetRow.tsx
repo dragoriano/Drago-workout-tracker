@@ -211,6 +211,8 @@ export const ExerciseSetRow = React.memo(function ExerciseSetRow({
                   : 'border-emerald-500 bg-emerald-500 text-white'
                 : 'border-content/20 bg-transparent',
             )}
+            aria-label={warmup ? 'Complete warm-up set' : `Complete set ${workingOrdinal}`}
+            aria-pressed={set.completed}
             onClick={() => onSetToggle(exerciseId, set.id)}
           >
             {set.completed && <CheckCircle2 size={16} />}
@@ -218,6 +220,7 @@ export const ExerciseSetRow = React.memo(function ExerciseSetRow({
         </div>
         <button
           className="flex h-7 w-7 items-center justify-center text-muted hover:text-red-500"
+          aria-label={warmup ? 'Delete warm-up set' : `Delete set ${workingOrdinal}`}
           onClick={() => onSetDelete(exerciseId, set.id)}
         >
           <Trash2 size={15} />
