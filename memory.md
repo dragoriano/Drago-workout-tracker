@@ -4,7 +4,7 @@ Last reviewed on 2026-12-31. Read [AGENTS.md](AGENTS.md) for working conventions
 
 ## Where to resume
 
-**The 2.11.0 website release is finished:** merged, live and tested with the owner's account. Version 2.11.2 has been live since 2026-12-31. On the owner's Galaxy S24 Ultra, rest alerts are sent on time and reach the notification shade, but they don't pop up over other apps yet. That is a phone setting. Version 2.11.3 on `fix/rest-alert-wording` makes alerts name the next set.
+**The 2.11.0 website release is finished:** merged, live and tested with the owner's account. Version 2.11.3 has been live since 2026-12-31. On the owner's Galaxy S24 Ultra, rest alerts are sent on time and reach the notification shade, but they don't pop up over other apps yet. That is a phone setting. Version 2.11.3 makes alerts name the next set.
 
 **PWA only since 2026-12-31:** the owner dropped the Android app. Do not propose Android work. [Pull request 3](https://github.com/dragoriano/Drago-workout-tracker/pull/3) removed the Android project, Capacitor packages and APK workflow. The code remains in Git history up to `eb0acc4`.
 
@@ -12,19 +12,19 @@ State on 2026-12-31. Check `git status -sb`, `git branch -a` and the pull reques
 
 | Branch | Contents | Status |
 | --- | --- | --- |
-| `main` | v2.11.0, offline sign-in fix, dependency updates (`57add7d`), then notes only | [Pull request 1](https://github.com/dragoriano/Drago-workout-tracker/pull/1) and [pull request 2](https://github.com/dragoriano/Drago-workout-tracker/pull/2) merged on 2026-12-31 |
+| `main` | 2.11.3 (`04a638f`). 2.11.0 was `57add7d` | [Pull request 1](https://github.com/dragoriano/Drago-workout-tracker/pull/1) and [pull request 2](https://github.com/dragoriano/Drago-workout-tracker/pull/2) merged on 2026-12-31 |
 | `release/v2.11.0`, `docs/release-notes-2.11.0`, `chore/security-updates` | Merged into `main` | Finished. Do not add commits |
 | `chore/pwa-only` | Android removal | Merged into `main` as `7ea5b85` |
 | `fix/phone-alerts` | 2.11.1, alerts and reminders on phones | Merged into `main` as `d740027` |
 | `fix/alert-diagnostics` | 2.11.2, alert test and cache rule | Merged into `main` as `9ee1aa3` |
-| `fix/rest-alert-wording` | 2.11.3, alerts name the next set | Not merged yet |
+| `fix/rest-alert-wording` | 2.11.3, alerts name the next set | Merged into `main` as `04a638f` |
 | `feat/android-google-sign-in` | Google sign-in for Android (`2b05ec0`) | Abandoned. Do not merge |
 
 The local `main` branch is still at v2.9.0 (`f6a3e92`). Run `git fetch` and start new work from `origin/main`.
 
-The live website runs the 2.11.2 build from `9ee1aa3`, kept in `tmp/website-v2.11.2`. Give every upload its own version.
+The live website runs the 2.11.3 build from `04a638f`, kept in `tmp/website-v2.11.3`. Give every upload its own version.
 
-**Next steps:** release 2.11.3, and have the owner turn on "Show as pop-up" on the phone. A push service is not needed while alerts arrive on time.
+**Next steps:** have the owner check the new alert wording on the phone and turn on "Show as pop-up". A push service is not needed while alerts arrive on time.
 
 The ignored `android/` folder on this PC holds only old build output.
 
@@ -52,7 +52,7 @@ The app uses React 19, TypeScript, Vite, Zustand and IndexedDB. Workout logging 
 
 ## Hosting and GitHub
 
-- The website is lbw-motion.com/dragotracker/. It changes only when the owner uploads the built files. After an upload, the owner must also clear the host's CDN cache, or it can serve an old `sw.js` for up to a week. It can be stale for some browsers only, so check each `Accept-Encoding`. The `.htaccess` rule in 2.11.2 should prevent this. The host sends its headers, but the next upload is the real test. The host recompresses the two PNG icons, so those never match byte for byte.
+- The website is lbw-motion.com/dragotracker/. It changes only when the owner uploads the built files. Before 2.11.2, the host's CDN could serve an old `sw.js` for up to a week, for some browsers only. The `.htaccess` rule now stops it from caching the update files. After the 2.11.3 upload, every browser type got the new `sw.js`, and the owner had been asked not to clear the cache. Still check each `Accept-Encoding` after an upload. The host recompresses the two PNG icons, so those never match byte for byte.
 - GitHub Pages is not enabled, so the "Deploy Live PWA" workflow fails on every push to `main`. Merging does not update a website.
 - `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` are repository secrets since 2026-12-31. Use only the anon key, because it ships inside the app.
 - Row-level security is on for the Supabase `user_backups` table, confirmed on 2026-12-31. Its insert, update and select policies all require `auth.uid() = user_id`. There is no delete policy, so the app cannot delete a cloud backup. The repository has no SQL for this setup.
@@ -67,7 +67,9 @@ The app uses React 19, TypeScript, Vite, Zustand and IndexedDB. Workout logging 
 
 - **Release branch:** lint, 297 tests, web and Android asset builds, mobile smoke checks, offline launch with an expired sign-in, GitHub checks and a debug APK build passed.
 - **Android removal:** lint, 299 tests, the PWA build, mobile smoke checks and offline launch passed.
-- **2.11.1:** lint, 304 tests, the PWA build, smoke checks and offline launch passed. A browser with `new Notification()` blocked showed rest alerts and a reminder after a restart. Not yet tested on a phone.
+- **2.11.1:** lint, 304 tests, the PWA build, smoke checks and offline launch passed. A browser with `new Notification()` blocked showed rest alerts and a reminder after a restart.
+- **2.11.2:** the same checks passed with 305 tests. On the owner's phone, the test alert appeared and a background rest was sent on time.
+- **2.11.3:** the same checks passed with 308 tests. The browser check for a paused app failed once on the final build, then passed five times on the same files. The cause is unknown. The new wording is not yet tested on a phone.
 - **Dependencies:** no known vulnerabilities in production packages. Four moderate ones remain in the PWA build tools.
 - **Live website:** every file except the two icons matches the `57add7d` build. A clean browser opened it online and offline.
 - **Real account:** the owner signed in on the PC and reported that all their data was there.
